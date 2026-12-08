@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { FileView } from './FileView';
@@ -184,5 +184,6 @@ test('the line asked for is marked and brought into view', async () => {
   await screen.findByText('fn main() {');
   const target = document.querySelector('.file-line[aria-current="true"]');
   expect(target?.querySelector('.file-line-number')?.textContent).toBe('2');
-  expect(scrolled).toHaveBeenCalled();
+  // The scroll runs in an effect, which can come after the text is on the page.
+  await waitFor(() => expect(scrolled).toHaveBeenCalled());
 });
