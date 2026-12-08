@@ -2,6 +2,7 @@ import { userMessage } from '../agent-session/user-message';
 import { useEffect, useRef, useState } from 'react';
 import { addTerminal, terminalApi, type TerminalRecord } from './store';
 import { mountTerminal, terminalEngine } from './xterm-runtime';
+import { takesKeyboard } from './opening-focus';
 import { ProjectionCompatibilityNotice } from '../ProjectionCompatibilityNotice';
 import type { TerminalEnd } from '@aura/contracts/generated';
 
@@ -36,7 +37,7 @@ export function TerminalScreen({ record, active }: { record: TerminalRecord; act
     return undefined;
   }, [record]);
   useEffect(() => {
-    if (active) terminalEngine(record).terminal.focus();
+    if (active && takesKeyboard(record.view.terminal_id)) terminalEngine(record).terminal.focus();
   }, [active, record]);
   useEffect(() => {
     terminalEngine(record).terminal.options.disableStdin =
@@ -64,11 +65,14 @@ export function TerminalScreen({ record, active }: { record: TerminalRecord; act
   return (
     <div className="terminal-view" hidden={!active}>
       <div className="terminal-status" role="status">
-        控制：{record.view.controller === 'agent' ? 'Agent' : '用户'} ·{' '}
-        {record.view.end ? `已结束（${endedBecause(record.view.end)}）` : '运行中'}
+        <span>
+          控制：{record.view.controller === 'agent' ? 'Agent' : '用户'} ·{' '}
+          {record.view.end ? `已结束（${endedBecause(record.view.end)}）` : '运行中'}
+        </span>
         {(record.view.owner === 'agent' || record.view.handed_over === true) && !record.view.end ? (
           <button
             type="button"
+            className="button is-small"
             aria-busy={transferring || undefined}
             disabled={transferring}
             onClick={() => {

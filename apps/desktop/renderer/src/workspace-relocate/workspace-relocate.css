@@ -11,17 +11,3 @@
 .workspace-relocate-button {
   margin-right: 2px;
 }
-
-.workspace-relocate-dialog .sidebar-field-label {
-  display: block;
-}
-
-.workspace-relocate-dialog .workspace-directory-value {
-  margin: 4px 0 14px;
-}
-
-.workspace-relocate-dialog [role='alert'] {
-  margin: 0;
-  color: var(--danger);
-  font-size: 12px;
-}

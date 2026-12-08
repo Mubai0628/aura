@@ -1,7 +1,8 @@
 import { AppIcon } from '../../app-icons';
+import { Stone } from '../../ui/Stone';
 
 /**
- * Moving between the questions of one card: the one before, a dot for each (filled once
+ * Moving between the questions of one card: the one before, a square for each (filled once
  * answered), and the one after.
  */
 export function QueryPager({
@@ -19,15 +20,13 @@ export function QueryPager({
 }) {
   return (
     <div className="agent-query-pager" role="group" aria-label="切换问题">
-      <button
-        type="button"
-        className="button is-ghost is-small"
-        aria-label="上一题"
+      <Stone
         disabled={disabled || current === 0}
+        label="上一题"
         onClick={() => onShow(current - 1)}
       >
-        <AppIcon name="chevron-left" size={14} />
-      </button>
+        <AppIcon name="chevron-left" />
+      </Stone>
       <span className="agent-query-dots">
         {Array.from({ length: count }, (_, index) => (
           <button
@@ -42,15 +41,13 @@ export function QueryPager({
           />
         ))}
       </span>
-      <button
-        type="button"
-        className="button is-ghost is-small"
-        aria-label="下一题"
+      <Stone
         disabled={disabled || current === count - 1}
+        label="下一题"
         onClick={() => onShow(current + 1)}
       >
-        <AppIcon name="chevron-right" size={14} />
-      </button>
+        <AppIcon name="chevron-right" />
+      </Stone>
     </div>
   );
 }

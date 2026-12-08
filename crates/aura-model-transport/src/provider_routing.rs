@@ -34,6 +34,11 @@ pub(crate) fn routing_headers(
             None,
             TransportOperationContext::ModelAvailabilityTest { model_availability_test_id, .. },
         ) => model_availability_test_id.to_string(),
+        (
+            None,
+            TransportOperationContext::MemoryEmbedding { correlation_id, .. }
+            | TransportOperationContext::MemoryEmbeddingTarget { correlation_id, .. },
+        ) => correlation_id.to_string(),
         (None, TransportOperationContext::ModelDiscovery { discovery_run_id }) => {
             discovery_run_id.to_string()
         }

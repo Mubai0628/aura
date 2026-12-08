@@ -1,49 +1,91 @@
-//! Sources relevant to the accepted user input, outside the reusable system prefix.
+//! Sources relevant to the current task, outside the reusable system prefix.
+#[path = "recall/budget.rs"]
+mod budget;
+#[path = "recall/query.rs"]
+mod query;
+
 use super::*;
-use aura_memory::{MemoryScope, MemorySearch, MemoryWorkspace, Vault, VaultRoots};
+use aura_core_base::append_core_log;
+use aura_memory::{
+    MemoryError, MemoryScope, MemorySearch, MemoryWorkspace, Vault,
+    recall::{
+        ASSOCIATION_MAX_CANDIDATES, ASSOCIATION_RECENT_ROUNDS, CachedRecall, RecallFailure,
+        RecallHit, RecallPartners, RecallResult,
+    },
+    semantic::{VectorCacheRevision, vector_cache_revision},
+};
 use aura_persistence_v2::{
     agent::rounds::{RecallHistoryHit, recall_user_sources},
-    retrieval::{QueryTerms, related_names},
+    retrieval::QUERY_CHARACTER_LIMIT,
 };
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, VecDeque};
+use std::{
+    borrow::Cow,
+    collections::{BTreeSet, VecDeque},
+};
 
-const MAX_SOURCES: usize = 3;
 const CACHE_SIZE: usize = 16;
 pub(in crate::agent_application) const RELATED_SOURCES: &str = "agent.related_sources";
 
+/// The newest words of the user that this step answers. A question's end counts with the words
+/// the user gave in it; one without words (declined, no response, a confirmation) leaves the
+/// input before it, so its wrapper and note to the model never become a search.
 pub(in crate::agent_application) fn latest_input(
     input: &ContextPreparationInput,
-) -> Option<(EventId, &str)> {
+) -> Option<(EventId, Cow<'_, str>)> {
     // Initial submissions and answers enter the working set separately from history.
-    if let Some(current) = input
+    let current = input
         .section_inputs
         .iter()
-        .find(|section| section.kind == ContextSectionKind::CurrentTurnWorkingSet)
-        .and_then(|section| section.fragments.last())
-        && let ContextSourceRef::Event { event_id } = current.source_ref
-    {
-        return Some((event_id, current.content.trim()));
-    }
-    input.recent_history_items.iter().rev().find_map(|item| match item {
+        .filter(|section| section.kind == ContextSectionKind::CurrentTurnWorkingSet)
+        .flat_map(|section| section.fragments.iter().rev())
+        .filter_map(|fragment| match fragment.source_ref {
+            ContextSourceRef::Event { event_id } => Some((event_id, fragment.content.as_str())),
+            _ => None,
+        });
+    let history = input.recent_history_items.iter().rev().filter_map(|item| match item {
         LogicalConversationItem::User { source_event_id, content, .. } => {
-            Some((*source_event_id, content.trim()))
+            Some((*source_event_id, content.as_str()))
         }
         _ => None,
+    });
+    current.chain(history).find_map(|(event, content)| {
+        let content = content.trim();
+        match aura_agent_domain::query_reply_words(content) {
+            None => Some((event, Cow::Borrowed(content))),
+            Some(words) if !words.trim().is_empty() => Some((event, Cow::Owned(words))),
+            Some(_) => None,
+        }
     })
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 struct Key {
     session: SessionId,
-    input: EventId,
+    input: Option<EventId>,
+    query: String,
+    access: RecallAccess,
+    revisions: Revisions,
+}
+
+#[derive(Clone, PartialEq)]
+struct Revisions {
     vaults: Vec<(String, u64)>,
+    vectors: VectorCacheRevision,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::agent_application::context) struct RecallAccess {
+    pub notes: bool,
+    pub global: bool,
 }
 
 #[derive(Clone, Default)]
 struct Sources {
     historic: Vec<RecallHistoryHit>,
-    memory: Vec<Value>,
+    memory: Vec<RecallHit>,
+    partners: Vec<RecallPartners>,
+    numbers: Vec<String>,
 }
 
 #[derive(Default)]
@@ -66,30 +108,22 @@ impl RecallCache {
 }
 
 impl AgentApplication {
-    pub(in crate::agent_application::context) async fn refresh_recalled_sources(
+    pub(in crate::agent_application::context) async fn refresh_prior_materials(
         &self,
         turn: &TurnTask,
         input: &mut ContextPreparationInput,
-        memory_available: bool,
     ) {
-        if input
-            .section_inputs
-            .iter()
-            .flat_map(|s| &s.fragments)
-            .any(|source| source.source_kind == ModelEgressSourceKind::PeerTask)
-        {
+        if peer_input(input) {
             return;
         }
-        let recalled = self.recall_sources(turn, input, memory_available).await;
         let materials = self.prior_materials(turn, input).await;
         if let Some(state) =
             input.section_inputs.iter_mut().find(|s| s.kind == ContextSectionKind::CurrentTaskState)
         {
             state.fragments.retain(|fragment| {
                 !matches!(&fragment.source_ref, ContextSourceRef::RuntimeState { state_kind, .. }
-                    if state_kind == RELATED_SOURCES || state_kind == super::prior_materials::PRIOR_MATERIALS)
+                    if state_kind == super::prior_materials::PRIOR_MATERIALS)
             });
-            state.fragments.extend(recalled);
             state.fragments.extend(materials);
         }
     }
@@ -98,55 +132,131 @@ impl AgentApplication {
         &self,
         turn: &TurnTask,
         input: &ContextPreparationInput,
-        memory_available: bool,
-    ) -> Option<ContextFragment> {
-        let (event, text) = latest_input(input)?;
-        if QueryTerms::new(text).is_empty() {
+        state: &Value,
+        access: RecallAccess,
+    ) -> Option<Sources> {
+        if peer_input(input) {
+            return None;
+        }
+        let (event, latest) =
+            latest_input(input).map_or((None, None), |(event, words)| (Some(event), Some(words)));
+        let query = self.contextual_query(turn, input, state, latest.as_deref()).await;
+        if query.is_empty() {
             return None;
         }
         let workspace = turn.workspace_id;
-        let uses_global = event == turn.root_user_event_id && explicit_global_memory(text);
-        let vaults = if memory_available {
+        let opened = if access.notes {
             let execution = Arc::clone(&self.execution);
-            tokio::task::spawn_blocking(move || open_vaults(&execution, workspace, uses_global))
+            tokio::task::spawn_blocking(move || open_vaults(&execution, workspace, access.global))
                 .await
-                .ok()
-                .unwrap_or_default()
+                .unwrap_or_else(|_| unavailable_workspace(access.global))
         } else {
-            Vec::new()
+            OpenedVaults::default()
         };
-        let key = Key {
-            session: turn.session_id,
-            input: event,
-            vaults: vaults
-                .iter()
-                .map(|vault| (vault.identity().to_owned(), vault.source_revision()))
-                .collect(),
-        };
-        let mut sources = if let Some(sources) = self.recall_cache.get(&key) {
-            sources
+        let OpenedVaults { vaults, mut failures } = opened;
+        let key = (failures.is_empty()).then(|| revisions(&vaults)).flatten().map(|revisions| {
+            Key { session: turn.session_id, input: event, query: query.clone(), access, revisions }
+        });
+        let cached = key.as_ref().and_then(|key| self.recall_cache.get(key));
+        let (historic, history_failed) = if let Some(cached) = &cached {
+            (cached.historic.clone(), false)
         } else {
-            let query = text.chars().take(320).collect::<String>();
             let session = turn.session_id;
             let history_query = query.clone();
-            let historic = self
+            let latest =
+                latest.map(|text| text.chars().take(QUERY_CHARACTER_LIMIT).collect::<String>());
+            match self
                 .store
                 .read(StoreStep::run(turn.agent_run_id, "agent.recall.history"), move |db| {
-                    recall_user_sources(db, session, &history_query)
+                    recall_user_sources(
+                        db,
+                        session,
+                        &history_query,
+                        latest.as_deref(),
+                        ASSOCIATION_RECENT_ROUNDS,
+                    )
                 })
                 .await
-                .ok()
-                .unwrap_or_default();
-            let seeds = historic.iter().take(2).map(|hit| hit.quote.clone()).collect::<Vec<_>>();
-            let memory =
-                tokio::task::spawn_blocking(move || search_vaults(&vaults, &query, &seeds))
-                    .await
-                    .ok()
-                    .unwrap_or_default();
-            let value = Sources { historic, memory };
-            self.recall_cache.store(key, value.clone());
-            value
+            {
+                Ok(history) => (history, false),
+                Err(_) => (Vec::new(), true),
+            }
         };
+        let checked = vaults.iter().map(|vault| vault.scope().scope()).collect::<Vec<_>>();
+        let (result, after, ranked) = if access.notes {
+            let aliases = historic
+                .iter()
+                .take(2)
+                .flat_map(|hit| hit.aliases.iter().cloned())
+                .collect::<Vec<_>>();
+            let cached_revision = key.as_ref().map(|key| key.revisions.vectors.clone());
+            let execution = Arc::clone(&self.execution);
+            match tokio::task::spawn_blocking(move || {
+                let request = MemorySearch {
+                    query,
+                    limit: Some(ASSOCIATION_MAX_CANDIDATES as u32),
+                    ..Default::default()
+                };
+                let opened = vaults.iter().map(Arc::as_ref).collect::<Vec<_>>();
+                let cached = cached.as_ref().zip(cached_revision.as_ref()).map(|(row, vectors)| {
+                    CachedRecall { hits: &row.memory, partners: &row.partners, vectors }
+                });
+                let result = aura_memory::recall::search(&opened, &request, &aliases, cached);
+                let after = revisions(&vaults);
+                let mut ranked = result.hits.clone();
+                execution.journal.memory().augment_native_recall(
+                    workspace,
+                    &vaults,
+                    &request.query,
+                    &mut ranked,
+                );
+                (result, after, ranked)
+            })
+            .await
+            {
+                Ok((mut result, after, ranked)) => {
+                    failures.append(&mut result.failures);
+                    (result, after, ranked)
+                }
+                Err(_) => {
+                    failures.extend(checked.iter().copied().map(unavailable_vault));
+                    (RecallResult { incomplete: true, ..Default::default() }, None, Vec::new())
+                }
+            }
+        } else {
+            (RecallResult::default(), revisions(&[]), Vec::new())
+        };
+        self.execution.journal.memory().record_recall(workspace, &checked, &failures);
+        if history_failed || !failures.is_empty() || result.incomplete {
+            append_core_log(
+                "memory.recall_incomplete",
+                json!({
+                    "session_id": turn.session_id,
+                    "history_failed": history_failed,
+                    "vaults": failures.iter().map(|failure| json!({
+                        "scope": failure.scope,
+                        "vault_id": failure.vault_id,
+                        "code": failure.kind.code(),
+                    })).collect::<Vec<_>>()
+                }),
+            );
+        }
+        let mut sources = Sources {
+            historic,
+            memory: result.hits,
+            partners: result.partners,
+            numbers: Vec::new(),
+        };
+        if !history_failed
+            && failures.is_empty()
+            && !result.incomplete
+            && let Some(key) = key
+            && (!access.notes || result.vector_revision.as_ref() == Some(&key.revisions.vectors))
+            && after.as_ref() == Some(&key.revisions)
+        {
+            self.recall_cache.store(key, sources.clone());
+        }
+        sources.memory = ranked;
         let visible = input
             .recent_history_items
             .iter()
@@ -173,112 +283,78 @@ impl AgentApplication {
             .historic
             .retain(|hit| !visible.contains(&hit.version.to_string()) && safe(&hit.quote));
         sources.historic.truncate(2);
-        sources.historic.sort_by_key(|hit| hit.at);
-        sources.memory.truncate(MAX_SOURCES - sources.historic.len());
-        if sources.historic.is_empty() && sources.memory.is_empty() {
-            return None;
-        }
-        Some(fragment(
-            turn,
-            RELATED_SOURCES,
-            NetworkDataClass::WorkspaceSource,
-            json!({
-                "related_background": {
-                    "original_user_messages": sources.historic,
-                    "memory_notes": sources.memory
-                }
-            }),
-        ))
+        sources.memory.truncate(ASSOCIATION_MAX_CANDIDATES - sources.historic.len());
+        Some(sources)
     }
 }
 
-pub(in crate::agent_application) fn explicit_global_memory(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
-    [
-        "使用全局记忆",
-        "查一下全局记忆",
-        "查全局记忆",
-        "请使用全局记忆",
-        "请查全局记忆",
-        "use global memory",
-        "search global memory",
-    ]
-    .iter()
-    .any(|prefix| text.starts_with(prefix))
+fn peer_input(input: &ContextPreparationInput) -> bool {
+    input
+        .section_inputs
+        .iter()
+        .flat_map(|section| &section.fragments)
+        .any(|source| source.source_kind == ModelEgressSourceKind::PeerTask)
 }
 
-pub(in crate::agent_application) fn open_vaults(
+#[derive(Default)]
+struct OpenedVaults {
+    vaults: Vec<Arc<Vault>>,
+    failures: Vec<RecallFailure>,
+}
+
+fn unavailable_workspace(global: bool) -> OpenedVaults {
+    let failures = [MemoryScope::Project]
+        .into_iter()
+        .chain(global.then_some(MemoryScope::Global))
+        .map(unavailable_vault)
+        .collect();
+    OpenedVaults { vaults: Vec::new(), failures }
+}
+
+fn unavailable_vault(scope: MemoryScope) -> RecallFailure {
+    RecallFailure::read(scope, None, MemoryError::Invalid("recall workspace unavailable"))
+}
+
+fn open_vaults(
     execution: &aura_agent_execution::agent_execution::AgentExecution,
     workspace: WorkspaceId,
     global: bool,
-) -> Vec<Arc<Vault>> {
-    let Ok(resolver) = execution.workspace.resolver(workspace) else { return Vec::new() };
-    if resolver.verify_root_identity().is_err() {
-        return Vec::new();
-    }
-    let root = resolver.canonical_root().to_path_buf();
+) -> OpenedVaults {
     let memory = execution.journal.memory();
-    let project = VaultRoots::project(&root).is_dir();
-    let workspace = MemoryWorkspace { workspace_id: workspace, root };
-    [(project, MemoryScope::Project), (global, MemoryScope::Global)]
-        .into_iter()
-        .filter_map(|(enabled, scope)| {
-            enabled.then(|| memory.vault(scope, &workspace).ok()).flatten()
-        })
-        .collect()
+    let project = (|| {
+        let resolver = execution
+            .workspace
+            .resolver(workspace)
+            .map_err(|_| MemoryError::Invalid("recall workspace unavailable"))?;
+        resolver
+            .verify_root_identity()
+            .map_err(|_| MemoryError::Invalid("recall workspace unavailable"))?;
+        let root = resolver.canonical_root().to_path_buf();
+        memory.vault_for_recall(
+            MemoryScope::Project,
+            &MemoryWorkspace { workspace_id: workspace, root },
+        )
+    })();
+    let global = global.then(|| (MemoryScope::Global, memory.global_vault_for_recall()));
+    let mut opened = OpenedVaults::default();
+    for (scope, result) in [(MemoryScope::Project, project)].into_iter().chain(global) {
+        match result {
+            Ok(Some(vault)) => opened.vaults.push(vault),
+            Ok(None) => {}
+            Err(error) => opened.failures.push(RecallFailure::read(scope, None, error)),
+        }
+    }
+    opened
 }
 
-fn search_vaults(vaults: &[Arc<Vault>], input: &str, history: &[String]) -> Vec<Value> {
-    let mut sources = Vec::new();
-    let mut seen = BTreeSet::new();
-    let mut visits = Vec::new();
-    let request = |query: &str| MemorySearch {
-        query: query.to_owned(),
-        limit: Some(3),
-        ..Default::default()
-    };
-    for vault in vaults {
-        if let Ok(found) = vault.search_related(&request(input))
-            && !found.incomplete
-        {
-            visits.extend(found.hits);
-        }
-    }
-    let lexical = QueryTerms::new(input);
-    let related = visits
-        .iter()
-        .take(2)
-        .map(|hit| hit.excerpt.as_str())
-        .chain(history.iter().map(String::as_str))
-        .flat_map(|quote| related_names(quote, &lexical))
-        .collect::<BTreeSet<_>>();
-    let mut expansion = Vec::new();
-    for alias in related.into_iter().take(2) {
-        for vault in vaults {
-            if let Ok(found) = vault.search(&request(&alias))
-                && !found.incomplete
-            {
-                expansion.extend(found.hits);
-            }
-        }
-    }
-    let mut visits = visits.into_iter();
-    for hit in visits.next().into_iter().chain(expansion).chain(visits) {
-        if safe(&hit.excerpt)
-            && safe(&hit.path)
-            && safe(&hit.title)
-            && seen.insert(hit.hash.clone())
-        {
-            sources.push(json!({
-                "scope":hit.scope, "path":hit.path, "version":hit.hash,
-                "title":hit.title, "quote":hit.excerpt
-            }));
-            if sources.len() == MAX_SOURCES {
-                break;
-            }
-        }
-    }
-    sources
+fn revisions(vaults: &[Arc<Vault>]) -> Option<Revisions> {
+    Some(Revisions {
+        vaults: vaults
+            .iter()
+            .map(|vault| Some((vault.identity().to_owned(), vault.recall_revision().ok()?)))
+            .collect::<Option<_>>()?,
+        vectors: vector_cache_revision(&vaults.iter().map(Arc::as_ref).collect::<Vec<_>>())?,
+    })
 }
 
 fn safe(text: &str) -> bool {

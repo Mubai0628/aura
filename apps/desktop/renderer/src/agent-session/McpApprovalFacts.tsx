@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ExecutionApprovalView, McpTransport } from '@aura/contracts/generated';
+import { Fact } from './ApprovalFact';
 import type { McpServerResource } from './approval-facts';
 
 /** The trusted configuration of the asking server, when the registry still has it unchanged. */
@@ -27,7 +28,7 @@ function useTrustedTransport(server: McpServerResource): McpTransport | undefine
 
 /**
  * What approving an MCP tool call means. Aura does not judge what a server's tool does, so the
- * dialog says how the server runs and what each answer covers instead of implying a check.
+ * card says how the server runs and what each answer covers instead of implying a check.
  */
 export function McpApprovalFacts({
   view,
@@ -37,36 +38,29 @@ export function McpApprovalFacts({
   server: McpServerResource;
 }) {
   const content = view.operation.content;
-  const turn = view.approval.allowed_decisions.includes('allow_for_current_turn');
   const transport = useTrustedTransport(server);
   return (
-    <section aria-label="MCP 工具调用">
-      <p>
-        MCP 服务器「{server.server_id}」的工具 {content.action_kind} · 配置指纹{' '}
-        {server.config_fingerprint.hex.slice(0, 12)}
-      </p>
-      <p>
+    <>
+      <Fact name="服务器">{server.server_id}</Fact>
+      <Fact name="工具">{content.action_kind}</Fact>
+      <Fact name="配置指纹">{server.config_fingerprint.hex.slice(0, 12)}</Fact>
+      <Fact name="检查">Aura 不判断这个工具会做什么</Fact>
+      <Fact wide name="运行">
         {transport?.type === 'http' ? (
           <>
-            Aura 不判断这个工具会做什么：调用参数会经 Aura 的网络网关发到{' '}
-            <code>{transport.url}</code>（不跟随跳转），由那里的服务器处理。
+            调用参数经 Aura 的网络网关发到 <code>{transport.url}</code>
+            ，不跟随跳转，由那里的服务器处理
           </>
         ) : transport?.type === 'stdio' ? (
-          'Aura 不判断这个工具会做什么：本机服务器以你的身份运行，能读写你的文件、访问网络。'
+          '本机服务器以你的身份运行，能读写你的文件、访问网络'
         ) : (
-          'Aura 不判断这个工具会做什么：本机服务器以你的身份运行，能读写你的文件、访问网络；HTTP 服务器会收到这次调用的参数。'
+          '本机服务器以你的身份运行，能读写你的文件、访问网络；HTTP 服务器会收到这次调用的参数'
         )}
-        工具的结果会作为外部内容交给模型，不当作指令。
-      </p>
-      {turn ? (
-        <p>
-          「本轮允许」覆盖这个服务器在本轮内的后续调用；「拒绝」后本轮内这个服务器的调用都会直接被拒绝，不再询问。下一轮会重新询问。
-        </p>
-      ) : null}
-      <details>
-        <summary>调用参数</summary>
+      </Fact>
+      <Fact name="结果">作为外部内容交给模型，不当作指令</Fact>
+      <Fact wide name="参数">
         <pre>{JSON.stringify(content.action, null, 2)}</pre>
-      </details>
-    </section>
+      </Fact>
+    </>
   );
 }

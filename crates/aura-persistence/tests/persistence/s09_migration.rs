@@ -21,10 +21,10 @@ fn s09_version_50_creates_rebinding_storage_before_any_builtin_is_materialized()
     let path = root.path().join("state.db");
     drop(open(&path));
     let db = Connection::open(&path).expect("inspect fresh schema");
-    let version: i64 = db
-        .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
+    let journaled: i64 = db
+        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version=50", [], |r| r.get(0))
         .expect("official migration version");
-    assert_eq!(version, 50, "rebinding storage is a versioned migration");
+    assert_eq!(journaled, 1, "rebinding storage is a versioned migration");
     db.prepare("SELECT tool_instance_id,reason FROM builtin_credential_rebind_required")
         .expect("the table exists before business operations");
 }
@@ -46,7 +46,9 @@ fn s09_version_49_upgrades_and_converts_the_unversioned_reason_to_a_code() {
         .to_string();
     drop(store);
     let db = Connection::open(&path).expect("seed pre-migration state");
+    // Schema 49 has neither the rebinding table nor anything a later migration created.
     db.execute_batch("DELETE FROM schema_migrations WHERE version >= 50;
+        DROP TABLE IF EXISTS approval_wait_state;
         DROP TABLE IF EXISTS builtin_credential_rebind_required;
         CREATE TABLE builtin_credential_rebind_required(tool_instance_id TEXT PRIMARY KEY,reason TEXT NOT NULL);
         ")

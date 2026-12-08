@@ -120,6 +120,40 @@ fn a_batch_ended_after_its_commit_keeps_every_file_and_records_history_once() {
 }
 
 #[test]
+fn forgotten_control_and_markdown_recover_on_the_same_side_of_commit() {
+    for (stage, committed) in [(Stage::Published(1), false), (Stage::Committed, true)] {
+        let case = Case::new();
+        let vault = case.open();
+        let mut seed = note("rules/quill.md", "# Quill\nKeep both drafts.");
+        seed.note.metadata.status = MemoryStatus::Conflicted;
+        let id = seed.note.metadata.id;
+        let original = vault.write(&[seed], &actor()).expect("seed").remove(0);
+        crash::arm(stage);
+        assert!(
+            vault.change_forgotten(id, &original, MemoryForgetAction::Forget, &actor()).is_err()
+        );
+        drop(vault);
+        let reopened = case.open();
+        let page = reopened.forgotten_page(None).expect("settled control state");
+        if committed {
+            assert_eq!(page.notes.len(), 1);
+            assert_eq!(page.notes[0].restore_to, MemoryStatus::Conflicted);
+            let (restored, _) = reopened
+                .change_forgotten(id, &page.notes[0].hash, MemoryForgetAction::Restore, &actor())
+                .expect("restore after restart");
+            assert_eq!(restored, original);
+        } else {
+            assert!(page.notes.is_empty());
+            assert_eq!(reopened.read_id(id).expect("restored before image").hash, original);
+            assert!(
+                reopened.lock().forget_records.get(id).expect("no committed receipt").is_none()
+            );
+        }
+        assert_eq!(case.pending(), 0);
+    }
+}
+
+#[test]
 fn an_interrupted_first_write_leaves_no_half_set_up_vault() {
     // The first write publishes the note, README and .gitignore in that order.
     for stage in [Stage::Published(1), Stage::Published(2), Stage::Published(3)] {

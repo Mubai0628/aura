@@ -62,6 +62,35 @@ pub fn query_reply(
     json!({ "query_reply": body }).to_string()
 }
 
+/// The user's own words in a question's end, for finding related material: typed text, chosen
+/// labels and picked paths, one per line. `None` when `content` is not a question's end; empty
+/// when the user declined, did not respond or only confirmed. The wrapper and the note to the
+/// model are not the user's words.
+#[must_use]
+pub fn query_reply_words(content: &str) -> Option<String> {
+    if !content.starts_with("{\"query_reply\":") {
+        return None;
+    }
+    let value: Value = serde_json::from_str(content).ok()?;
+    let mut words = Vec::new();
+    for answer in value["query_reply"]["answers"].as_array()? {
+        let reply = &answer["reply"];
+        match reply["kind"].as_str() {
+            Some("text" | "custom") => words.extend(reply["text"].as_str()),
+            Some("choices") => words.extend(
+                reply["chosen"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|c| c["label"].as_str()),
+            ),
+            Some("file_or_directory") => words.extend(reply["relative_path"].as_str()),
+            _ => {}
+        }
+    }
+    Some(words.join("\n"))
+}
+
 fn reply(kind: &QueryAnswerType, value: &QueryAnswerValue, path: Option<&String>) -> Value {
     match value {
         QueryAnswerValue::Text { text } => json!({ "kind": "text", "text": text }),

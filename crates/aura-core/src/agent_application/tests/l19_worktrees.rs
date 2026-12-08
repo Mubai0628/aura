@@ -1,7 +1,9 @@
 //! A writing sub-agent in a worktree of its own, through the real model loop: it changes a file in
 //! its copy and is refused a file of the main workspace; the main agent's merge waits for the
 //! user, then brings the change into the main workspace and removes the copy and its branch.
-use super::l19_team::{begin, call, members, offered, requests, results, texts};
+use super::l19_team::{
+    allow_session_agents, begin, call, members, offered, requests, results, texts,
+};
 use super::*;
 use provider_fixture::{ADDED_FILE, ADDED_TEXT, Scenario, TeamPlan};
 use std::path::{Path, PathBuf};
@@ -15,8 +17,9 @@ pub(super) fn git(root: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// A Git workspace with one commit, a conversation in it that may change its files, a folder of
-/// the test's for new worktrees, and its model allowed for sub-agents.
+/// A Git workspace with one commit, a conversation in it that may change its files and whose main
+/// agent may start sub-agents, a folder of the test's for new worktrees, and its model allowed for
+/// sub-agents.
 pub(super) async fn prepare(
     host: &crate::r03_tests::Fixture,
     provider: &Provider,
@@ -59,6 +62,8 @@ pub(super) async fn prepare(
         json!({"expected_revision": "0", "session_id": session, "model_profile_id": model}),
     )
     .await;
+    // The scripted main agent starts its sub-agent itself.
+    allow_session_agents(&runtime, session).await;
     let worktrees = host.root.path().join("worktrees");
     let location = call(&runtime, "agent.team.worktrees.location", json!({})).await;
     let chosen = call(

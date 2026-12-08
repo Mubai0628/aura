@@ -50,7 +50,7 @@ fn interactive_writes_run_between_the_batches_of_a_large_index() {
     assert_eq!(stored.len(), ENTRIES);
     assert_eq!(partitions.len(), 1);
     assert_eq!(stored_revision, revision);
-    assert_eq!(persistence.workspace_content_paths(indexed).expect("text paths").len(), ENTRIES);
+    assert!(stored.iter().all(|row| row.content_hash.is_some()));
     let after = persistence.workspace(indexed).expect("workspace");
     assert_eq!(after.catalog_freshness, CatalogFreshness::Fresh);
     assert_eq!(after.revision, Revision::new(before.value() + 1), "one workspace revision");
@@ -66,10 +66,7 @@ fn interactive_writes_run_between_the_batches_of_a_large_index() {
         .expect("the smaller index");
     let (stored, _, _) = persistence.load_workspace_catalog(indexed).expect("the stored index");
     assert_eq!(stored.len(), ENTRIES / 2);
-    assert_eq!(
-        persistence.workspace_content_paths(indexed).expect("text paths").len(),
-        ENTRIES / 2
-    );
+    assert!(stored.iter().all(|row| row.content_hash.is_some()));
 }
 
 #[test]

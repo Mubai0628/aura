@@ -1,4 +1,6 @@
-use crate::{MemoryScope, MemorySelector, MemoryStatus};
+use crate::{
+    MemoryScope, MemorySelector, MemoryStatus, StructuredEvidenceIssue, StructuredEvidenceProposal,
+};
 use aura_domain_common::{MemoryId, WorkspacePath};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -43,6 +45,10 @@ pub struct MemoryCreateItem {
     /// 1 to 64 lowercase ASCII letters, digits or '-', such as rules or project-notes.
     pub category: String,
     pub body: String,
+    /// Add when the body names a concrete person, team, service, file, code symbol or a scheduled
+    /// or dated event. The structured_evidence paragraph gives its shape and rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_evidence: Option<StructuredEvidenceProposal>,
     #[serde(default)]
     pub tags: Vec<String>,
     /// 0 to 1: how sure the note is.
@@ -80,6 +86,10 @@ pub struct MemoryUpdateItem {
     pub target: MemoryTarget,
     pub expected_hash: String,
     pub body: Option<String>,
+    /// Add when the body names a concrete person, team, service, file, code symbol or a scheduled
+    /// or dated event. The structured_evidence paragraph gives its shape and rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_evidence: Option<StructuredEvidenceProposal>,
     /// 1 to 64 lowercase ASCII letters, digits or '-', such as rules or project-notes.
     pub category: Option<String>,
     /// 0 to 1: how sure the note is.
@@ -157,6 +167,14 @@ pub struct MemoryReceipt {
 #[serde(deny_unknown_fields)]
 pub struct MemoryMutationResult {
     pub entries: Vec<MemoryReceipt>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryStructuredMutationResult {
+    pub entries: Vec<MemoryReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub structured_evidence_issues: Vec<StructuredEvidenceIssue>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -245,7 +245,7 @@ test('L01 sets a loopback proxy, reaches HTTPS through it, and explains a dead p
     await section.getByRole('button', { name: '保存网络代理', exact: true }).click();
     await expect(section.getByText('网络代理已保存。')).toBeVisible();
     await navigation.getByRole('button', { name: '工具', exact: true }).click();
-    await expect(page.getByLabel('默认 Timeout（毫秒）')).toHaveValue('600000');
+    await expect(page.getByLabel('默认时限', { exact: true })).toHaveValue('600');
     await expect(page.getByRole('region', { name: '网络代理' })).toHaveCount(0);
     await navigation.getByRole('button', { name: '模型', exact: true }).click();
     await expect(section.getByLabel('代理端口')).toHaveValue(String(proxy.port));
@@ -263,9 +263,9 @@ test('L01 sets a loopback proxy, reaches HTTPS through it, and explains a dead p
     await section.getByRole('button', { name: '保存网络代理', exact: true }).click();
     await expect(section.getByText('网络代理已保存。')).toBeVisible();
     await section.getByRole('button', { name: '恢复上一版有效代理', exact: true }).click();
-    const preview = section.getByRole('region', { name: '代理恢复预览' });
-    await expect(preview).toContainText(`127.0.0.1:${proxy.port}`);
-    await preview.getByRole('button', { name: '应用代理恢复', exact: true }).click();
+    const ask = section.getByRole('group', { name: /恢复/u });
+    await expect(ask).toContainText(`127.0.0.1:${proxy.port}`);
+    await ask.getByRole('button', { name: '恢复', exact: true }).click();
     // The command receipt can precede the committed projection. Wait for that
     // authority rather than a short-lived notification under a busy machine.
     await expect
@@ -287,8 +287,11 @@ test('L01 sets a loopback proxy, reaches HTTPS through it, and explains a dead p
     provider.arm('http.request', { url: target.url });
     await submit(page, session, '经本机代理读取测试 HTTPS');
     await pending(page, session);
-    // The card shows the model's explanation; the facts are under 查看详情.
-    await page.locator('section[aria-label="当前任务审批"]').getByText('查看详情').click();
+    // The card shows the model's explanation; the facts are behind 详情.
+    await page
+      .locator('section[aria-label="当前任务审批"]')
+      .getByRole('button', { name: '详情', exact: true })
+      .click();
     await expect(
       page.getByText(`访问公网地址时将经本机代理 127.0.0.1:${proxy.port}（HTTP）发出`),
     ).toBeVisible();
@@ -302,7 +305,7 @@ test('L01 sets a loopback proxy, reaches HTTPS through it, and explains a dead p
     expect(JSON.stringify(provider.requests)).not.toContain('user_proxy');
     const succeeded = await activity(page, session);
     expect(
-      succeeded.some((call) => call.title === 'http.request' && call.details.includes('经代理')),
+      succeeded.some((call) => call.title === '发送 HTTP 请求' && call.details.includes('经代理')),
     ).toBe(true);
     provider.arm('web.search', { query: 'aura fixture', max_results: 1 });
     await submit(page, session, '经本机代理搜索本地 TLS 夹具');
@@ -320,7 +323,7 @@ test('L01 sets a loopback proxy, reaches HTTPS through it, and explains a dead p
     const failed = await activity(page, session);
     const refused = failed.find(
       (call) =>
-        call.title === 'http.request' &&
+        call.title === '发送 HTTP 请求' &&
         call.details.join('\n').includes('尚未向目标发出 HTTP 请求'),
     );
     expect(refused).toBeTruthy();

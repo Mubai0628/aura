@@ -1,4 +1,4 @@
-//! 设置 → 网络与浏览器 → Chrome. Whether Aura's Chrome extension may connect, and which extension
+//! 设置 → 高级功能 → Chrome. Whether Aura's Chrome extension may connect, and which extension
 //! is paired with this installation. The pairing secret is in the Windows Credential Manager; this
 //! file only names its entry. Core writes the pairing; the page only turns the switch.
 use crate::memory::current_input_matches;

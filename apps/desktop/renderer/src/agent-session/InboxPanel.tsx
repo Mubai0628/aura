@@ -3,14 +3,16 @@ import { MessageReferencesLine } from '../composer-references/MessageReferences'
 import { ProgramWords } from '../composer-references/MessagePrograms';
 import { referenceText } from '../composer-references/reference-text';
 import type { AgentInboxAction, AgentInboxProjection } from '@aura/contracts/generated';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { AppIcon } from '../app-icons';
 import { MessageAttachments } from '../composer-attachments/MessageAttachments';
 import { MarkdownBlocks } from '../markdown-body';
 import { ExpandIcon, ToolIcon } from '../tool-icon';
+import { Stone } from '../ui/Stone';
 import { withoutQuoteMarks } from './quote-reply/quote-parts';
 import { queuePauseMessage } from './user-message';
 import { connectionCause, failedAction } from './failure-text';
+import './dock-card.css';
 import './inbox.css';
 
 /** What each queue action is called in the sentence that says it did not take effect. */
@@ -25,36 +27,6 @@ const ACTION_NAMES: Record<AgentInboxAction['action'], string> = {
 
 /** A queued message on one line: its words with the line breaks folded away. */
 const oneLine = (text: string) => withoutQuoteMarks(text).replace(/\s+/gu, ' ').trim();
-
-function QueueAction({
-  label,
-  icon,
-  disabled,
-  title,
-  onClick,
-  type = 'button',
-}: {
-  label: string;
-  icon: ReactNode;
-  disabled?: boolean;
-  title?: string | undefined;
-  onClick?: () => void;
-  type?: 'button' | 'submit';
-}) {
-  return (
-    <button
-      aria-label={label}
-      className="button is-small agent-inbox-action"
-      disabled={disabled}
-      onClick={onClick}
-      title={title ?? label}
-      type={type}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
-  );
-}
 
 /**
  * A message sent while a task runs waits here; it can be appended to the running task at
@@ -119,19 +91,27 @@ export function InboxPanel({
   const pauseMessage = inbox.pause_reason ? queuePauseMessage(inbox.pause_reason) : undefined;
   if (!queued.length && !inbox.pause_reason) return null;
   return (
-    <section className="agent-inbox" aria-label="消息队列">
+    <section className="dock-card agent-inbox" aria-label="消息队列">
       <header>
         <strong>
           {inbox.paused ? '下一轮已暂停' : '待处理'} · {queued.length}
         </strong>
-        <QueueAction
-          disabled={busy}
-          icon={<ToolIcon name={inbox.paused ? 'play' : 'pause'} />}
-          label={inbox.paused ? '继续队列' : '暂停队列'}
-          onClick={() => void mutate({ action: inbox.paused ? 'resume' : 'pause' })}
-        />
+        <div className="tile-actions">
+          <Stone
+            disabled={busy}
+            label={inbox.paused ? '继续队列' : '暂停队列'}
+            side="below"
+            onClick={() => void mutate({ action: inbox.paused ? 'resume' : 'pause' })}
+          >
+            <ToolIcon name={inbox.paused ? 'play' : 'pause'} size={16} />
+          </Stone>
+        </div>
       </header>
-      {pauseMessage ? <p role="alert">{pauseMessage}</p> : null}
+      {pauseMessage ? (
+        <p className="dock-card-error" role="alert">
+          {pauseMessage}
+        </p>
+      ) : null}
       <ol>
         {queued.map((message) => {
           const lane = '下一轮';
@@ -155,17 +135,14 @@ export function InboxPanel({
                       rows={2}
                       value={text}
                     />
-                    <QueueAction
-                      disabled={busy || !text.trim()}
-                      icon={<ToolIcon name="check" />}
-                      label="保存"
-                      type="submit"
-                    />
-                    <QueueAction
-                      icon={<AppIcon name="close" />}
-                      label="放弃编辑"
-                      onClick={() => setEditing(undefined)}
-                    />
+                    <span className="tile-actions">
+                      <Stone submit disabled={busy || !text.trim()} label="保存">
+                        <AppIcon name="check" />
+                      </Stone>
+                      <Stone label="放弃编辑" onClick={() => setEditing(undefined)}>
+                        <AppIcon name="close" />
+                      </Stone>
+                    </span>
                   </form>
                 ) : (
                   <>
@@ -190,22 +167,23 @@ export function InboxPanel({
                       </span>
                     </button>
                     <span className="sr-only">{lane}</span>
-                    <span className="agent-inbox-actions">
-                      <QueueAction
+                    <span className="tile-actions">
+                      <Stone
                         disabled={busy}
-                        icon={<ToolIcon name="pencil" />}
                         label="编辑"
                         onClick={() => {
                           setEditing(message.message_id);
                           setText(message.text);
                         }}
-                      />
+                      >
+                        <ToolIcon name="pencil" size={16} />
+                      </Stone>
                       {activeTurn ? (
                         // A message with chosen Skills starts a new turn; it cannot join this one.
-                        <QueueAction
+                        <Stone
                           disabled={busy || Boolean(message.skills?.length)}
-                          icon={<ToolIcon name="corner-down-right" />}
                           label="立即追加"
+                          tip={message.skills?.length ? '带 Skill 的消息下一轮才用' : '立即追加'}
                           onClick={() =>
                             void mutate({
                               action: 'append',
@@ -213,21 +191,20 @@ export function InboxPanel({
                               turn_task_id: activeTurn,
                             })
                           }
-                          title={
-                            message.skills?.length
-                              ? '带 Skill 的消息在下一轮开始时使用'
-                              : '立即追加到当前任务'
-                          }
-                        />
+                        >
+                          <ToolIcon name="corner-down-right" size={16} />
+                        </Stone>
                       ) : null}
-                      <QueueAction
+                      <Stone
                         disabled={busy}
-                        icon={<ToolIcon name="trash" />}
                         label="删除"
+                        tone="danger"
                         onClick={() =>
                           void mutate({ action: 'remove', message_id: message.message_id })
                         }
-                      />
+                      >
+                        <ToolIcon name="trash" size={16} />
+                      </Stone>
                     </span>
                   </>
                 )}
@@ -247,7 +224,11 @@ export function InboxPanel({
           );
         })}
       </ol>
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <p className="dock-card-error" role="alert">
+          {error}
+        </p>
+      ) : null}
     </section>
   );
 }

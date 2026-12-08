@@ -4,6 +4,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { App } from './App';
+import { PageFailure } from './PageFailure';
+import { loadFontsWhenIdle } from './motion/load-fonts';
 // The owner's fonts (set C) ship with Aura, the pixel face too (styles/base.css);
 // `font-src 'self'` allows no other source.
 import '@fontsource-variable/inter';
@@ -24,6 +26,10 @@ if (!(rootElement instanceof HTMLElement)) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <PageFailure>
+      <App />
+    </PageFailure>
   </StrictMode>,
 );
+
+loadFontsWhenIdle();

@@ -96,8 +96,6 @@ impl Harness {
             &self.resolver,
             CatalogUpdate {
                 inputs: 1,
-                writes_missing_text: false,
-                repaired_paths: Vec::new(),
                 changes: vec![(WorkspacePath::parse(path).expect("path"), change)],
                 reason: "index review".into(),
             },

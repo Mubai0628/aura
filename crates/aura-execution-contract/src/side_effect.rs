@@ -20,6 +20,21 @@ pub enum SideEffectStateV1 {
     Unassessed,
 }
 
+impl SideEffectStateV1 {
+    /// A concluded operation may return a definitive receipt for a mixture of item outcomes.
+    #[must_use]
+    pub const fn allowed_on_success(self) -> bool {
+        matches!(
+            self,
+            Self::NoEffect
+                | Self::FullyApplied
+                | Self::PartiallyApplied
+                | Self::Unassessed
+                | Self::Unknown
+        )
+    }
+}
+
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize,
 )]

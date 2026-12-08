@@ -25,7 +25,7 @@ async function openStorage(page: Page) {
     .locator('.settings-navigation')
     .getByRole('button', { name: '存储', exact: true })
     .click();
-  const data = page.getByRole('region', { name: '数据', exact: true });
+  const data = page.getByRole('listitem', { name: '数据', exact: true });
   await expect(data).toBeVisible({ timeout: 30_000 });
   return data;
 }
@@ -141,7 +141,7 @@ test('L20.4 the data moves to the folder the user picks at the next start, keeps
     expect(before.data.path.startsWith(join(root, 'Local', 'Aura'))).toBe(true);
     expect(before.data.bytes).toBeGreaterThan(0);
     await expect(data).toContainText(before.data.path);
-    await expect(current.page.getByRole('region', { name: '安装' })).toHaveCount(0);
+    await expect(current.page.getByRole('listitem', { name: '安装' })).toHaveCount(0);
     await expect(data.getByRole('button', { name: '移回默认位置' })).toHaveCount(0);
 
     // An empty folder the user picks is checked, then confirmed; a development run moves at its

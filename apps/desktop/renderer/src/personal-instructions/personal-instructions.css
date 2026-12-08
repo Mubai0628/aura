@@ -1,0 +1,19 @@
+.page-editor {
+  display: block;
+  width: 100%;
+  height: var(--page-fill);
+  min-height: 220px;
+  padding: var(--tile-pad, 10px 12px);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--row-text, 12.5px);
+  line-height: 1.65;
+  resize: none;
+}
+.page-editor:focus-visible {
+  border-color: var(--ink);
+  outline: none;
+  box-shadow: none;
+}

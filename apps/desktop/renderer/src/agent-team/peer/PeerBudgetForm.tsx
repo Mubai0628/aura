@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { AppIcon } from '../../app-icons';
+import { Stone } from '../../ui/Stone';
 
 export function PeerBudgetForm({
   min,
@@ -39,13 +40,12 @@ export function PeerBudgetForm({
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      <button className="button is-small" type="submit" disabled={busy || invalid}>
+      <Stone submit disabled={busy || invalid} label="保存额度">
         <AppIcon name="check" />
-        保存额度
-      </button>
+      </Stone>
       {invalid ? (
         <span id={`${id}-error`} role="alert">
-          请输入 {min} 到 1024 的整数。
+          {min} 到 1024 的整数
         </span>
       ) : null}
     </form>

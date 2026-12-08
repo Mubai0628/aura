@@ -14,7 +14,7 @@ interface Saved {
 }
 
 /**
- * The switches of 设置 → 通知, kept with this installation's desktop state. A missing or damaged
+ * The switches of 设置 → 通用, kept with this installation's desktop state. A missing or damaged
  * file reads as every switch on; nothing else depends on it.
  */
 /** Why the file could not be written, by the file system's code. */

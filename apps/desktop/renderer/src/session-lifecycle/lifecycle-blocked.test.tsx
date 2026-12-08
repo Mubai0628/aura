@@ -1,12 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { SidebarItemMenu } from '../SidebarItemMenu';
-import { DeleteSessionDialog } from './LifecycleDialogs';
 import { answerWorkspaceLifecycle } from './workspace-lifecycle';
 
 // An archive stopped by work in the Workspace says what still runs and is withdrawn, so the
-// Workspace is not held by it and can be archived once that work ends; a rename and a delete that
-// did not happen say why.
+// Workspace is not held by it and can be archived once that work ends; a rename that
+// did not happen says why.
 
 afterEach(() => {
   cleanup();
@@ -91,20 +90,5 @@ test('a rename refused because the name changed elsewhere says so', async () => 
   fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
   expect((await within(dialog).findByRole('alert')).textContent).toBe(
     '会话名称刚被改过，这次没有改名；请关闭后重新命名。',
-  );
-});
-
-test('a delete Core did not answer says it may still be going on', async () => {
-  const deleteSession = vi.fn().mockResolvedValue({
-    ok: false,
-    error: { code: 'ipc.request_timeout', message: 'Core request timed out' },
-  });
-  stub({ deleteSession });
-  render(<DeleteSessionDialog session={{ id: 'ses_A', title: '整理日志' }} onClose={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: '删除会话' }));
-  await waitFor(() =>
-    expect(screen.getByRole('alert').textContent).toBe(
-      '没有等到 Aura Core 的答复（Aura Core 没有及时回复），删除可能仍在进行；稍后看它是否还在列表里，还在就再删一次。',
-    ),
   );
 });

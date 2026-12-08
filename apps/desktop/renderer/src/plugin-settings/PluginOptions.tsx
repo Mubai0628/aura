@@ -1,7 +1,12 @@
 import { useRef, useState } from 'react';
 import type { PluginOption, PluginView } from '@aura/contracts/generated';
-import { McpSecretInput, type McpSecretInputHandle } from '../mcp-settings/McpSecretInput';
+import { AppIcon } from '../app-icons';
+import type { McpSecretInputHandle } from '../mcp-settings/McpSecretInput';
+import { SecretRow } from '../mcp-settings/SecretRow';
 import { fillFirst } from '../mcp-settings/mcp-failure-words';
+import { FormRow, FormRows } from '../ui/FormRow';
+import { GroupName } from '../ui/SettingsPage';
+import { Stone } from '../ui/Stone';
 
 const titled = (option: PluginOption) =>
   option.required ? `${option.title}（必填）` : option.title;
@@ -37,77 +42,67 @@ export function PluginOptions({
   }
   const texts = options.filter((value) => value.option.kind === 'text');
   return (
-    <section className="plugin-options" aria-label="设置">
-      <strong>设置</strong>
-      {options.map(({ option, text, set }) =>
-        option.kind === 'text' ? (
-          <label key={option.key} className="plugin-option">
-            {titled(option)}
-            <input
-              type="text"
-              value={drafts[option.key] ?? text ?? ''}
-              maxLength={2000}
-              disabled={busy}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                setDrafts((known) => ({ ...known, [option.key]: value }));
-              }}
-            />
-          </label>
-        ) : (
-          <div key={option.key} className="plugin-option is-secret">
-            <McpSecretInput
+    <section aria-label="设置">
+      <GroupName name="设置">
+        {texts.length ? (
+          <Stone
+            disabled={busy || Object.keys(changed).length === 0}
+            label="保存设置"
+            onClick={() => onSaveText(changed)}
+          >
+            <AppIcon name="check" />
+          </Stone>
+        ) : null}
+      </GroupName>
+      <FormRows>
+        {options.map(({ option, text, set }) =>
+          option.kind === 'text' ? (
+            <FormRow
+              wide
+              hint={option.description ?? undefined}
+              key={option.key}
+              name={titled(option)}
+            >
+              <input
+                className="small-field"
+                disabled={busy}
+                maxLength={2000}
+                type="text"
+                value={drafts[option.key] ?? text ?? ''}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setDrafts((known) => ({ ...known, [option.key]: value }));
+                }}
+              />
+            </FormRow>
+          ) : (
+            <SecretRow
+              key={option.key}
               ref={(handle) => {
                 secrets.current.set(option.key, handle);
               }}
+              disabled={busy}
+              hint={option.description ?? undefined}
+              issue={
+                asked === option.key ? (
+                  <small className="field-validation-error" role="alert">
+                    {fillFirst(option.title)}
+                  </small>
+                ) : null
+              }
               label={titled(option)}
+              name={option.title}
               saved={set === true}
-              disabled={busy}
-            />
-            <button
-              type="button"
-              className="button is-small"
-              aria-label={`保存 ${option.title}`}
-              disabled={busy}
-              onClick={() => {
+              onClear={set ? () => onClearSecret(option) : undefined}
+              onSave={() => {
                 const bytes = secrets.current.get(option.key)?.takeBytes();
                 setAsked(bytes ? undefined : option.key);
                 if (bytes) onSetSecret(option, bytes);
               }}
-            >
-              保存
-            </button>
-            {set ? (
-              <button
-                type="button"
-                className="button is-ghost is-small"
-                aria-label={`清除 ${option.title}`}
-                disabled={busy}
-                onClick={() => onClearSecret(option)}
-              >
-                清除
-              </button>
-            ) : null}
-            {asked === option.key ? (
-              <small className="field-validation-error" role="alert">
-                {fillFirst(option.title)}
-              </small>
-            ) : null}
-          </div>
-        ),
-      )}
-      {texts.length ? (
-        <div className="settings-card-actions">
-          <button
-            type="button"
-            className="button is-small"
-            disabled={busy || Object.keys(changed).length === 0}
-            onClick={() => onSaveText(changed)}
-          >
-            保存设置
-          </button>
-        </div>
-      ) : null}
+            />
+          ),
+        )}
+      </FormRows>
     </section>
   );
 }

@@ -2268,6 +2268,7 @@
         "revision": "1",
         "sections": [
           {
+            "association_tokens": 1,
             "byte_count": 1,
             "changed_from_previous_step": true,
             "character_count": 1,
@@ -2279,12 +2280,14 @@
             "estimated_tokens": 1,
             "is_empty_marker": true,
             "kind": "core_system_prompt",
+            "personal_instructions_tokens": 1,
             "physical_ordinal": 1,
             "placement": "instruction_envelope",
             "privacy_class": "model_visible",
             "source_kinds": [
               "fixture"
-            ]
+            ],
+            "standing_memory_tokens": 1
           }
         ],
         "session_id": "ses_01ARZ3NDEKTSV4RRFFQ69G5FAV",

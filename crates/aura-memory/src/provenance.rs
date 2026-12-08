@@ -61,7 +61,11 @@ pub(crate) fn view(
     recorded.creator = creation.map(|h| {
         recorded.creator.filter(|stamp| matches_event(stamp, h)).unwrap_or_else(|| event_stamp(h))
     });
-    for h in recent.iter().rev().filter(|h| h.action != "create" && h.action != "external_create") {
+    for h in recent
+        .iter()
+        .rev()
+        .filter(|h| !matches!(h.action.as_str(), "create" | "import" | "external_create"))
+    {
         if !recorded.modifiers.iter().any(|s| matches_event(s, h)) {
             recorded.modifiers.push(event_stamp(h));
         }

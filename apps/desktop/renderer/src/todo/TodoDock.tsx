@@ -1,6 +1,7 @@
 import type { TodoState, TodoStatus } from '@aura/contracts/generated';
 import { useId, useReducer } from 'react';
 import { AppIcon } from '../app-icons';
+import { Stone } from '../ui/Stone';
 import { closeTodo, foldTodo, isTodoFolded, todoListKey } from './todo-memory';
 import { finished, todoProgress } from './todo-progress';
 import './todo-dock.css';
@@ -69,7 +70,7 @@ export function TodoDock({
         <button
           aria-expanded={!folded}
           aria-label={folded ? '展开清单' : '收起清单'}
-          className="todo-icon-button todo-fold"
+          className="todo-fold"
           onClick={() => {
             foldTodo(sessionId, !folded);
             remembered();
@@ -79,21 +80,20 @@ export function TodoDock({
           <AppIcon name="chevron-down" size={14} />
         </button>
         {complete ? (
-          <button
-            aria-label="关闭清单"
-            className="todo-icon-button"
+          <Stone
+            label="关闭清单"
+            tip="关闭"
             onClick={() => {
               closeTodo(list);
               remembered();
             }}
-            type="button"
           >
-            <AppIcon name="close" size={13} />
-          </button>
+            <AppIcon name="close" />
+          </Stone>
         ) : null}
       </div>
       <span aria-hidden="true" className="todo-progress">
-        <span style={{ width: `${(done / total) * 100}%` }} />
+        <span style={{ transform: `scaleX(${done / total})` }} />
       </span>
       {folded ? null : (
         <ul>

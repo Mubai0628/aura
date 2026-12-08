@@ -1,0 +1,89 @@
+.wipe {
+  --seam: 0;
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+  transition: --seam 300ms cubic-bezier(0.45, 0.05, 0.25, 1);
+}
+.wipe[data-over] {
+  --seam: 100;
+}
+.wipe-side {
+  align-self: center;
+  grid-area: 1 / 1;
+  min-width: 0;
+  mask-image: linear-gradient(
+    to right,
+    transparent calc(var(--seam) * 1.2cqw - 20cqw),
+    #000 calc(var(--seam) * 1.2cqw)
+  );
+}
+.wipe-side.is-other {
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(var(--seam) * 1.2cqw - 20cqw),
+    transparent calc(var(--seam) * 1.2cqw)
+  );
+}
+/* At rest the side shown has no mask, which would cut its buttons' names off. */
+.wipe:not([data-over]) > .wipe-side:not(.is-other) {
+  animation: wipe-unmask 1ms 320ms forwards;
+}
+/* An answer comes up where the button was pressed, so the second press of a double click must not
+   give it: the pointer reaches the answers only once a double click is over. */
+.wipe[data-over] > .wipe-side.is-other {
+  animation:
+    wipe-unmask 1ms 320ms forwards,
+    wipe-settle 500ms;
+}
+@keyframes wipe-settle {
+  from,
+  to {
+    pointer-events: none;
+  }
+}
+.wipe:not([data-over]) > .wipe-side.is-other,
+.wipe[data-over] > .wipe-side:not(.is-other) {
+  pointer-events: none;
+}
+@keyframes wipe-unmask {
+  to {
+    mask-image: none;
+  }
+}
+
+.ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--row-h, 30px);
+  font-size: var(--row-text, 12.5px);
+}
+.ask-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--danger);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ask-words[data-tone='ink'] {
+  color: var(--ink);
+}
+.ask > .stone[data-tone='danger'] .stone-face {
+  color: var(--danger);
+}
+/* Without motion there is no wipe to wait for: only one side is ever drawn. */
+@media (prefers-reduced-motion: reduce) {
+  .wipe-side {
+    mask-image: none;
+  }
+  .wipe:not([data-over]) > .wipe-side.is-other,
+  .wipe[data-over] > .wipe-side:not(.is-other) {
+    visibility: hidden;
+  }
+  .wipe[data-over] > .wipe-side.is-other {
+    animation: wipe-settle 500ms !important;
+  }
+}

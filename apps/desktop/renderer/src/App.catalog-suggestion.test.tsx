@@ -92,7 +92,8 @@ const openSuggestedEditor = async (
   render(<App />);
 
   await user.click(screen.getByRole('button', { name: '设置' }));
-  await user.click(await screen.findByRole('button', { name: '配置 Suggested API' }));
+  await user.click(await screen.findByRole('button', { name: 'Suggested API' }));
+  await user.click(screen.getByRole('button', { name: '配置 Suggested API' }));
   const dialog = screen.getByRole('dialog', { name: 'Suggested API' });
   await user.click(within(dialog).getByRole('button', { name: '添加连接' }));
   return { dialog, user };
@@ -103,7 +104,8 @@ const SUGGESTION = '来自 models.dev 的未保存建议';
 /** The fields the open editor marks as suggested, by their labels. */
 const suggestedFields = (dialog: HTMLElement): string[] =>
   within(dialog)
-    .queryAllByText(SUGGESTION)
+    .queryAllByTitle(SUGGESTION)
+    .filter((note) => note.textContent === '建议')
     .map((note) => note.closest('label')?.querySelector('span')?.textContent ?? '');
 
 describe('a new connection to a catalog Provider without a preset', () => {
@@ -116,7 +118,7 @@ describe('a new connection to a catalog Provider without a preset', () => {
     expect((within(dialog).getByLabelText(/Base URL/u) as HTMLInputElement).value).toBe(
       'https://api.suggested.example/v1',
     );
-    expect(suggestedFields(dialog)).toEqual(['Base URL']);
+    expect(suggestedFields(dialog)).toEqual(['地址']);
     expect((within(dialog).getByLabelText('API 类型') as HTMLSelectElement).value).toBe('');
     expect((within(dialog).getByLabelText(/认证方式/u) as HTMLSelectElement).value).toBe('none');
   });
@@ -138,9 +140,9 @@ describe('a new connection to a catalog Provider without a preset', () => {
     expect(value(/Base URL/u)).toBe('https://api.suggested.example/v1');
     expect(value('API 类型')).toBe('open_ai_chat_completions');
     expect(value(/认证方式/u)).toBe('open_ai_bearer_api_key');
-    expect(value('Chat Instruction Role')).toBe('system');
-    expect(value('Output Token Field')).toBe('max_tokens');
-    expect(suggestedFields(dialog)).toEqual(['API 类型', 'Base URL']);
+    expect(value('指令角色')).toBe('system');
+    expect(value('输出字段')).toBe('max_tokens');
+    expect(suggestedFields(dialog)).toEqual(['地址', 'API 类型']);
 
     await user.type(within(dialog).getByLabelText(/Base URL/u), '/edited');
     expect(suggestedFields(dialog)).toEqual(['API 类型']);
@@ -161,11 +163,11 @@ describe('a new connection to a catalog Provider without a preset', () => {
     expect((within(dialog).getByLabelText(/认证方式/u) as HTMLSelectElement).value).toBe(
       'anthropic_api_key',
     );
-    expect(within(dialog).queryByLabelText('Chat Instruction Role')).toBeNull();
-    expect(suggestedFields(dialog)).toEqual(['API 类型', 'Base URL']);
+    expect(within(dialog).queryByLabelText('指令角色')).toBeNull();
+    expect(suggestedFields(dialog)).toEqual(['地址', 'API 类型']);
 
     await user.selectOptions(within(dialog).getByLabelText(/认证方式/u), 'none');
-    expect(suggestedFields(dialog)).toEqual(['Base URL']);
+    expect(suggestedFields(dialog)).toEqual(['地址']);
   });
 
   test('a saved connection opened after a draft shows none of its suggestions, and the next draft shows them again', async () => {
@@ -177,10 +179,10 @@ describe('a new connection to a catalog Provider without a preset', () => {
       },
       true,
     );
-    expect(suggestedFields(dialog)).toEqual(['API 类型', 'Base URL']);
+    expect(suggestedFields(dialog)).toEqual(['地址', 'API 类型']);
 
     await user.click(within(dialog).getByRole('button', { name: '返回连接列表' }));
-    await user.click(within(dialog).getByRole('button', { name: /Suggested 主连接/u }));
+    await user.click(within(dialog).getByRole('button', { name: '编辑 Suggested 主连接' }));
     expect((within(dialog).getByLabelText(/连接名称/u) as HTMLInputElement).value).toBe(
       'Suggested 主连接',
     );
@@ -188,8 +190,8 @@ describe('a new connection to a catalog Provider without a preset', () => {
 
     await user.click(within(dialog).getByRole('button', { name: '返回连接列表' }));
     await user.click(within(dialog).getByRole('button', { name: '添加连接' }));
-    expect(suggestedFields(dialog)).toEqual(['API 类型', 'Base URL']);
+    expect(suggestedFields(dialog)).toEqual(['地址', 'API 类型']);
     await user.selectOptions(within(dialog).getByLabelText('API 类型'), 'open_ai_responses');
-    expect(suggestedFields(dialog)).toEqual(['Base URL']);
+    expect(suggestedFields(dialog)).toEqual(['地址']);
   });
 });

@@ -77,6 +77,17 @@ pub enum TransportOperationContext {
         model_availability_test_id: ModelAvailabilityTestId,
         model_profile_id: ModelProfileId,
     },
+    MemoryEmbedding {
+        model_profile_id: ModelProfileId,
+        selection_revision: aura_domain_common::Revision,
+        correlation_id: aura_domain_common::CorrelationId,
+    },
+    MemoryEmbeddingTarget {
+        endpoint_id: aura_domain_common::EndpointId,
+        model: String,
+        selection_revision: Option<aura_domain_common::Revision>,
+        correlation_id: aura_domain_common::CorrelationId,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -250,13 +261,17 @@ impl ProviderRequestEvidence {
             }
             TransportOperationContext::ModelDiscovery { .. }
             | TransportOperationContext::ModelAvailabilityTest { .. }
+            | TransportOperationContext::MemoryEmbedding { .. }
+            | TransportOperationContext::MemoryEmbeddingTarget { .. }
                 if self.tool_registry_snapshot_ref.is_some()
                     || !self.tool_name_bindings.is_empty() =>
             {
                 return Err(ProviderRequestMetadataError::InvalidToolRegistrySnapshot);
             }
             TransportOperationContext::ModelDiscovery { .. }
-            | TransportOperationContext::ModelAvailabilityTest { .. } => {}
+            | TransportOperationContext::ModelAvailabilityTest { .. }
+            | TransportOperationContext::MemoryEmbedding { .. }
+            | TransportOperationContext::MemoryEmbeddingTarget { .. } => {}
         }
         let mut wire_names = HashSet::new();
         for binding in &self.tool_name_bindings {

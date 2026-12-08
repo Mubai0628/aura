@@ -2,6 +2,8 @@
 
 ## 进程
 
+当前还包括两个按需使用的宿主。Chrome 通过原生消息注册启动 `aura-chrome-host.exe`。Core 在电脑操作启用时启动 `aura-desktop-host.exe`。**旧图（接入这两项前）** 如下，保留原主链作参考。
+
 ```text
 AuraLauncher.exe          选择要运行的版本，核对组件，处理试运行与恢复窗口
   └─ Aura.exe (Electron Main)
@@ -40,7 +42,7 @@ AuraLauncher.exe          选择要运行的版本，核对组件，处理试运
 
 ## 数据
 
-安装版的数据在 `%LOCALAPPDATA%\Aura\namespaces\<安装命名空间的哈希>`：SQLite 数据库、设置文件、日志、启动器状态与更新前的数据备份。密钥在 Windows 凭据管理器。开发版使用自己的命名空间，不会和安装版混在一起。
+安装版通过位置记录解析当前数据、日志和 Electron 用户资料的位置。默认数据在 `%LOCALAPPDATA%\Aura\namespaces\<安装命名空间的哈希>`，迁移会改变数据、Core 日志、Electron 用户资料和正式版全局记忆的位置。设置和 Chrome 文件使用固定目录，密钥在 Windows 凭据管理器。见[数据与隐私](../user/data-and-privacy.md)。
 
 ## 安装布局与更新
 
@@ -52,3 +54,10 @@ AuraLauncher.exe          选择要运行的版本，核对组件，处理试运
 ```
 
 正式版的组件清单由发布根证书签名，安装与启动都核对清单和每个组件的哈希。新版本先作为“等待中”的版本试运行，Main 在窗口显示、Core 就绪后报告成功，启动器才把它设为当前版本；试运行失败则回到原版本并恢复更新前的数据。启动器在新版本第一次启动前运行新版本的 `aura-core.exe --store-migration-check <数据目录>`，只复制它回答会迁移（或回答不了）的数据库及其日志文件到 `backups\before-<版本>`；都不迁移时不复制，并删掉更早的副本。磁盘空间不够（需要副本大小再加 10%）或复制失败时，由用户选择退出或不备份启动。
+
+<details>
+<summary>过时表述（保留原文）</summary>
+
+> 安装版的数据在 `%LOCALAPPDATA%\Aura\namespaces\<安装命名空间的哈希>`：SQLite 数据库、设置文件、日志、启动器状态与更新前的数据备份。密钥在 Windows 凭据管理器。开发版使用自己的命名空间，不会和安装版混在一起。
+
+</details>

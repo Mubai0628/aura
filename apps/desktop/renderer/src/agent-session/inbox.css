@@ -1,58 +1,38 @@
+/* Narrower than the composer it waits on. */
 .agent-inbox {
-  box-sizing: border-box;
-  container-type: inline-size;
   width: 90%;
-  max-width: 100%;
   max-height: min(30vh, 240px);
-  margin: 0 auto 8px;
-  padding: 8px 10px;
+  margin-inline: auto;
   overflow-y: auto;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  box-shadow: var(--shadow-md);
-  font-size: 13px;
-  overflow-wrap: anywhere;
 }
-
 .agent-inbox > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line);
-  color: var(--ink);
+  position: sticky;
+  top: 0;
 }
-
-.agent-inbox > header > strong {
-  font-weight: 600;
+.agent-inbox > .dock-card-error {
+  margin-left: 13px;
 }
-
 .agent-inbox > ol {
   margin: 0;
-  padding: 0;
+  padding: 0 10px 4px 13px;
   list-style: none;
 }
-
-.agent-inbox > ol > li + li {
+.agent-inbox > ol > li {
   border-top: 1px solid var(--line);
 }
-
 .agent-inbox-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  column-gap: 10px;
-  min-height: 38px;
-  padding: 4px 0;
+  gap: 10px;
+  min-height: 36px;
 }
-
 .agent-inbox-text {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 6px 2px;
+  padding: 6px 0;
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -60,83 +40,43 @@
   text-align: left;
   cursor: pointer;
 }
-
+.agent-inbox-text > svg {
+  flex: none;
+}
 .agent-inbox-preview {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.agent-inbox-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.agent-inbox-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  white-space: nowrap;
-}
-
-.agent-inbox-action svg,
-.agent-inbox-text > svg {
-  flex: none;
-}
-
 .agent-inbox-full {
-  margin: 0 0 4px 20px;
-  padding: 6px 8px 8px;
+  margin: 0 0 6px 5px;
+  padding: 4px 8px 4px 14px;
   border-left: 2px solid var(--line-strong);
 }
-
 .agent-inbox-full .message-attachments {
   justify-items: start;
 }
-
 .agent-inbox-full :is(.attachment-pictures, .attachment-files) {
   justify-content: flex-start;
 }
-
 .agent-inbox-editor {
   display: flex;
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 4px;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
-  padding: 4px 0;
+  padding: 5px 0;
 }
-
 .agent-inbox-editor textarea {
-  flex: 1 0 100%;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 46px;
   padding: 6px 8px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
   background: var(--surface);
   color: inherit;
   font: inherit;
   line-height: 1.5;
   resize: vertical;
-}
-
-@container (max-width: 410px) {
-  .agent-inbox-row {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 4px;
-  }
-}
-
-.agent-inbox > p[role='alert'] {
-  margin: 4px 0 2px;
-  padding: 6px 9px;
-  border-radius: var(--radius-md);
-  background: var(--surface-muted);
-  color: var(--muted);
 }

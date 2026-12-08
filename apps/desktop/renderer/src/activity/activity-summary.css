@@ -1,5 +1,5 @@
 /* The 近期活动 card in parts — the conversation, what is uncommitted, what
-   was done last ("不同类别的内容通过分区划分开") — each under a thin line and a small title; in each, a
+   was done last — each under a thin line and a small title; in each, a
    label on the left, the fact on the right, one action where there is something to look at. */
 .activity-section {
   display: grid;
@@ -12,7 +12,7 @@
   margin: 0;
   color: var(--quiet);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.02em;
 }
 .activity-section .activity-mode {
@@ -20,7 +20,6 @@
   gap: 7px;
   margin: 0;
 }
-/* "新增行用绿色、删除行用红色". */
 .activity-added {
   color: var(--success);
 }
@@ -29,7 +28,7 @@
 }
 .activity-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   min-width: 0;
   font-size: 12.5px;
@@ -72,18 +71,6 @@
   50% {
     opacity: 0.35;
   }
-}
-.activity-link {
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-strong);
-  font-size: 12px;
-  cursor: pointer;
-}
-.activity-link:hover {
-  text-decoration: underline;
 }
 .activity-section ol {
   display: grid;

@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aura-personal-instructions = { path = "../aura-personal-instructions" }
 aura-memory-domain = { path = "../aura-memory-domain" }
 aura-hooks = { path = "../aura-hooks" }
 aura-mcp = { path = "../aura-mcp" }

@@ -1,37 +1,10 @@
-.terminal-sensitive-input {
-  padding: 12px 14px;
-  margin-bottom: 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-.terminal-sensitive-input p {
-  margin: 8px 0;
-}
-.terminal-sensitive-input label {
-  display: grid;
-  gap: 6px;
-}
-.terminal-sensitive-input input {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--canvas);
-  color: var(--ink);
-}
-.terminal-sensitive-note {
-  color: var(--muted);
-  font-size: 12px;
-}
-.terminal-sensitive-input > div {
-  display: flex;
-  gap: 8px;
-}
-.terminal-sensitive-input button {
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+/* The field and its answers share one line. */
+.sensitive-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
   background: var(--canvas);
   color: var(--ink);
 }

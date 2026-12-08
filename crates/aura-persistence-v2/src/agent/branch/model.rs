@@ -89,9 +89,19 @@ fn model_index(
     artifact: ArtifactId,
 ) -> StoreResult<(u64, Vec<(EventId, i64)>)> {
     let hash = aura_persistence_core::artifact::identity(db, artifact, &session.to_string())?;
+    let packed: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM model_packed_manifests WHERE object_hash=?1)",
+        [&hash.hex],
+        |row| row.get(0),
+    )?;
+    let original = packed
+        .then(|| aura_persistence_core::artifact::read(db, artifact, &session.to_string()))
+        .transpose()?;
     let (bytes,ids,sequences):(i64,String,String)=db.query_row(
-        "SELECT length(bytes),(SELECT json_group_array(json_extract(value,'$.source_event_id')) FROM json_each(CAST(o.bytes AS TEXT),'$.items')),json_extract(CAST(bytes AS TEXT),'$.sequences') FROM artifact_objects o WHERE hash=?1",
-        [hash.hex], |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?)))?;
+        "WITH decoded(body) AS (SELECT CAST(coalesce(?2,bytes) AS TEXT) FROM artifact_objects WHERE hash=?1)
+         SELECT octet_length(body),(SELECT json_group_array(json_extract(value,'$.source_event_id'))
+         FROM json_each(body,'$.items')),json_extract(body,'$.sequences') FROM decoded",
+        params![hash.hex,original], |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?)))?;
     let ids: Vec<EventId> = serde_json::from_str(&ids)?;
     let sequences: Vec<i64> = serde_json::from_str(&sequences)?;
     if ids.len() != sequences.len() {

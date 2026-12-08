@@ -50,3 +50,37 @@ fn the_slim_command_slims_both_stores_and_reports_them_in_its_last_line() {
     let marker: Value = serde_json::from_slice(&marker).unwrap();
     assert_eq!(marker["owed_runs"], Value::Null, "{marker}");
 }
+
+#[test]
+fn retention_a_clean_legacy_store_emits_no_cleanup_work_for_the_progress_window() {
+    let data_root = tempfile::tempdir().unwrap();
+    let data = data_root.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    drop(aura_persistence_v2::V2Store::create(&data.join("v2-execution")).unwrap());
+    drop(
+        PersistenceCoordinator::start(PersistenceOptions::new(
+            data.join("aura.db"),
+            data.join("artifact-objects"),
+            RuntimeInstanceId::new(),
+        ))
+        .unwrap(),
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_aura-core"))
+        .arg("--store-slim")
+        .arg(data_root.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{stdout}{}", String::from_utf8_lossy(&output.stderr));
+    let lines: Vec<Value> =
+        stdout.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert!(
+        lines.iter().all(|line| line["step"].is_null() || line["step"] == "checking"),
+        "{stdout}"
+    );
+    for store in ["legacy", "execution"] {
+        let report = &lines.last().unwrap()["report"][store];
+        assert_eq!(report["rebuild"]["state"], "not_needed", "{report}");
+        assert_eq!(report["before_bytes"], report["after_bytes"], "{report}");
+    }
+}

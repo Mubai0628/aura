@@ -1,13 +1,12 @@
-import type { CSSProperties, ReactNode, TransitionEvent } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { AppIcon } from './app-icons';
 import type { RightPanel } from './app-shell-types';
 import { CollapsiblePaneResizer } from './CollapsiblePaneResizer';
+import { DIVIDER_WIDTH, usePaneSlide } from './pane-slide';
 import { MIN_RIGHT_PANEL_WIDTH } from './ui-preferences';
 import { MIN_CONVERSATION_PANE_WIDTH } from './workspace-layout-state';
-
-const DIVIDER_WIDTH = 8;
 
 interface WorkspaceSplitPaneProps {
   children: ReactNode;
@@ -21,6 +20,8 @@ interface WorkspaceSplitPaneProps {
   rightPanel: RightPanel;
   /** The right pane covers the conversation (the review page, filling the main area). */
   rightExpanded?: boolean;
+  /** Both do not fit beside each other: an open right pane always covers the conversation. */
+  rightCompact?: boolean;
   rightPanelWidth: number;
   rightSidebarVisible: boolean;
 }
@@ -41,6 +42,7 @@ export function WorkspaceSplitPane({
   right,
   rightPanel,
   rightExpanded = false,
+  rightCompact = false,
   rightPanelWidth,
   rightSidebarVisible,
 }: WorkspaceSplitPaneProps) {
@@ -52,7 +54,6 @@ export function WorkspaceSplitPane({
   const [draftWidth, setDraftWidth] = useState<number>();
   const [dragging, setDragging] = useState(false);
   const [temporarilyCollapsed, setTemporarilyCollapsed] = useState(false);
-  const [motionActive, setMotionActive] = useState(false);
 
   const reserve = MIN_CONVERSATION_PANE_WIDTH + DIVIDER_WIDTH;
   const available = containerWidth || rightPanelWidth * 2 + reserve;
@@ -63,17 +64,26 @@ export function WorkspaceSplitPane({
   const requestedWidth = dragging ? (draftWidth ?? rightPanelWidth) : rightPanelWidth;
   const effectiveWidth = Math.min(maximum, Math.max(MIN_RIGHT_PANEL_WIDTH, requestedWidth));
   const renderedOpen = rightSidebarVisible && !(dragging && temporarilyCollapsed);
-  const split = renderedOpen && !rightExpanded;
+  // A page that fills the area leaves the conversation as it lies beside the pane, so neither
+  // filling it nor coming back lays the conversation out again.
+  const column = renderedOpen && !rightCompact;
+  const divider = rightSidebarVisible && !rightCompact;
+  usePaneSlide(containerRef, 'right', {
+    place: !renderedOpen ? 'closed' : rightExpanded ? 'over' : 'beside',
+    width: effectiveWidth,
+    column,
+    divider,
+  });
 
   const reportCombinedSidebarRatio = useCallback(() => {
     const viewportWidth = Math.max(1, document.documentElement.clientWidth, window.innerWidth);
     const mainRect = containerRef.current?.getBoundingClientRect();
     const leftSidebarWidth = Math.max(0, mainRect?.left ?? 0);
-    const visibleRightWidth = split ? effectiveWidth + DIVIDER_WIDTH : 0;
+    const visibleRightWidth = column ? effectiveWidth + DIVIDER_WIDTH : 0;
     onCombinedSidebarWidthRatioChange?.(
       Math.min(1, (leftSidebarWidth + visibleRightWidth) / viewportWidth),
     );
-  }, [effectiveWidth, onCombinedSidebarWidthRatioChange, split]);
+  }, [column, effectiveWidth, onCombinedSidebarWidthRatioChange]);
 
   useLayoutEffect(() => {
     reportCombinedSidebarRatio();
@@ -81,9 +91,11 @@ export function WorkspaceSplitPane({
   useLayoutEffect(() => {
     const right = rightRef.current;
     if (rightExpanded && !wasExpanded.current && !right?.contains(document.activeElement)) {
-      right?.querySelector<HTMLButtonElement>('.right-sidebar-toggle')?.focus();
+      right
+        ?.querySelector<HTMLButtonElement>('.right-sidebar-toggle')
+        ?.focus({ preventScroll: true });
     } else if (!rightExpanded && wasExpanded.current && !rightSidebarVisible) {
-      reopenRef.current?.focus();
+      reopenRef.current?.focus({ preventScroll: true });
     }
     wasExpanded.current = rightExpanded;
   }, [rightExpanded, rightSidebarVisible]);
@@ -108,26 +120,18 @@ export function WorkspaceSplitPane({
   }, [candidateWidth, containerWidth, onResponsiveCandidateWidthChange]);
 
   const style: SplitPaneStyle = {
-    '--right-divider-width': rightSidebarVisible && !rightExpanded ? `${DIVIDER_WIDTH}px` : '0px',
-    '--right-panel-width': split ? `${effectiveWidth}px` : '0px',
-  };
-  const handleTransitionEnd = (event: TransitionEvent<HTMLElement>) => {
-    if (event.currentTarget === event.target && event.propertyName === 'grid-template-columns') {
-      setMotionActive(false);
-    }
+    '--right-divider-width': divider ? `${DIVIDER_WIDTH}px` : '0px',
+    '--right-panel-width': column ? `${effectiveWidth}px` : '0px',
   };
 
   return (
     <main
       className="workspace-main"
-      data-pane-motion={motionActive ? 'true' : 'false'}
       data-panel={rightPanel}
       data-right-expanded={rightExpanded ? 'true' : undefined}
       data-responsive-candidate-width={containerWidth > 0 ? candidateWidth : undefined}
-      data-resizing={dragging && !motionActive ? 'true' : 'false'}
       data-sidebar-open={rightSidebarVisible ? 'true' : 'false'}
       data-temporarily-collapsed={temporarilyCollapsed ? 'true' : 'false'}
-      onTransitionEnd={handleTransitionEnd}
       ref={containerRef}
       style={style}
     >
@@ -144,17 +148,13 @@ export function WorkspaceSplitPane({
         onDragStateChange={(nextDragging) => {
           setDragging(nextDragging);
           setDraftWidth(nextDragging ? rightPanelWidth : undefined);
-          if (nextDragging) setMotionActive(false);
         }}
         onResize={setDraftWidth}
         onResizeCommit={(width) => {
           onRightPanelWidthChange(width);
           onRightPanelWidthCommit(width);
         }}
-        onTemporaryCollapseChange={(collapsed) => {
-          setTemporarilyCollapsed(collapsed);
-          setMotionActive(true);
-        }}
+        onTemporaryCollapseChange={setTemporarilyCollapsed}
         width={effectiveWidth}
       />
       <div

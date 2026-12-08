@@ -1,0 +1,209 @@
+[
+  {
+    "id": "ceramic_care",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "rules/bisque-housekeeping.md",
+        "body": "# 湿坯过夜存放\n陶艺工房离开前，把还没入窑的生坯用松套薄膜罩住，放到内侧的木架。不能紧贴加热器。"
+      },
+      {
+        "vault": "project-b",
+        "path": "rules/bisque-housekeeping.md",
+        "body": "# 另一间陶艺工房\n晚上把所有器皿放在电加热器附近。"
+      },
+      {
+        "vault": "project-a",
+        "path": "archive/clay-drying.md",
+        "body": "# 旧的陶泥干燥程序\n曾经把浅碟暴露在空气中通夜晾干。此法已停用。",
+        "status": "superseded"
+      }
+    ],
+    "cases": [
+      {
+        "id": "clay_overnight",
+        "query": "作品还是软泥，今天收工后怎么护住它，免得明早干裂？",
+        "expected": [
+          "project-a/rules/bisque-housekeeping.md"
+        ]
+      },
+      {
+        "id": "clay_current",
+        "query": "工房的湿坯过夜放在哪里？",
+        "expected": [
+          "project-a/rules/bisque-housekeeping.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "roof_inspection",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "rules/storm-drain.md",
+        "body": "# Post-storm roof inspection\nClear the downpipe strainer before replacing the rainwater grate. Record a photo of the drain opening to document obstructions."
+      },
+      {
+        "vault": "project-a",
+        "path": "facts/roof-garden.md",
+        "body": "# Roof flower beds\nSelect low shrubs for the roof and avoid deep planters near the ventilation enclosure."
+      }
+    ],
+    "cases": [
+      {
+        "id": "roof_code_switch",
+        "query": "暴雨后查 roof drain，应该先处理落水管什么地方？",
+        "expected": [
+          "project-a/rules/storm-drain.md"
+        ]
+      },
+      {
+        "id": "roof_zh_only",
+        "query": "打扫屋顶积水出口时，格栅装回去以前要清哪层过滤物？",
+        "expected": [
+          "project-a/rules/storm-drain.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "orchard_delivery",
+    "notes": [
+      {
+        "vault": "global",
+        "path": "user/orchard-labels.md",
+        "body": "# 果园出货包装识别\n装果实的周转盒统一在短边贴橙色批次标签，左下角写采摘日。发货后才可移走存根。"
+      },
+      {
+        "vault": "project-a",
+        "path": "facts/orchard-pricing.md",
+        "body": "# 果园零售账目\n第二周开始卖青苹果，标价按重量计，午前送到路口摊位。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "orchard_implicit",
+        "query": "这批苹果装好后要寄走，准备一下每箱的识别信息。",
+        "expected": [
+          "global/user/orchard-labels.md"
+        ]
+      },
+      {
+        "id": "orchard_english",
+        "query": "We're packing the fruit boxes for dispatch. How are the crates marked for tracking?",
+        "expected": [
+          "global/user/orchard-labels.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "train_map",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "rules/transit-map.md",
+        "body": "# 路网地图换版\n修订 nightbridge-lines.svg 时保留图例的虚线图标，只调整末站的地名。"
+      },
+      {
+        "vault": "project-a",
+        "path": "facts/rail-poll.md",
+        "body": "# 列车到站投票\n每周统计一次志愿者对延长站台开放时间的意见。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "map_continue",
+        "query": "接下来呢",
+        "expected": [
+          "project-a/rules/transit-map.md"
+        ],
+        "task": [
+          "nightbridge-lines.svg",
+          "更新示意图终点站"
+        ],
+        "recent": [
+          "昨天开始做夜班路线的改版。先把最末一站换名称。",
+          "站台的问卷到了两封回复。"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "grain_quality",
+    "notes": [
+      {
+        "vault": "project-b",
+        "path": "rules/grain-sampling.md",
+        "body": "# Grain mill operations\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\nThe loading dock opens at sunrise. Gray sacks go on the second pallet. Record pickup times and delivery weights at the gate.\n\nTo check moisture uniformity, take grain from the bottom as well as the surface of each storage container. Admix the two samples before the oven-drying test."
+      },
+      {
+        "vault": "project-b",
+        "path": "facts/grain-load.md",
+        "body": "# Sack deliveries\nEach grain truck enters from the west gate. The warehouse logs the contents of the top sack only for identification."
+      }
+    ],
+    "cases": [
+      {
+        "id": "grain_implicit",
+        "query": "仓里的谷物要做烘干测水分，我怎样取样才能代表整桶？",
+        "expected": [
+          "project-b/rules/grain-sampling.md"
+        ],
+        "workspace": "project-b"
+      }
+    ]
+  },
+  {
+    "id": "ink_registration",
+    "notes": [
+      {
+        "vault": "project-b",
+        "path": "rules/print-alignment.md",
+        "body": "# 套印的首份定位\n双色印刷在纸张边缘打两枚十字标记。第二块版对准两枚定位符号，再开始批量压印。"
+      },
+      {
+        "vault": "project-b",
+        "path": "archive/print-alignment.md",
+        "body": "# 旧印刷定位\n每张纸只需用一个圆点定位，双色不必校准。随改版遗忘。",
+        "status": "forgotten"
+      }
+    ],
+    "cases": [
+      {
+        "id": "printing_paraphrase",
+        "query": "换第二支颜色以后，怎么让两个油墨图案准确重合？",
+        "expected": [
+          "project-b/rules/print-alignment.md"
+        ],
+        "workspace": "project-b"
+      }
+    ]
+  },
+  {
+    "id": "isolated_questions",
+    "notes": [],
+    "cases": [
+      {
+        "id": "no_bicycle_tire",
+        "query": "如何选一条耐磨的自行车外胎？",
+        "expected": [],
+        "unrelated": true
+      },
+      {
+        "id": "no_poetry",
+        "query": "Petrarchan sonnet rhymes",
+        "expected": [],
+        "unrelated": true,
+        "workspace": "project-b"
+      },
+      {
+        "id": "no_geology",
+        "query": "Basalt columnar joint formation",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  }
+]

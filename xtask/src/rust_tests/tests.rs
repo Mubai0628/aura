@@ -90,15 +90,20 @@ fn a_budgeted_test_is_skipped_in_the_parallel_run_and_then_runs_alone_in_its_pro
     let all = programs();
     let selected = select(&[], &all);
     let alone = alone::in_selection(&selected);
-    assert_eq!(alone.len(), 1);
-    assert_eq!(alone[0].0.label(), "lib");
-    assert_eq!(alone[0].0.package, "aura-core");
-    let test = alone[0].1;
+    // Only the Core library's budgeted tests have a program in this selection.
     assert!(
-        test.ends_with("s08_real_core_shell_return_times_include_authority_and_durable_results")
+        alone.iter().all(|(program, _)| program.label() == "lib" && program.package == "aura-core")
     );
-    assert!(!test.contains(' '), "{test}");
-    assert_eq!(alone::skip_arguments(&alone), ["--skip", test]);
+    let tests = alone.iter().map(|(_, test)| *test).collect::<Vec<_>>();
+    assert!(tests.iter().any(|test| {
+        test.ends_with("s08_real_core_shell_return_times_include_authority_and_durable_results")
+    }));
+    assert!(tests.iter().all(|test| !test.contains(' ')), "{tests:?}");
+    assert_eq!(
+        alone::skip_arguments(&alone),
+        tests.iter().flat_map(|test| ["--skip", *test]).collect::<Vec<_>>()
+    );
+    let test = tests[0];
     assert_eq!(alone::run_arguments(test), [test, "--exact", "--test-threads=1"]);
     assert!(alone::in_selection(&select(&["-p", "aura-fs-tools"], &all)).is_empty());
 }

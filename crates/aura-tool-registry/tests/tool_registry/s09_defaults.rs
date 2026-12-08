@@ -51,13 +51,13 @@ fn a_shell_call_needs_only_its_script() {
             secret_environment: Vec::new(),
         }
     );
-    // The description promises that the default tool time limit is 10 minutes, that long commands may raise timeout_ms, and a Shell call that keeps its own
-    // default ends by its own timeout before that limit.
+    // The default tool time limit is 10 minutes, a Shell call that keeps its own default ends by
+    // its own timeout before that limit, and the description tells the model it can set
+    // timeout_ms for a longer command.
     assert_eq!(aura_tool_contract::DEFAULT_TOOL_TIMEOUT_MS, 600_000);
     const { assert!(TIMEOUT <= aura_tool_contract::DEFAULT_TOOL_TIMEOUT_MS) };
     let entry = release().expect("release").entry("shell.powershell").expect("PowerShell");
-    assert!(entry.definition.model_description.contains("(default 10 minutes)"));
-    assert!(entry.definition.model_description.contains("a larger timeout_ms"));
+    assert!(entry.definition.model_description.contains("Set timeout_ms for process time"));
 
     assert_eq!(required("shell.query"), ["tool_call_id"]);
     let query: ShellQueryInput = decode(json!({"tool_call_id": ToolCallId::new()}));

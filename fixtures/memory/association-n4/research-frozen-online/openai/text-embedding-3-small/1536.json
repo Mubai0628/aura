@@ -1,0 +1,26 @@
+{
+  "research_only": true,
+  "development_sha256": "497ff08e7a301b5ed0813089c0c0d5247c5d1ad81511e4bdf240c8502b57e355",
+  "development_recording_sha256": "25d444206fb6ea7c35671d16d5069ad1cd197e4af44a89a29a037c4232370acb",
+  "holdout_sha256": "c0dded4a7baab919a20ea3d9f3084423d7f76d0179f35a686920935b9e75c8f6",
+  "identity": {
+    "catalog_provider_id": "openai",
+    "catalog_model_id": "text-embedding-3-small",
+    "model": "text-embedding-3-small",
+    "endpoint_fingerprint": {
+      "algorithm": "sha256",
+      "hex": "ec5de0ef28028972039d3cfa1949e5a468b7e69009720b1353e44228fa11b4f1"
+    },
+    "space_id": {
+      "algorithm": "sha256",
+      "hex": "370e10aa023b3237ce4fa9a25f42e94ce323d8b14d9b24b413fb1e97404df3d9"
+    },
+    "dimensions": 1536,
+    "max_input_bytes": 8191
+  },
+  "retrieval": {
+    "minimum_cosine": 0.46,
+    "rrf_k": 60,
+    "aggregation": "maximum"
+  }
+}

@@ -1,7 +1,10 @@
 import type { AgentInboxProjection, PeerBudget } from '@aura/contracts/generated';
 import { useId, useState } from 'react';
+import { DockCard } from '../../agent-session/DockCard';
 import { AppIcon } from '../../app-icons';
 import { ConfirmationDialog } from '../../ConfirmationDialog';
+import { ToolIcon } from '../../tool-icon';
+import { Stone } from '../../ui/Stone';
 import { PeerBudgetForm } from './PeerBudgetForm';
 import { PeerReviewForm } from './PeerReviewForm';
 import { usePeerInbox } from './usePeerInbox';
@@ -34,13 +37,14 @@ export function ActivePeerWork({
     ) ?? [];
   const activeBudget = inbox.value?.active_budget;
   if (!inbox.supported || (!entries.length && !activeBudget && !inbox.error && !stop)) return null;
-  const unseenPause =
-    inputQueue?.paused &&
-    !inputQueue.pause_reason &&
-    !inputQueue.messages.length &&
-    entries.some(
-      ({ delivery }) => delivery.target_session_id === sessionId && delivery.state === 'queued',
-    );
+  // The queue is paused with nothing of the user's in it, so its own card does not show; the
+  // first delivery it holds back offers to go on.
+  const heldBack =
+    inputQueue?.paused && !inputQueue.pause_reason && !inputQueue.messages.length
+      ? entries.find(
+          ({ delivery }) => delivery.target_session_id === sessionId && delivery.state === 'queued',
+        )
+      : undefined;
   const resume = async () => {
     if (resuming || !inputQueue) return;
     setResuming(true);
@@ -63,30 +67,30 @@ export function ActivePeerWork({
   const managedRuns = new Set<string>();
   const runControls = (deliveryId: string, budget: PeerBudget) => ({
     quota: (
-      <span className="active-peer-quota">
+      <span>
         额度 {budget.used} / {budget.limit}
       </span>
     ),
     buttons: (
       <>
-        <button
-          className="button is-small"
-          type="button"
+        <Stone
+          aria-expanded={budgetId === deliveryId}
           disabled={inbox.busy || budget.limit >= 1024}
-          onClick={() => setBudgetId(deliveryId)}
+          label="增加本次额度"
+          onClick={() => setBudgetId(budgetId === deliveryId ? undefined : deliveryId)}
         >
-          增加本次额度
-        </button>
-        <button
-          className="button is-small"
-          type="button"
+          <AppIcon name="plus" />
+        </Stone>
+        <Stone
           disabled={inbox.busy}
+          label="停止本次全部协作"
+          tone="danger"
           onClick={() =>
             setStop({ deliveryId, label: '停止本次全部协作', revision: budget.revision })
           }
         >
-          停止本次全部协作
-        </button>
+          <ToolIcon name="circle-slash" size={16} />
+        </Stone>
       </>
     ),
     editor:
@@ -116,17 +120,11 @@ export function ActivePeerWork({
     ? runControls(activeBudget.delivery_id, activeBudget.budget)
     : null;
   return (
-    <section className="active-peer-work" aria-label="当前同级协作">
-      {unseenPause ? (
-        <button
-          className="button is-small"
-          type="button"
-          disabled={resuming}
-          onClick={() => void resume()}
-        >
-          继续队列
-        </button>
-      ) : null}
+    <section
+      className="active-peer-work"
+      aria-label="当前同级协作"
+      data-long={entries.length > 2 || entries.some((entry) => entry.review_text) ? '' : undefined}
+    >
       {resumeError ? <p role="alert">恢复结果待核对，请查看当前队列。</p> : null}
       {inbox.error ? (
         <div role="alert">
@@ -137,13 +135,14 @@ export function ActivePeerWork({
         </div>
       ) : null}
       {currentRun ? (
-        <article className="active-peer-entry">
-          <div className="active-peer-actions">
-            {currentRun.quota}
-            {currentRun.buttons}
-          </div>
-          {currentRun.editor}
-        </article>
+        <DockCard
+          about={currentRun.quota}
+          actions={currentRun.buttons}
+          answers={currentRun.editor}
+          icon="agents"
+          label="同级协作"
+          title="同级协作"
+        />
       ) : null}
       {entries.map((entry) => {
         const { delivery, budget } = entry;
@@ -153,29 +152,46 @@ export function ActivePeerWork({
           entry.manages_run && !budget.stopped && !managedRuns.has(budget.root_event_id);
         if (manages) managedRuns.add(budget.root_event_id);
         const controls = manages ? runControls(delivery.delivery_id, budget) : null;
-        const cancelLabel = entry.review_text != null ? '拒绝投递' : '取消投递';
+        const cancelLabel = entry.review_text == null ? '取消投递' : '拒绝投递';
         const label = `${outgoing ? '发往' : '来自'} ${names.get(peer) ?? '关联会话'}`;
+        const reviewed = entry.review_text != null;
+        const cancel = () => setStop({ deliveryId: delivery.delivery_id, label: cancelLabel });
         return (
-          <article
+          <DockCard
             key={delivery.delivery_id}
-            className={`active-peer-entry${outgoing ? ' is-outgoing' : ''}`}
+            about={
+              <>
+                <span>
+                  {reviewed ? '待确认' : delivery.state === 'started' ? '执行中' : '排队中'}
+                </span>
+                {controls?.quota}
+              </>
+            }
+            actions={
+              <>
+                {entry === heldBack ? (
+                  <Stone busy={resuming} label="继续队列" onClick={() => void resume()}>
+                    <ToolIcon name="play" size={16} />
+                  </Stone>
+                ) : null}
+                {reviewed ? null : (
+                  <Stone disabled={inbox.busy} label={cancelLabel} tone="danger" onClick={cancel}>
+                    <AppIcon name="close" />
+                  </Stone>
+                )}
+                {controls?.buttons}
+              </>
+            }
+            answers={controls?.editor}
+            icon="agents"
+            label={label}
+            title={label}
           >
-            <header>
-              <AppIcon name="agents" />
-              <strong title={outgoing ? label : undefined}>{label}</strong>
-              <span className="active-peer-status">
-                {entry.review_text != null
-                  ? '待确认'
-                  : delivery.state === 'started'
-                    ? '执行中'
-                    : '排队中'}
-              </span>
-              {outgoing ? controls?.quota : null}
-            </header>
-            {entry.review_text != null ? (
+            {reviewed ? (
               <PeerReviewForm
-                original={entry.review_text}
+                original={entry.review_text ?? ''}
                 busy={inbox.busy}
+                onRefuse={cancel}
                 onRelease={(revised_text) =>
                   void inbox.change({
                     kind: 'release',
@@ -187,25 +203,7 @@ export function ActivePeerWork({
             ) : delivery.reason ? (
               <p role="status">{delivery.reason}</p>
             ) : null}
-            <div className="active-peer-actions">
-              <button
-                className="button is-small"
-                type="button"
-                disabled={inbox.busy}
-                onClick={() => setStop({ deliveryId: delivery.delivery_id, label: cancelLabel })}
-              >
-                {cancelLabel}
-              </button>
-              {outgoing ? controls?.buttons : null}
-            </div>
-            {!outgoing && controls ? (
-              <div className="active-peer-actions">
-                {controls.quota}
-                {controls.buttons}
-              </div>
-            ) : null}
-            {controls?.editor}
-          </article>
+          </DockCard>
         );
       })}
       {inbox.value?.before ? (

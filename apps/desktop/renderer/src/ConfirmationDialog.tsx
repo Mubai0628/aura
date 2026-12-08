@@ -1,9 +1,5 @@
-import type { ReactNode, RefObject } from 'react';
-import { useLayoutEffect, useRef } from 'react';
-
-import { AppIcon } from './app-icons';
-import { ModalDialog } from './ModalDialog';
-import './model-dialogs.css';
+import { useLayoutEffect, type ReactNode, type RefObject } from 'react';
+import { QuestionDialog } from './ui/QuestionDialog';
 
 interface ConfirmationDialogProps {
   busy: boolean;
@@ -20,9 +16,10 @@ interface ConfirmationDialogProps {
   titleId: string;
 }
 
+/** A question about something that cannot simply be undone; everything else waits for it. */
 export function ConfirmationDialog({
   busy,
-  cancelLabel = '取消',
+  cancelLabel,
   confirmLabel,
   description,
   details,
@@ -33,8 +30,6 @@ export function ConfirmationDialog({
   title,
   titleId,
 }: ConfirmationDialogProps) {
-  const cancelButtonRef = useRef<HTMLButtonElement>(null);
-
   useLayoutEffect(() => {
     const applicationRoot = document.querySelector<HTMLElement>('#root');
     if (applicationRoot === null) return;
@@ -50,42 +45,21 @@ export function ConfirmationDialog({
   }, []);
 
   return (
-    <ModalDialog
-      className="confirmation-dialog"
+    <QuestionDialog
+      busy={busy}
       fallbackFocusRef={fallbackFocusRef}
-      initialFocusRef={cancelButtonRef}
       layer="confirmation"
-      onClose={busy ? () => undefined : onCancel}
+      no={cancelLabel}
       returnFocusRef={returnFocusRef}
+      title={title}
       titleId={titleId}
+      tone="danger"
+      yes={confirmLabel}
+      onNo={onCancel}
+      onYes={onConfirm}
     >
-      <header className="modal-header">
-        <div className="confirmation-copy">
-          <span className="confirmation-icon">
-            <AppIcon name="warning" size={22} />
-          </span>
-          <h2 id={titleId}>{title}</h2>
-          <p>{description}</p>
-          {details === undefined ? null : <div className="confirmation-details">{details}</div>}
-        </div>
-        <button
-          aria-label="关闭确认对话框"
-          className="icon-button"
-          disabled={busy}
-          onClick={onCancel}
-          type="button"
-        >
-          <AppIcon name="close" />
-        </button>
-      </header>
-      <footer className="modal-actions confirmation-dialog-actions">
-        <button disabled={busy} onClick={onCancel} ref={cancelButtonRef} type="button">
-          {cancelLabel}
-        </button>
-        <button className="danger-button" disabled={busy} onClick={onConfirm} type="button">
-          {busy ? '处理中…' : confirmLabel}
-        </button>
-      </footer>
-    </ModalDialog>
+      <p>{description}</p>
+      {details}
+    </QuestionDialog>
   );
 }

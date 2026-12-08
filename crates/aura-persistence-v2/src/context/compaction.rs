@@ -144,6 +144,35 @@ fn told(tx: &Transaction<'_>, value: &Compaction, at: UtcTimestamp) -> StoreResu
     )?;
     Ok(())
 }
+/// Record a rejected or failed attempt on its source step, including failures before admission.
+pub fn record_failure(
+    tx: &Transaction<'_>,
+    value: &Compaction,
+    code: &str,
+    reason: Option<&str>,
+    at: UtcTimestamp,
+) -> StoreResult<()> {
+    event::append(
+        tx,
+        &event::EventDraft {
+            id: EventId::new(),
+            owner: &value.source_step_id.to_string(),
+            kind: "context.compaction_failure",
+            version: 1,
+            payload: &serde_json::json!({
+                "session_id": value.session_id,
+                "agent_run_id": value.agent_run_id,
+                "compaction": value.id,
+                "code": code,
+                "reason": reason,
+            }),
+            at,
+        },
+        "context",
+    )?;
+    Ok(())
+}
+
 fn validate_owner(db: &Connection, value: &Compaction) -> StoreResult<()> {
     let run = crate::agent::turns::load_run(db, value.agent_run_id)?;
     let turn = crate::agent::turns::load(db, run.turn_task_id)?;

@@ -45,7 +45,8 @@ export function taskStartFailure(
 
 export interface SubmissionPreparation {
   prepare: (modelId: string) => Promise<string>;
-  accepted: (sessionId: string, text: string) => void;
+  /** The message stays shown as being sent until this resolves. */
+  accepted: (sessionId: string, text: string) => void | Promise<void>;
 }
 /** How long a message sent before the model list arrived waits for it. */
 const MODEL_WAIT_MS = 5_000;
@@ -220,7 +221,7 @@ export function useComposerSubmission(
       }
       const firstName =
         attachments[0]?.kind === 'file' ? attachments[0].path : attachments[0]?.name;
-      preparation?.accepted(targetSession, draft.trim() ? draft : (firstName ?? message));
+      await preparation?.accepted(targetSession, draft.trim() ? draft : (firstName ?? message));
       setDraft('');
       removeQuotes(
         sessionId,
@@ -275,7 +276,7 @@ export function useComposerSubmission(
         onChanged();
         return false;
       }
-      preparation?.accepted(targetSession, '初始化工作区');
+      await preparation?.accepted(targetSession, '初始化工作区');
       setDraft('');
       onChanged();
       return true;

@@ -1,6 +1,10 @@
 //! Open a model step once and rebuild its draft when inputs change before commit.
 use super::*;
 
+#[cfg(feature = "test-hooks")]
+#[path = "preparation_timing.rs"]
+mod preparation_timing;
+
 pub(in crate::agent_application) struct Prepared {
     pub request: provider::Request,
     pub profile: ModelProfileConfig,
@@ -49,7 +53,14 @@ impl AgentApplication {
         let draft = StepPreparation { step, session_id, profile, reasoning, speed_mode };
         loop {
             anyhow::ensure!(!cancel.is_cancelled(), "agent.context_cancelled");
-            match Box::pin(self.prepare_existing_step(&draft, cancel)).await? {
+            #[cfg(feature = "test-hooks")]
+            let measure = preparation_timing::start(session_id);
+            let prepared = Box::pin(self.prepare_existing_step(&draft, cancel)).await?;
+            #[cfg(feature = "test-hooks")]
+            if let Some((start, completed)) = measure {
+                let _ = completed.send(start.elapsed());
+            }
+            match prepared {
                 PreparedStep::Ready(prepared) => return Ok(Some(*prepared)),
                 PreparedStep::Waiting => return Ok(None),
                 PreparedStep::DraftChanged => {}

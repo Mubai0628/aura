@@ -107,7 +107,7 @@ test('the card says what the conversation is doing, what is uncommitted and what
   const { onOpenReview } = show();
   const card = screen.getByRole('complementary', { name: '近期活动' });
   expect(within(card).getByText('空闲 · 上次完成于 3 分钟前')).toBeTruthy();
-  expect(within(card).getByText('Normal')).toBeTruthy();
+  expect(within(card).getByText('常规')).toBeTruthy();
   // Three parts,
   // and the review's own totals, new files' lines included, added lines green and deleted red.
   await waitFor(() =>
@@ -122,9 +122,7 @@ test('the card says what the conversation is doing, what is uncommitted and what
   expect(within(changes).getByText('+17').className).toBe('activity-added');
   expect(within(changes).getByText('−11').className).toBe('activity-deleted');
   // The mode belongs with the conversation's state.
-  expect(
-    within(within(card).getByRole('region', { name: '会话' })).getByText('Normal'),
-  ).toBeTruthy();
+  expect(within(within(card).getByRole('region', { name: '会话' })).getByText('常规')).toBeTruthy();
   await userEvent.setup().click(within(card).getByRole('button', { name: '查看审查' }));
   expect(onOpenReview).toHaveBeenCalledOnce();
   const recent = await within(card).findByRole('list', { name: '最近操作' });

@@ -1,0 +1,20 @@
+{
+  "sha256:370e10aa023b3237ce4fa9a25f42e94ce323d8b14d9b24b413fb1e97404df3d9": {
+    "association_on": 0.79,
+    "association_off": 0.75,
+    "update_on": 0.71,
+    "cluster_join": 0.7
+  },
+  "sha256:51c578234e7319955e7fa4108571477a9739221002930d8395b4b00a040e53ab": {
+    "association_on": 0.575,
+    "association_off": 0.5349999999999999,
+    "update_on": 0.705,
+    "cluster_join": 0.65
+  },
+  "sha256:b69316ade993f60d09ef7fd44d46fd44e0e5a7a350fa29abddbff7c3ff762828": {
+    "association_on": 0.795,
+    "association_off": 0.755,
+    "update_on": 0.7,
+    "cluster_join": 0.65
+  }
+}

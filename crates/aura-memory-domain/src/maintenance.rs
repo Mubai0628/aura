@@ -1,4 +1,6 @@
-use crate::MemoryScope;
+use crate::{MemoryScope, StructuredEvidenceIssue, StructuredEvidenceProposal};
+
+pub const MEMORY_MAINTENANCE_OUTPUT_VERSION: u32 = 2;
 use aura_domain_common::{
     MemoryId, ModelProfileId, RuntimeInstanceId, SessionId, UtcTimestamp, WorkspacePath,
 };
@@ -11,6 +13,10 @@ pub struct MemoryCandidateContent {
     pub category: String,
     pub body: String,
     pub basis: String,
+    /// Add when the body names a concrete person, team, service, file, code symbol or a scheduled
+    /// or dated event. The structured_evidence paragraph gives its shape and rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_evidence: Option<StructuredEvidenceProposal>,
     #[serde(default)]
     pub tags: Vec<String>,
     /// 0 to 1: how sure the note is.
@@ -72,6 +78,15 @@ impl MemoryCandidate {
             Self::Ignore { .. } => None,
         }
     }
+    pub fn content_mut(&mut self) -> Option<&mut MemoryCandidateContent> {
+        match self {
+            Self::Create { content, .. }
+            | Self::Update { content, .. }
+            | Self::Supersede { content, .. }
+            | Self::Conflict { content, .. } => Some(content),
+            Self::Ignore { .. } => None,
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -83,6 +98,8 @@ pub struct MemoryEventCandidate {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryMaintenanceOutput {
+    /// Version 1 is accepted for historical responses without structure proposals.
+    #[schemars(range(min = 1, max = 2))]
     pub schema_version: u32,
     pub candidates: Vec<MemoryCandidate>,
     pub events: Vec<MemoryEventCandidate>,
@@ -112,6 +129,8 @@ pub struct MemoryMaintenanceRun {
     /// Counts observed so far; false means final Provider usage is unconfirmed.
     #[serde(default)]
     pub usage_complete: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub structured_evidence_issues: Vec<StructuredEvidenceIssue>,
     pub started_at: UtcTimestamp,
     pub finished_at: Option<UtcTimestamp>,
 }
@@ -122,6 +141,8 @@ pub struct MemoryMaintenanceResult {
     pub updated: u32,
     pub ignored: u32,
     pub events: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub structured_evidence_issues: Vec<StructuredEvidenceIssue>,
 }
 
 /// Parse a model's maintenance answer. Models often wrap a JSON answer in one
@@ -154,14 +175,9 @@ pub fn normalize_maintenance_output(output: &mut MemoryMaintenanceOutput) -> usi
         _ => true,
     });
     for candidate in &mut output.candidates {
-        let content = match candidate {
-            MemoryCandidate::Create { content, .. }
-            | MemoryCandidate::Update { content, .. }
-            | MemoryCandidate::Supersede { content, .. }
-            | MemoryCandidate::Conflict { content, .. } => content,
-            MemoryCandidate::Ignore { .. } => continue,
-        };
-        content.category = normalized_category(&content.category);
+        if let Some(content) = candidate.content_mut() {
+            content.category = normalized_category(&content.category);
+        }
     }
     output.candidates.truncate(20);
     output.events.truncate(20);

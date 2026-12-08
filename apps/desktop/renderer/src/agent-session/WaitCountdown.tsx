@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PixelRing } from '../ui/PixelRing';
-import './query/query.css';
+import './dock-card.css';
 
 const COUNTDOWN_SECONDS = 30;
 
@@ -13,8 +13,8 @@ function WaitCountdownChip({
 }) {
   const left = Math.min(1, Math.max(0, remaining / COUNTDOWN_SECONDS));
   return (
-    <span className="agent-query-countdown" data-ending={remaining <= 10 || undefined} role="timer">
-      <PixelRing className="agent-query-countdown-ring" share={left} />
+    <span className="wait-countdown" data-ending={remaining <= 10 || undefined} role="timer">
+      <PixelRing share={left} />
       {remaining > 0
         ? `${remaining} 秒后视为暂时没有回应`
         : approval

@@ -50,9 +50,10 @@ test('Agent terminals share Shell approval, pause model reads/writes on takeover
     const terminal = opened.outcome.payload!.value.terminal_id as string;
     await current.page.locator('.session-row').first().click();
     // The model's terminal becomes a tab when asked for — here from the call that opened
-    // it, in the finished turn's closed process section (the finished turn opens first).
+    // it, in the finished turn's process; a call that stands alone shows without a toggle.
     await current.page.getByTitle('展开过程').first().click();
-    await current.page.locator('.agent-process-toggle[aria-expanded="false"]').first().click();
+    const closed = current.page.locator('.agent-process-toggle[aria-expanded="false"]');
+    if ((await closed.count()) > 0) await closed.first().click();
     await current.page.getByRole('button', { name: '查看终端', exact: true }).click();
     await expect(current.page.getByRole('tab', { name: /L02 Agent CMD/u })).toHaveAttribute(
       'aria-selected',
@@ -106,11 +107,11 @@ test('Agent terminals share Shell approval, pause model reads/writes on takeover
     expect(results.at(-1)!.outcome.type).toBe('succeeded');
     expect(results.at(-1)!.outcome.payload!.value.output).toContain('L02-RESUMED');
     expect(await readFile(join(work, 'agent-resumed.txt'), 'utf8')).toContain('resumed');
-    provider.setAction('terminal.read', { terminal_id: terminal, max_bytes: 65536 });
+    provider.setAction('terminal.read', { terminal_id: terminal, max_lines: 2000 });
     await submit(current.page, session, '读取记录');
     await finished(current.page, session);
-    expect(results.at(-1)!.outcome.payload!.value.output).toContain('L02-RESUMED');
-    expect(String(results.at(-1)!.outcome.payload!.value.output)).not.toContain('\x1b');
+    expect(results.at(-1)!.outcome.payload!.value.lines).toContain('L02-RESUMED');
+    expect(String(results.at(-1)!.outcome.payload!.value.lines)).not.toContain('\x1b');
     provider.setAction('shell.cmd', { script: 'echo shared>shell-shared.txt' });
     await submit(current.page, session, 'Shell 复用同一批准');
     await finished(current.page, session);

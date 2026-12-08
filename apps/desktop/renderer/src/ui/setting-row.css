@@ -1,0 +1,149 @@
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: var(--row-h, 30px);
+  font-size: var(--row-text, 12.5px);
+}
+.setting-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setting-value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: var(--note-text, 12px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setting-value.is-code {
+  font-family: var(--font-mono);
+  font-size: var(--code-text, 11.5px);
+}
+.setting-value.is-wide {
+  flex: 1;
+}
+.setting-value[data-tone='success'],
+.setting-value[data-tone='active'] {
+  color: var(--success);
+}
+.setting-value[data-tone='warning'] {
+  color: var(--warning);
+}
+.setting-value[data-tone='danger'] {
+  color: var(--danger);
+}
+.setting-unit {
+  flex: none;
+  min-width: 14px;
+  margin-left: -4px;
+  color: var(--quiet);
+  font-size: var(--note-text, 12px);
+}
+.state-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--success-dot);
+}
+.state-dot[data-tone='idle'] {
+  background: var(--idle-dot);
+}
+.state-dot[data-tone='warning'] {
+  background: var(--warning-dot);
+}
+.state-dot[data-tone='danger'] {
+  background: var(--danger-dot);
+}
+
+/* A short heading inside a card, with a line to the card's edge. */
+.setting-rule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 3px;
+  color: var(--quiet);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  font-weight: 400;
+}
+.setting-rule::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: '';
+}
+
+/* Small fields that stand at the end of a line. */
+input.small-field,
+select.small-field {
+  flex: none;
+  height: var(--field-h, 22px);
+  min-height: 0;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--note-text, 12px);
+}
+input.small-field.is-number {
+  width: 66px;
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  text-align: right;
+}
+input.small-field.is-number::-webkit-inner-spin-button {
+  display: none;
+}
+select.small-field {
+  max-width: 190px;
+}
+/* A field that fills its line: only the line under it is drawn. */
+input.line-field {
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--field-h, 22px) + 4px);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: none;
+  font-size: var(--row-text, 12.5px);
+}
+input.line-field:focus-visible {
+  border-color: var(--ink);
+  outline: none;
+  box-shadow: none;
+}
+input:is(.small-field, .line-field)[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+/* A small choice that is on or off. */
+.chip {
+  flex: none;
+  height: var(--field-h, 22px);
+  padding: 0 var(--segment-pad, 8px);
+  border: 0;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  line-height: var(--field-h, 22px);
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+.chip:hover {
+  color: var(--ink);
+}
+.chip[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}

@@ -1,5 +1,6 @@
 import type { AgentTeamMemberAllowances } from '@aura/contracts/generated';
 import { useState } from 'react';
+import { GrantList, GrantRow } from '../security/GrantList';
 import { SessionGrantDialog } from '../security/SessionGrantDialog';
 import { useSecurityControl } from '../security-control-store';
 import { closeSubagentGrants, type SubagentGrantsTarget } from './subagent-grants';
@@ -51,32 +52,19 @@ export function SubagentGrantDialog({ target }: { target: SubagentGrantsTarget }
       security={security}
       sessionId={target.sessionId}
       title={`${target.name} 的授权`}
-      titleId="subagent-grants-title"
     >
-      <section aria-label="不用问的事" className="session-grant-native">
-        <h3>不用问的事</h3>
-        {member === undefined ? (
-          <p role="status">正在读取…</p>
-        ) : given.length === 0 ? (
-          <p>没有。</p>
-        ) : (
-          <ul className="compact-list">
-            {given.map(({ allowance, label }) => (
-              <li key={allowance}>
-                <span>{label}</span>
-                <button
-                  disabled={pending !== undefined}
-                  onClick={() => void revoke(allowance)}
-                  type="button"
-                >
-                  {pending === allowance ? '正在撤销…' : '撤销'}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {problem ? <p role="alert">{problem}</p> : null}
-      </section>
+      <GrantList label="不用问的事" name="不用问" problem={problem} reading={member === undefined}>
+        {given.map(({ allowance, label }) => (
+          <GrantRow
+            busy={pending === allowance}
+            disabled={pending !== undefined}
+            key={allowance}
+            name={label}
+            revoke="撤销"
+            onRevoke={() => void revoke(allowance)}
+          />
+        ))}
+      </GrantList>
     </SessionGrantDialog>
   );
 }

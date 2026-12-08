@@ -2,6 +2,7 @@
 use super::*;
 pub const RUST_GENERATED_PATHS: &[&str] = &[
     projection_samples::PATH,
+    ui_settings_fixture::PATH,
     terminal_opening_fixture::PATH,
     git_fixtures::READ_PATH,
     git_fixtures::WRITE_PATH,

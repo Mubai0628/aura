@@ -1,4 +1,4 @@
-//! The theme chosen in 设置 → 环境: a plugin's name, or none for Aura's own. Saving without it
+//! The theme chosen in 设置 → 通用: a plugin's name, or none for Aura's own. Saving without it
 //! takes it away; a name no plugin could have is refused before it is published.
 use aura_config::{AuraPaths, ConfigModule, SettingsFacade, UiSettings};
 use serde_json::json;

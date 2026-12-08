@@ -21,9 +21,22 @@ export function ComputerControlling({ controlling }: { controlling: Controlling 
   const busy = pending !== undefined || givingBack !== undefined;
   return (
     <section aria-label="正在操控" className="activity-section computer-controlling">
-      <h4 className="activity-section-title">
-        {apps.length === 0 && (pipLabel || pip?.notice) ? '小窗' : '正在操控'}
-      </h4>
+      <div className="computer-controlling-head">
+        <h4 className="activity-section-title">
+          {apps.length === 0 && (pipLabel || pip?.notice) ? '小窗' : '正在操控'}
+        </h4>
+        {stoppable.length > 1 ? (
+          <button
+            aria-busy={pending === '*' || undefined}
+            className="button is-small is-danger"
+            disabled={busy}
+            onClick={() => void stop()}
+            type="button"
+          >
+            全部停止
+          </button>
+        ) : null}
+      </div>
       {pipLabel ? <p role="status">{pipLabel}</p> : null}
       {pip?.notice ? <p role="alert">{pip.notice}</p> : null}
       <ul>
@@ -46,38 +59,30 @@ export function ComputerControlling({ controlling }: { controlling: Controlling 
             </span>
             {app.taken_over === true ? (
               <button
+                aria-busy={givingBack === app.app_id || undefined}
                 aria-label={`交还操控 ${app.name}`}
-                className="activity-link"
+                className="button is-small"
                 disabled={busy}
                 onClick={() => void giveBack(app)}
                 type="button"
               >
-                {givingBack === app.app_id ? '正在交还…' : '交还'}
+                交还
               </button>
             ) : (
               <button
+                aria-busy={pending === app.app_id || undefined}
                 aria-label={`停止操控 ${app.name}`}
-                className="activity-link"
+                className="button is-small is-danger"
                 disabled={busy}
                 onClick={() => void stop(app.app_id)}
                 type="button"
               >
-                {pending === app.app_id ? '正在停止…' : '停止'}
+                停止
               </button>
             )}
           </li>
         ))}
       </ul>
-      {stoppable.length > 1 ? (
-        <button
-          className="button is-small is-danger computer-controlling-all"
-          disabled={busy}
-          onClick={() => void stop()}
-          type="button"
-        >
-          {pending === '*' ? '正在停止…' : '全部停止'}
-        </button>
-      ) : null}
       {failure === undefined ? null : <p role="alert">{failure}</p>}
     </section>
   );

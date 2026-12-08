@@ -36,6 +36,7 @@ where
             sink,
             CompactionExecutionFailure {
                 code: error.to_string(),
+                reason: None,
                 retryable: false,
                 side_effect_unknown: false,
             },
@@ -74,6 +75,7 @@ where
                         state: CompactionModelAttemptState::Failed,
                         transport_attempt_id: Some(transport_attempt_id),
                         error_code: failure.code.clone(),
+                        reason: failure.reason,
                     };
                     finish_with_attempt(commit, sink, failure, attempt_ordinal).await
                 }
@@ -82,6 +84,7 @@ where
         CompactionModelCallTerminal::Failed { error_code, transport_attempt_id, retryable } => {
             let failure = CompactionExecutionFailure {
                 code: error_code.clone(),
+                reason: None,
                 retryable,
                 side_effect_unknown: false,
             };
@@ -91,6 +94,7 @@ where
                 state: CompactionModelAttemptState::Failed,
                 transport_attempt_id,
                 error_code,
+                reason: None,
             };
             finish_with_attempt(commit, sink, failure, attempt_ordinal).await
         }
@@ -101,6 +105,7 @@ where
                 state: CompactionModelAttemptState::Cancelled,
                 transport_attempt_id,
                 error_code: error_code.clone(),
+                reason: None,
             };
             if let Err(error_code) = sink.finish_operation(&commit).await {
                 return ContextCompactionExecutionOutcome::PersistenceInterrupted { error_code };
@@ -113,6 +118,7 @@ where
         CompactionModelCallTerminal::UnknownSideEffect { error_code, transport_attempt_id } => {
             let failure = CompactionExecutionFailure {
                 code: error_code.clone(),
+                reason: None,
                 retryable: false,
                 side_effect_unknown: true,
             };
@@ -122,6 +128,7 @@ where
                 state: CompactionModelAttemptState::UnknownSideEffect,
                 transport_attempt_id: Some(transport_attempt_id),
                 error_code,
+                reason: None,
             };
             finish_with_attempt(commit, sink, failure, attempt_ordinal).await
         }
@@ -146,6 +153,7 @@ fn validate_compaction_operation(
     {
         return Err(CompactionExecutionFailure {
             code: "context.compaction.operation_invalid".to_owned(),
+            reason: None,
             retryable: false,
             side_effect_unknown: false,
         });
@@ -165,6 +173,7 @@ async fn finish_without_attempt<Sink: CompactionLifecycleSink>(
         state: CompactionModelAttemptState::Failed,
         transport_attempt_id: None,
         error_code: failure.code.clone(),
+        reason: failure.reason,
     };
     if let Err(error_code) = sink.finish_operation(&commit).await {
         return ContextCompactionExecutionOutcome::PersistenceInterrupted { error_code };

@@ -80,7 +80,7 @@ test('a plugin is exported where Main asks, and the page says what happened', as
     ok: true,
     value: { completed: true, message: '已导出 3 个文件' },
   });
-  await user.click(within(dialog).getByRole('button', { name: '导出…' }));
+  await user.click(within(dialog).getByRole('button', { name: '导出' }));
   expect(api.exportPlugin).toHaveBeenCalledWith({ name: 'night' });
   expect((await within(dialog).findByRole('status')).textContent).toBe('已导出 3 个文件');
 
@@ -88,14 +88,14 @@ test('a plugin is exported where Main asks, and the page says what happened', as
     ok: true,
     value: { completed: false, message: '已取消导出' },
   });
-  await user.click(within(dialog).getByRole('button', { name: '导出…' }));
+  await user.click(within(dialog).getByRole('button', { name: '导出' }));
   expect((await within(dialog).findByRole('status')).textContent).toBe('已取消导出');
 
   api.exportPlugin.mockResolvedValueOnce({
     ok: false,
     error: { message: 'plugins.export_failed: 插件的文件 theme.toml 在读取后变了，请刷新后再导出' },
   });
-  await user.click(within(dialog).getByRole('button', { name: '导出…' }));
+  await user.click(within(dialog).getByRole('button', { name: '导出' }));
   const refused = await within(dialog).findByText(
     '插件的文件 theme.toml 在读取后变了，请刷新后再导出',
   );
@@ -103,7 +103,7 @@ test('a plugin is exported where Main asks, and the page says what happened', as
 
   // A plugin Aura cannot read has nothing to export.
   const broken = await details('broken');
-  expect(within(broken).queryByRole('button', { name: '导出…' })).toBeNull();
+  expect(within(broken).queryByRole('button', { name: '导出' })).toBeNull();
 });
 
 test('the review shows the theme a plugin brings, or why it cannot be used', async () => {
@@ -125,18 +125,22 @@ test('the review shows the theme a plugin brings, or why it cannot be used', asy
     value: shownPreview({ title: '夜间', problems: [] }),
   });
   render(<PluginSettings coreReady />);
-  await userEvent.click(within(await card('night')).getByRole('button', { name: '查看并信任' }));
-  const dialog = screen.getByRole('dialog', { name: 'night' });
+  const review = async () => {
+    await userEvent.click(
+      within(await card('night')).getByRole('button', { name: '查看并信任 night' }),
+    );
+    return screen.getByRole('dialog', { name: 'night' });
+  };
+  const dialog = await review();
   const theme = await within(dialog).findByRole('region', { name: '主题' });
   expect(within(theme).getByText('夜间')).toBeTruthy();
   expect(within(theme).queryByRole('alert')).toBeNull();
 
-  await userEvent.click(within(dialog).getByRole('button', { name: '收起' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
   api.previewPlugin.mockResolvedValueOnce({
     ok: true,
     value: shownPreview({ problems: ['[colors] ink 要是 #rgb、#rrggbb 或 #rrggbbaa'] }),
   });
-  await userEvent.click(within(dialog).getByRole('button', { name: '查看并信任' }));
-  const broken = await within(dialog).findByRole('region', { name: '主题' });
+  const broken = await within(await review()).findByRole('region', { name: '主题' });
   expect(within(broken).getByRole('alert').textContent).toContain('[colors] ink');
 });

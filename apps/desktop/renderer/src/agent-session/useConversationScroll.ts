@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { endGlide } from './end-glide';
 
 /** How close to the bottom still counts as following the conversation. */
 const FOLLOW_SLACK = 90;
@@ -27,6 +28,7 @@ export function useConversationScroll(
 ) {
   const following = useRef(true);
   const lastTop = useRef(0);
+  const [end] = useState(endGlide);
   const shown = useRef<string | undefined>(undefined);
   const previousContent = useRef(contentVersion);
   const [hasNew, setHasNew] = useState(false);
@@ -36,14 +38,15 @@ export function useConversationScroll(
     if (!viewport || !runtime) return;
     const key = `${session}:${runtime}`;
     // A conversation that fits its window is read at its end, whatever the reader did before.
+    if (shown.current !== key) end.forget();
     if (shown.current !== key || !overflows(viewport)) {
       shown.current = key;
       following.current = true;
       setHasNew(false);
-      setAway(false);
     }
-    if (following.current) viewport.scrollTop = viewport.scrollHeight;
-  }, [viewportRef, session, runtime, contentVersion]);
+    if (following.current) setAway(false);
+    end.resized(viewport, () => following.current);
+  }, [viewportRef, session, runtime, contentVersion, end]);
   useEffect(() => {
     if (previousContent.current !== contentVersion && !following.current) setHasNew(true);
     previousContent.current = contentVersion;
@@ -56,6 +59,7 @@ export function useConversationScroll(
       const below = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
       const down = viewport.scrollTop > lastTop.current;
       lastTop.current = viewport.scrollTop;
+      if (end.gliding() || (following.current && end.put(viewport))) return;
       // Near the end, a reader who turned the wheel up follows again only by moving back toward
       // it: the first frames of a smooth scroll up are still within the slack.
       following.current = below < FOLLOW_SLACK && (following.current || down);
@@ -78,9 +82,9 @@ export function useConversationScroll(
             if (!overflows(viewport)) {
               following.current = true;
               setHasNew(false);
-              setAway(false);
             }
-            if (following.current) viewport.scrollTop = viewport.scrollHeight;
+            if (following.current) setAway(false);
+            end.resized(viewport, () => following.current);
           });
     resized?.observe(viewport);
     for (const child of viewport.children) resized?.observe(child);
@@ -89,7 +93,7 @@ export function useConversationScroll(
       viewport.removeEventListener('wheel', leave);
       resized?.disconnect();
     };
-  }, [viewportRef, session, runtime, contentVersion]);
+  }, [viewportRef, session, runtime, contentVersion, end]);
   return {
     stopFollowing: () => {
       const viewport = viewportRef.current;

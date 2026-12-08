@@ -8,29 +8,34 @@ import type {
   PluginView,
 } from '@aura/contracts/generated';
 import type { ResultEnvelope } from '../../../shared/aura-api';
-import { AppIcon } from '../app-icons';
-import { usePluginStatuses } from '../plugin-ui/plugin-ui';
-import type { SettingsSection } from '../app-shell-types';
-import { PluginDetails, type PluginAction, type PluginChange } from './PluginDetails';
-import { PluginHeading, PluginRow } from './PluginRow';
-import { useServiceChanges } from './useServiceChanges';
-import { SettingsItemDialog } from '../ui/SettingsItem';
-import { ListSentinel, SkeletonRows } from '../ui/SkeletonRows';
-import { useIncrementalList } from '../ui/useIncrementalList';
-import './plugin-settings.css';
-import { userMessage } from '../agent-session/user-message';
 import { refusedAction } from '../agent-session/failure-text';
+import { userMessage } from '../agent-session/user-message';
+import { AppIcon } from '../app-icons';
+import type { SettingsSection } from '../app-shell-types';
+import { formatBytes } from '../files/file-reads';
+import { PluginStatusLine } from '../plugin-ui/PluginStatusLine';
+import { usePluginStatuses } from '../plugin-ui/plugin-ui';
+import { Item } from '../ui/Items';
+import { ListArea } from '../ui/ListArea';
+import { Mark } from '../ui/Mark';
+import { PagedList } from '../ui/PagedList';
+import { PageAlert, SettingsPage, type Notice } from '../ui/SettingsPage';
+import { Stone } from '../ui/Stone';
+import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { PluginDialog, type PluginAction, type PluginChange } from './PluginDialog';
+import { pluginMark, pluginParts, pluginTrust } from './plugin-labels';
+import { useServiceChanges } from './useServiceChanges';
+import './plugin-settings.css';
 
 const NONE: readonly never[] = [];
 
-type Notice = { alert: boolean; text: string };
 type Running = { servers: McpServerView[]; hooks: HookEntryView[]; issue?: string };
 
 /** The running state of what the plugins bring was not read; the plugins themselves are fine. */
 const RUNNING_NOT_READ = '运行情况暂时读不到';
 const RUNNING_REST = '插件本身不受影响；请稍后刷新再看。';
 
-/** Settings → 插件: the installed plugins, what each brings, and the user's choices. */
+/** 设置 → 插件: the installed plugins, what each brings, and the user's choices. */
 export function PluginSettings({
   coreReady,
   onOpenSection,
@@ -43,8 +48,6 @@ export function PluginSettings({
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
-  const [preview, setPreview] = useState<PluginPreview>();
-  const [uninstalling, setUninstalling] = useState<string>();
   // The plugin whose dialog is open, by name.
   const [opened, setOpened] = useState<string>();
   const [running, setRunning] = useState<Running>({ servers: [], hooks: [] });
@@ -137,18 +140,13 @@ export function PluginSettings({
   };
   const revision = registry?.revision ?? 0;
   const plugins = registry?.plugins ?? NONE;
-  const pages = useIncrementalList(plugins);
   const change = { expected_revision: revision };
   // A plugin that leaves the list, uninstalled here or no longer found, takes its dialog with it.
   const shown = opened === undefined ? undefined : plugins.find((plugin) => plugin.name === opened);
   /** The action under way on this plugin, shown on its button. */
   const working = (plugin: PluginView) =>
     busy?.endsWith(`:${plugin.name}`) ? busy.slice(0, busy.lastIndexOf(':')) : undefined;
-  const close = () => {
-    setOpened(undefined);
-    setUninstalling(undefined);
-    setPreview(undefined);
-  };
+  const close = () => setOpened(undefined);
   // A dialog shows what is done in it, never the outcome of an earlier action on another item.
   const openItem = (name: string) => {
     setNotice(undefined);
@@ -160,28 +158,14 @@ export function PluginSettings({
       const api = window.aura.v1;
       const name = plugin.name;
       switch (action) {
-        case 'preview':
-        case 'preview_update': {
-          const result = await api.previewPlugin({ name, pending: action === 'preview_update' });
-          if (!result.ok)
-            return {
-              alert: true,
-              text: userMessage(result.error, '没有读到这个插件；请刷新后重试。'),
-            };
-          setPreview(result.value);
-          return undefined;
-        }
         case 'enable':
         case 'disable':
           return applied(
             await api.setPluginEnabled({ ...change, name, enabled: action === 'enable' }),
-            action === 'enable' ? `已启用 ${name}` : `已停用 ${name}；它带来的内容都已撤下`,
+            action === 'enable' ? `已启用 ${name}` : `已停用 ${name}`,
           );
         case 'untrust':
-          return applied(
-            await api.untrustPlugin({ ...change, name }),
-            `已撤销对 ${name} 的信任；它带来的内容都已撤下`,
-          );
+          return applied(await api.untrustPlugin({ ...change, name }), `已撤销对 ${name} 的信任`);
         case 'discard_update':
           return applied(
             await api.discardPluginUpdate({ ...change, name }),
@@ -206,8 +190,6 @@ export function PluginSettings({
           return { alert: !result.value.completed && !cancelled, text: result.value.message };
         }
         case 'uninstall': {
-          setUninstalling(undefined);
-          if (preview?.plugin.name === name) setPreview(undefined);
           const done = applied(await api.uninstallPlugin({ ...change, name }), `已卸载 ${name}`);
           // A plugin imported again later under the same name does not reopen this dialog.
           if (!done.alert) close();
@@ -239,8 +221,8 @@ export function PluginSettings({
           };
     });
   const trust = (shown: PluginPreview) =>
-    run(`trust:${shown.plugin.name}`, async () => {
-      const done = applied(
+    run(`trust:${shown.plugin.name}`, async () =>
+      applied(
         await window.aura.v1.trustPlugin({
           ...change,
           name: shown.plugin.name,
@@ -248,10 +230,8 @@ export function PluginSettings({
           expected_fingerprint: shown.fingerprint ?? '',
         }),
         shown.pending ? `已更新并信任 ${shown.plugin.name}` : `已信任并启用 ${shown.plugin.name}`,
-      );
-      if (!done.alert) setPreview(undefined);
-      return done;
-    });
+      ),
+    );
   // Main shows the dialog; Core copies a folder or unpacks a ZIP file and checks it, or records a
   // folder a plugin is being written in where it is.
   const importFrom = (kind: 'folder' | 'archive' | 'development') =>
@@ -267,160 +247,134 @@ export function PluginSettings({
       return kind === 'development'
         ? applied(
             await window.aura.v1.addDevelopmentPlugin(request),
-            '已添加开发中的插件；查看它带来的内容并信任后才会生效',
+            '已添加开发中的插件；信任后生效',
           )
-        : applied(
-            await window.aura.v1.importPlugin(request),
-            '已导入；查看它带来的内容并信任后才会生效',
-          );
+        : applied(await window.aura.v1.importPlugin(request), '已导入；信任后生效');
     });
 
-  const importButtons = (
-    <>
-      <button
-        type="button"
-        className="button is-primary"
-        disabled={!coreReady || busy !== undefined}
-        aria-busy={busy === 'import:folder' ? true : undefined}
-        onClick={() => void importFrom('folder')}
+  const locked = busy !== undefined;
+  const row = (plugin: PluginView) => {
+    const { name } = plugin;
+    const { usable, needsTrust } = pluginTrust(plugin);
+    const review = plugin.state === 'content_changed' ? '查看变化并重新信任' : '查看并信任';
+    const status = statuses.find((entry) => entry.plugin === name);
+    return (
+      <Item
+        key={name}
+        lead={
+          <ToggleSwitch
+            checked={usable && !needsTrust && plugin.enabled}
+            disabled={locked || !usable || needsTrust}
+            label={`启用 ${name}`}
+            onCheckedChange={(on) => void act(plugin, on ? 'enable' : 'disable')}
+          />
+        }
+        name={name}
+        state={plugin.state}
+        tags={
+          <>
+            {plugin.development ? <span className="tag">开发中</span> : null}
+            {plugin.pending_update ? <span className="tag">有新版本</span> : null}
+            <Mark mark={pluginMark(plugin)} />
+            {plugin.version ? <span className="setting-value">{plugin.version}</span> : null}
+          </>
+        }
+        value={plugin.description ?? ''}
+        facts={[...pluginParts(plugin.counts), ['大小', formatBytes(plugin.bytes)]]}
+        actions={
+          <>
+            {needsTrust ? (
+              <Stone
+                disabled={locked}
+                label={`${review} ${name}`}
+                tip={review}
+                tone="ink"
+                onClick={() => openItem(name)}
+              >
+                <AppIcon name="shield" />
+              </Stone>
+            ) : null}
+            <Stone label={`配置 ${name}`} tip="配置" onClick={() => openItem(name)}>
+              <AppIcon name="settings" />
+            </Stone>
+          </>
+        }
       >
-        <AppIcon name="folder" size={15} />
-        导入文件夹…
-      </button>
-      <button
-        type="button"
-        className="button"
-        disabled={!coreReady || busy !== undefined}
-        aria-busy={busy === 'import:archive' ? true : undefined}
-        onClick={() => void importFrom('archive')}
-      >
-        导入 ZIP…
-      </button>
-      <button
-        type="button"
-        className="button"
-        disabled={!coreReady || busy !== undefined}
-        aria-busy={busy === 'import:development' ? true : undefined}
-        onClick={() => void importFrom('development')}
-      >
-        添加开发中的插件…
-      </button>
-    </>
+        {status || plugin.problems.length ? (
+          <>
+            {status ? <PluginStatusLine entry={status} /> : null}
+            {plugin.problems.length ? <p role="alert">{plugin.problems.join('；')}</p> : null}
+          </>
+        ) : null}
+      </Item>
+    );
+  };
+  const importButton = (
+    kind: 'folder' | 'archive' | 'development',
+    label: string,
+    icon: 'plus' | 'import' | 'code',
+  ) => (
+    <Stone
+      busy={busy === `import:${kind}`}
+      disabled={!coreReady || locked}
+      label={label}
+      tone={icon === 'plus' ? 'ink' : undefined}
+      onClick={() => void importFrom(kind)}
+    >
+      <AppIcon name={icon} />
+    </Stone>
   );
   return (
-    <section className="plugin-settings settings-page" aria-label="插件设置">
-      <header className="settings-content-heading">
-        <div>
-          <h2>插件</h2>
-        </div>
-        <div className="settings-page-actions">
-          {importButtons}
-          <button
-            type="button"
-            className="button is-ghost"
-            aria-label="刷新"
-            title="刷新"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            <AppIcon name="refresh" size={15} />
-          </button>
-        </div>
-      </header>
-      {notice ? (
-        <p
-          className={notice.alert ? 'settings-status-line' : 'settings-status-line is-done'}
-          role={notice.alert ? 'alert' : 'status'}
-        >
-          {notice.text}
-        </p>
-      ) : null}
-      {registry?.issue ? (
-        <p className="settings-status-line" role="alert">
-          {registry.issue}
-        </p>
-      ) : null}
-      {running.issue ? <p className="settings-status-line">{running.issue}</p> : null}
-      {!coreReady ? (
-        <p className="settings-status-line" role="status">
-          Core 尚未就绪，插件管理暂不可用。
-        </p>
-      ) : loadError ? (
-        <p className="settings-status-line" role="alert">
-          {loadError}{' '}
-          <button
-            type="button"
-            className="button is-small"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            重试
-          </button>
-        </p>
-      ) : !registry ? (
-        <SkeletonRows label="正在读取插件" />
-      ) : plugins.length ? (
-        <ul className="plugin-list settings-card-list" aria-label="插件">
-          {pages.shown.map((plugin, index) => (
-            <PluginRow
-              key={plugin.name}
-              plugin={plugin}
-              index={index}
-              busy={busy !== undefined}
-              status={statuses.find((entry) => entry.plugin === plugin.name)}
-              working={working(plugin)}
-              onOpen={() => openItem(plugin.name)}
-              onReview={() => {
-                openItem(plugin.name);
-                void act(plugin, 'preview');
-              }}
-              onAction={(action) => void act(plugin, action)}
-            />
-          ))}
-          {pages.more ? <ListSentinel sentinel={pages.sentinel} /> : null}
-        </ul>
-      ) : (
-        <div className="settings-empty plugin-empty">
-          <span className="settings-empty-icon" aria-hidden="true">
-            <AppIcon name="puzzle" size={22} />
-          </span>
-          <strong>还没有插件</strong>
-          <p>
-            导入一个含 aura-plugin.toml（或 Claude Code 插件的
-            .claude-plugin/plugin.json）的文件夹或 ZIP 文件。
-          </p>
-        </div>
-      )}
+    <SettingsPage
+      title="插件"
+      said={shown ? undefined : notice}
+      actions={
+        <>
+          {importButton('development', '添加开发中的插件', 'code')}
+          {importButton('archive', '导入 ZIP', 'import')}
+          <Stone label="刷新" onClick={relist}>
+            <AppIcon name="refresh" />
+          </Stone>
+          {importButton('folder', '导入文件夹', 'plus')}
+        </>
+      }
+    >
+      {registry?.issue ? <PageAlert>{registry.issue}</PageAlert> : null}
+      {running.issue ? <p className="page-note">{running.issue}</p> : null}
+      <ListArea
+        icon="puzzle"
+        coreReady={coreReady}
+        empty={plugins.length === 0}
+        error={loadError}
+        noun="插件"
+        read={registry !== undefined}
+        onRetry={relist}
+      >
+        <PagedList className="items" items={plugins} label="插件" row={row} />
+      </ListArea>
       {shown ? (
-        <SettingsItemDialog
-          title={shown.name}
-          heading={<PluginHeading plugin={shown} named={false} />}
-          notice={notice}
+        <PluginDialog
+          key={shown.name}
+          busy={locked}
+          hooks={running.hooks.filter((hook) => hook.plugin === shown.name)}
+          plugin={shown}
+          said={notice}
+          servers={running.servers.filter((server) => server.plugin === shown.name)}
+          working={working(shown)}
+          onAction={(action) => void act(shown, action)}
           onClose={close}
-        >
-          <PluginDetails
-            plugin={shown}
-            busy={busy !== undefined}
-            working={working(shown)}
-            preview={preview?.plugin.name === shown.name ? preview : undefined}
-            servers={running.servers.filter((server) => server.plugin === shown.name)}
-            hooks={running.hooks.filter((hook) => hook.plugin === shown.name)}
-            confirmingUninstall={uninstalling === shown.name}
-            onAction={(action) => void act(shown, action)}
-            onTrust={(review) => void trust(review)}
-            onClosePreview={() => setPreview(undefined)}
-            onAskUninstall={() => setUninstalling(shown.name)}
-            onCancelUninstall={() => setUninstalling(undefined)}
-            onOpenSection={
-              onOpenSection &&
-              ((section) => {
-                close();
-                onOpenSection(section);
-              })
-            }
-            onConfigure={(request, done) => void configure(shown, request, done)}
-            onSetSecret={(option, bytes) => void setSecret(shown, option, bytes)}
-          />
-        </SettingsItemDialog>
+          onConfigure={(request, done) => void configure(shown, request, done)}
+          onOpenSection={
+            onOpenSection &&
+            ((section) => {
+              close();
+              onOpenSection(section);
+            })
+          }
+          onSetSecret={(option, bytes) => void setSecret(shown, option, bytes)}
+          onTrust={(review) => void trust(review)}
+        />
       ) : null}
-    </section>
+    </SettingsPage>
   );
 }

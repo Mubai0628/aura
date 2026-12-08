@@ -2,6 +2,7 @@ use crate::{MemoryHistory, MemoryRead, MemoryVaultRequest};
 use aura_domain_common::{MemoryId, SessionId, UtcTimestamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -49,6 +50,8 @@ pub struct MemoryTimelineEntry {
     pub event: MemoryHistory,
     pub category: Option<String>,
     pub session_name_at_write: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_source: Option<crate::MemoryImportOrigin>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -72,4 +75,8 @@ pub struct MemoryBatchReadRequest {
 pub struct MemoryBatchRead {
     pub notes: Vec<MemoryRead>,
     pub missing_ids: Vec<MemoryId>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unknown_fields: BTreeMap<MemoryId, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub standing_ids: Vec<MemoryId>,
 }

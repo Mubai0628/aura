@@ -7,7 +7,8 @@
 //! The launcher copies the store after the run and before Core first opens it, so going back to
 //! the version it replaces puts back a slimmed store. The run therefore changes no structure: a
 //! store that owes this build only indexes is worked on as it is, and Core adds them when it opens
-//! it; one that owes tables is left for the first start after Core has migrated it.
+//! it; one that owes tables is cleared at the first start after Core has migrated it, and only its
+//! free pages can be given back before.
 //!
 //! Each part is deleted in batches, each in its own transaction, so a run that is ended at any
 //! point leaves a store that opens. A marker beside the store (`MARKER`) says a run is owed: it is
@@ -133,13 +134,27 @@ pub fn slim(
     free_space: &dyn Fn(&Path) -> std::io::Result<u64>,
     step: &mut dyn FnMut(Step) -> ControlFlow<()>,
 ) -> StoreResult<Report> {
+    slim_at_start(root, false, free_space, step)
+}
+
+/// A version's first start can also reclaim pages left by the background format conversion.
+pub fn slim_at_start(
+    root: &Path,
+    first_start: bool,
+    free_space: &dyn Fn(&Path) -> std::io::Result<u64>,
+    step: &mut dyn FnMut(Step) -> ControlFlow<()>,
+) -> StoreResult<Report> {
     crate::check_namespace(root)?;
     let database = root.join(crate::DATABASE);
     let earlier = owed(root);
     let pending = crate::schema_migration::pending(&database)?;
-    if pending == Pending::Tables {
+    let waits = pending == Pending::Tables;
+    let clears_later = waits && (earlier.is_some() || holds_older_copies(&database));
+    if clears_later {
         // Waiting for Core is no failure: it does not count against the runs.
         write_owed(root, Stage::Delete, earlier.map_or(0, |owed| owed.runs))?;
+    }
+    if clears_later || (waits && !first_start) {
         let bytes = file_bytes(&database);
         return Ok(Report {
             before_bytes: bytes,
@@ -162,11 +177,14 @@ pub fn slim(
     store.connection().busy_timeout(EXCLUSIVE_WAIT)?;
     store.connection().pragma_update(None, "locking_mode", "EXCLUSIVE")?;
     store.connection().pragma_update(None, "cache_size", crate::WRITER_CACHE_KIB)?;
-    let mut report = Report { before_bytes: file_bytes(&database), ..Report::default() };
+    let mut report = Report {
+        before_bytes: file_bytes(&database),
+        waits_for_migration: waits,
+        ..Report::default()
+    };
     // An older version run since (going back to it) writes outbox copies again, whatever is owed.
     let deleting = earlier.is_some_and(|owed| owed.stage == Stage::Delete)
-        || delete::outbox_rows(store.connection())? > 0
-        || streams::count(store.connection())? > 0;
+        || (!waits && older_copies(store.connection())?);
     if deleting || earlier.is_some() {
         let runs = earlier.map_or(0, |owed| owed.runs).saturating_add(1);
         write_owed(root, if deleting { Stage::Delete } else { Stage::Rebuild }, runs)?;
@@ -199,6 +217,12 @@ pub fn slim(
                 }
             }
         }
+    } else if first_start {
+        // Background conversion does not create a debt that would interrupt a normal launch.
+        let (rebuild, reopened) = compact::rebuild(store, &database, free_space, step)?;
+        store = reopened;
+        report.stopped = rebuild.is_none();
+        report.rebuild = rebuild.unwrap_or_default();
     }
     store
         .connection()
@@ -209,6 +233,15 @@ pub fn slim(
         crate::write_clean_exit(root)?;
     }
     Ok(report)
+}
+
+fn older_copies(db: &rusqlite::Connection) -> StoreResult<bool> {
+    Ok(delete::outbox_rows(db)? > 0 || streams::count(db)? > 0)
+}
+
+/// A store too old for the question was written by a version that left copies.
+fn holds_older_copies(database: &Path) -> bool {
+    aura_persistence_core::open_reader(database).and_then(|db| older_copies(&db)).unwrap_or(true)
 }
 
 fn file_bytes(database: &Path) -> u64 {

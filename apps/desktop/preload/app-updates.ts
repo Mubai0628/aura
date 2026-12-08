@@ -1,4 +1,5 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron';
+import { APP_RELEASES_CHANNEL, readAppReleases, type AppReleases } from '../shared/app-releases.js';
 import {
   APP_UPDATE_CHANNEL,
   APP_UPDATE_STATE_CHANNEL,
@@ -16,6 +17,12 @@ export function appUpdateBridge() {
       if (!isAppUpdateCommand(command)) return UNAVAILABLE_UPDATE_STATE;
       return readAppUpdateState(
         await ipcRenderer.invoke(APP_UPDATE_CHANNEL, command).catch(() => undefined),
+      );
+    },
+    /** What each released version brought; `refresh` reads the list again first. */
+    async appReleases(refresh: boolean): Promise<AppReleases> {
+      return readAppReleases(
+        await ipcRenderer.invoke(APP_RELEASES_CHANNEL, refresh).catch(() => undefined),
       );
     },
     onAppUpdateState(listener: (state: AppUpdateState) => void): () => void {

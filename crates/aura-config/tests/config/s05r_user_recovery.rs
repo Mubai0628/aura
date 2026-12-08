@@ -616,7 +616,7 @@ fn a_planned_recovery_the_user_cancels_changes_nothing() {
     facade
         .update(ConfigModule::Memory, 1, |values| {
             // Gave Memory real fields; a valid one keeps this test about recovery.
-            values.insert("automatic_maintenance".to_owned(), json!(false));
+            values.insert("global_auto_recall".to_owned(), json!(false));
         })
         .expect("commit revision 2");
     break_domain(&paths, ConfigModule::Memory);

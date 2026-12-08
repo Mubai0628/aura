@@ -4,10 +4,12 @@ import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { addHttpCredential, openHttpCredentials, useHttpCredential } from './http-credentials';
 import { armReadOnlyWrite } from './s06/setup';
 import { answer, finished, history, launch, pending, submit } from './s06/harness';
 import { httpService } from './s07/http-service';
 import { networkProvider } from './s07/provider';
+import { settingsPage } from './settings-page';
 
 async function httpTarget(page: Page) {
   return page.evaluate(async () => {
@@ -95,21 +97,10 @@ test('S07 HTTP credentials UI binds an allowed website and refuses it before dis
     const session = setup.sessionId as string;
     await answer(page, session, 'deny');
     await finished(page, session);
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-    await page
-      .locator('.settings-navigation')
-      .getByRole('button', { name: '工具', exact: true })
-      .click();
-    await page.getByRole('button', { name: '管理 HTTP 凭据与允许网站', exact: true }).click();
-    const details = page.getByRole('region', { name: 'HTTP 工具凭据', exact: true });
-    const manager = details.getByRole('region', { name: '管理工具凭据', exact: true });
-    await manager.getByLabel('名称', { exact: true }).fill(displayName);
-    await manager.getByLabel('密钥', { exact: true }).fill(secret);
-    await manager.getByLabel('允许网站（每行一个来源）').fill(http.url);
+    await settingsPage(page, '工具');
+    const { dialog, keys } = await openHttpCredentials(page);
     credentialStarted = true;
-    await manager.getByRole('button', { name: '创建凭据', exact: true }).click();
-    await expect(manager.getByRole('status')).toContainText('变更已提交');
-    await expect(manager.getByLabel('密钥', { exact: true })).toHaveValue('');
+    await addHttpCredential(keys, displayName, secret, http.url);
     const created = await page.evaluate(
       async (target) => window.aura.v1.listToolCredentials(target),
       await httpTarget(page),
@@ -120,10 +111,8 @@ test('S07 HTTP credentials UI binds an allowed website and refuses it before dis
     expect(owned).toBeDefined();
     ownedCredentialId = owned!.credential_id;
     expect(owned!.allowed_origins).toEqual([http.url]);
-    await details.getByRole('button', { name: '读取可用 Credential', exact: true }).click();
-    await details.getByLabel('Credential').selectOption(ownedCredentialId);
-    await details.getByRole('button', { name: '绑定所选 Credential', exact: true }).click();
-    await expect(details.getByRole('status').first()).toContainText('Credential 绑定已提交');
+    await useHttpCredential(keys, displayName);
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByRole('button', { name: '返回会话', exact: true }).click();
     provider.setAction('http.request', { url: http.url, credential: 'api_key' });
     await submit(page, session, '使用绑定凭据调用本地 API');
@@ -137,19 +126,16 @@ test('S07 HTTP credentials UI binds an allowed website and refuses it before dis
     expect(http.requests).toHaveLength(1);
     expect(http.requests[0]!.authorization).toBe(`Bearer ${secret}`);
     expect(JSON.stringify(provider.requests)).not.toContain(secret);
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-    await page
-      .locator('.settings-navigation')
-      .getByRole('button', { name: '工具', exact: true })
-      .click();
-    await page.getByRole('button', { name: '管理 HTTP 凭据与允许网站', exact: true }).click();
-    await manager.getByRole('button', { name: '读取凭据管理状态', exact: true }).click();
-    await manager.getByLabel('操作', { exact: true }).selectOption('origins');
-    await manager.getByLabel('凭据', { exact: true }).selectOption(ownedCredentialId);
-    await manager.getByLabel('允许网站（每行一个来源）').fill(other.url);
-    await manager.getByRole('button', { name: '保存允许网站', exact: true }).click();
-    await expect(manager.getByRole('status')).toContainText('变更已提交');
-    await expect(manager).toContainText(other.url);
+    await settingsPage(page, '工具');
+    await openHttpCredentials(page);
+    await keys.getByRole('button', { name: `修改 ${displayName} 的允许网站`, exact: true }).click();
+    await keys.getByLabel(`${displayName} 的允许网站`, { exact: true }).fill(other.url);
+    await keys.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(keys.getByRole('status')).toHaveText('已保存。');
+    await expect(keys.getByRole('listitem').filter({ hasText: displayName })).toContainText(
+      other.url,
+    );
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByRole('button', { name: '返回会话', exact: true }).click();
     const attempts = await totalAttempts(root);
     await submit(page, session, '再次调用相同 API');

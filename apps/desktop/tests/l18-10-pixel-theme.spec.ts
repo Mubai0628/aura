@@ -130,7 +130,7 @@ test('L18.10 the pixel face ships with Aura and every page keeps the pixel look'
       const entry = pages.nth(at);
       const name = (await entry.textContent())?.trim() ?? String(at);
       await entry.click();
-      await expect(entry).toHaveClass(/is-active/u);
+      await expect(entry).toHaveAttribute('aria-current', 'page');
       await check(`设置 → ${name}`);
       await page.screenshot({ path: info.outputPath(`settings-${at}.png`) });
     }

@@ -29,6 +29,10 @@ impl Vault {
         } else {
             None
         };
+        // Titles come from the Markdown files, which an index being written does not hold up.
+        for item in &mut entries {
+            self.display_history_title(&mut item.event);
+        }
         if can_resolve_names {
             for item in &mut entries {
                 if item.event.session_id.is_none() {
@@ -63,7 +67,12 @@ impl Vault {
             return Err(MemoryError::Invalid("batch size or duplicate memory IDs"));
         }
         let state = self.lock();
-        let mut result = MemoryBatchRead { notes: Vec::new(), missing_ids: Vec::new() };
+        let mut result = MemoryBatchRead {
+            notes: Vec::new(),
+            missing_ids: Vec::new(),
+            unknown_fields: Default::default(),
+            standing_ids: Vec::new(),
+        };
         let mut bytes = 0usize;
         for id in ids {
             let Some(path) = state.index.path_for_id(&id.to_string())? else {
@@ -77,6 +86,13 @@ impl Vault {
                     bytes = bytes.saturating_add(read.note.body.len());
                     if bytes > 2 * MAX_NOTE_BYTES {
                         return Err(MemoryError::Invalid("bulk output exceeds two MiB"));
+                    }
+                    let unknown = read.note.metadata.unknown_fields();
+                    if !unknown.is_empty() {
+                        result.unknown_fields.insert(*id, unknown);
+                    }
+                    if read.note.metadata.always_applies() {
+                        result.standing_ids.push(*id);
                     }
                     result.notes.push(read);
                 }

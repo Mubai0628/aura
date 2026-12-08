@@ -395,6 +395,7 @@ export function WorkspaceView({
         />
       }
       rightPanel={rightPanel}
+      rightCompact={compactTools}
       rightExpanded={rightExpanded}
       rightPanelWidth={rightPanelWidth}
       rightSidebarVisible={rightSidebarVisible}
@@ -438,7 +439,7 @@ export function WorkspaceView({
               </div>
             )}
             <ProjectionCompatibilityNotice surface="workspace" sessionId={selectedSession.id} />
-            {/* For debugging only, while 设置 → 环境 → 显示调试信息 is on. */}
+            {/* For debugging only, while 设置 → 通用 → 显示调试信息 is on. */}
             {debugInformation ? <RuntimeReadinessCard /> : null}
             {demoMode || !debugInformation ? null : (
               <AgentToolActivityCard

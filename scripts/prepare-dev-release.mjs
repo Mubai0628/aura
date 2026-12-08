@@ -10,7 +10,7 @@
 // Two things are bound, and they are not the same list:
 //
 // * the **desktop** components the Release Bundle describes — Core, Sandbox Host,
-//   Egress Proxy, Elevated Helper and the Main Pipe Bridge,
+//   Egress Proxy, Memory Embedding Worker, Elevated Helper and the Main Pipe Bridge,
 // * the **execution** components the protected publication copies into the
 //   installation — the Core again, plus the command runner, the execution helper,
 //   the maintainer, and the pinned PowerShell runtime the installation manifest
@@ -29,6 +29,8 @@ import { resolve } from 'node:path';
 // and this entry cannot disagree about the set they both bind.
 import { DEBUG_DIRECTORY, DEVELOPMENT_OUTPUTS, EXECUTION_OUTPUTS } from './execution-images.mjs';
 import { pinnedPowerShellHash } from './execution/execution-binding.mjs';
+import { sha256File } from './release/layout.mjs';
+import { stageEmbeddingCrt } from './release/vc-runtime.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const stateRoot = resolve(root, '.aura-dev');
@@ -48,6 +50,8 @@ for (const [kind, name] of Object.entries(DEVELOPMENT_OUTPUTS)) {
   const digest = await sha256IfPresent(outputPath(name));
   if (digest !== null) bound.set(kind, digest);
 }
+const crt = bound.has('web_runtime') ? await stageEmbeddingCrt(debugDirectory, sha256File) : [];
+const crtById = new Map(crt.map((entry) => [entry.component.id, entry]));
 const execution = new Map();
 for (const [kind, name] of Object.entries(EXECUTION_OUTPUTS)) {
   const digest = await sha256IfPresent(outputPath(name));
@@ -75,6 +79,13 @@ const manifest = {
   release_bundle_id: `rel_${encodeCrockford(releaseSeed)}`,
   release_channel: 'Nightly',
   components: source.components.map((component) => {
+    const runtime = crtById.get(component.component_id);
+    if (runtime)
+      return {
+        ...component,
+        version: runtime.version,
+        content_hash: { algorithm: 'sha256', hex: runtime.hash },
+      };
     const digest = bound.get(component.kind);
     return digest === undefined
       ? component

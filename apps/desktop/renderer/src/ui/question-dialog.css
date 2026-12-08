@@ -1,0 +1,80 @@
+.question-dialog {
+  --dialog-width: 420px;
+}
+.question-dialog > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.question-dialog h2 {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin: 0;
+  padding: var(--question-head, 14px 16px 6px);
+  font-size: var(--dialog-name, 15px);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.question-dialog h2 > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--danger);
+}
+.question-dialog h2 > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.question-dialog-body {
+  min-height: 0;
+  padding: 0 var(--question-side, 16px);
+  overflow-y: auto;
+  color: var(--muted);
+  font-size: var(--row-text, 12.5px);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.question-dialog-body p {
+  margin: 0 0 6px;
+}
+.question-dialog-body ul {
+  margin: 0 0 6px;
+  padding-left: 16px;
+}
+.question-dialog-body li + li {
+  margin-top: 4px;
+}
+.question-dialog-body > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  color: var(--ink);
+}
+.question-dialog-body > input.line-field {
+  width: 100%;
+  color: var(--ink);
+  font-size: var(--row-text, 13px);
+}
+.question-dialog-body .is-path {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--code-text, 12px);
+}
+.question-dialog-body p.is-danger,
+.question-dialog-body p[role='alert'] {
+  margin-top: 6px;
+  color: var(--danger);
+}
+.question-dialog footer {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px var(--question-side, 16px) var(--question-side, 16px);
+}
+/* The answers grow with the dialog. */
+.question-dialog footer > .button {
+  min-height: var(--button-h, 32px);
+  padding: 0 calc(14px * var(--dialog-type, 1));
+}

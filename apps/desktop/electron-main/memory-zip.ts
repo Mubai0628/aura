@@ -4,6 +4,7 @@ import { open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { MemoryExportHandle } from '@aura/contracts/generated';
 import type { CoreDomainRequests } from './core-domain-requests.js';
+const MAX_STORED_NOTE_BYTES = 1024 * 1024 + 'superseded'.length - 'active'.length;
 const crcTable = Array.from({ length: 256 }, (_, value) => {
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
   return value >>> 0;
@@ -45,8 +46,12 @@ export async function buildVaultZip(source: Source, handle: MemoryExportHandle):
     const key = entry.path.toLocaleLowerCase('en-US');
     if (names.has(key)) throw new Error('Vault 导出路径重复');
     names.add(key);
-    if (entry.length > 1048576 || !Number.isSafeInteger(entry.length) || entry.length < 0)
-      throw new Error('导出文件超过 1 MiB 上限');
+    if (
+      entry.length > MAX_STORED_NOTE_BYTES ||
+      !Number.isSafeInteger(entry.length) ||
+      entry.length < 0
+    )
+      throw new Error('导出文件超过含状态预留的单文件上限');
     if (entry.directory && entry.length !== 0) throw new Error('导出目录数据不合法');
     const parts: Buffer[] = [];
     let position = 0;

@@ -1,7 +1,6 @@
 //! Main is quitting: `aura.db` writes its log back into the file and empties it, as the execution
 //! store does at a normal exit, so a log that a large write left behind is not kept. The same step
-//! marks a run owed before the next start when enough of the file is free, or in use beyond what
-//! the last run kept (`slimming::note_at_exit`); it reads only the page counts.
+//! checks for free pages and superseded catalog versions (`slimming::note_at_exit`).
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -34,3 +33,6 @@ impl PersistenceCoordinator {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

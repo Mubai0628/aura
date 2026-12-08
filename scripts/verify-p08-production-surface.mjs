@@ -3,6 +3,11 @@ import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const mode = process.argv[2];
+const recordingMarkers = [
+  'AURA_MEMORY_TEST_ONLINE_CALIBRATIONS',
+  'memory.test.embed',
+  'memory.test.association.encode',
+];
 const forbidden = [
   // The E2E Core reads its loopback DNS and TLS fixture from this variable.
   'AURA_L01_NETWORK_FIXTURE',
@@ -12,6 +17,8 @@ const forbidden = [
   'AURA_TERMINAL_TEST_OPENING_GATE',
   'AURA_GIT_TEST_PROFILE',
   'AURA_MEMORY_TEST_ROOT',
+  'AURA_MEMORY_EMBEDDING_TEST_CATALOG',
+  ...recordingMarkers,
 ];
 
 const assertClean = async (path) => {
@@ -34,6 +41,24 @@ if (mode === 'core') {
     () => false,
   );
   if (releaseExists) await assertClean(release);
+} else if (mode === 'core-test-hooks' || mode === 'core-memory-test-profile') {
+  const name = process.platform === 'win32' ? 'aura-core.exe' : 'aura-core';
+  const image = await readFile(resolve(root, 'target/debug', name));
+  const has = (marker) => image.includes(Buffer.from(marker, 'utf8'));
+  const isolated = mode === 'core-memory-test-profile';
+  if (
+    has('memory.test_profile_required') !== isolated ||
+    has('memory.unit_test_requires_injected_TEMP_root') === isolated
+  ) {
+    throw new Error(`unexpected Core build profile for ${mode}`);
+  }
+  for (const marker of recordingMarkers) {
+    if (has(marker) !== isolated)
+      throw new Error(`unexpected availability of ${marker} in ${mode}`);
+  }
+  console.log(
+    `${mode}: verified the isolated-only entry points are ${isolated ? 'present' : 'absent'}`,
+  );
 } else if (mode === 'desktop') {
   const productionRoots = [
     resolve(root, 'apps/desktop/dist/electron-main'),
@@ -58,5 +83,7 @@ if (mode === 'core') {
     throw new Error('production packaging does not exclude the E2E-only output');
   }
 } else {
-  throw new Error('usage: verify-p08-production-surface.mjs <core|desktop>');
+  throw new Error(
+    'usage: verify-p08-production-surface.mjs <core|desktop|core-test-hooks|core-memory-test-profile>',
+  );
 }

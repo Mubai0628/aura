@@ -70,24 +70,25 @@ test('one question shows at a time, and moving between them keeps each answer', 
   const user = userEvent.setup();
   render(<QueryForm query={query} sessionId="ses_1" onChanged={vi.fn()} />);
   const form = screen.getByRole('form', { name: '回答当前问题' });
-  expect(form.textContent).toContain('第 1 / 2 题');
+  const now = () => form.querySelector('[aria-current="step"]')?.ariaLabel;
+  expect(now()).toBe('第 1 题');
   expect(form.textContent).toContain('工作区是空的');
   expect(form.textContent).not.toContain('现在继续吗？');
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '上一题' }).disabled).toBe(true);
   await user.click(screen.getByRole('radio', { name: '跳过' }));
   await user.click(screen.getByRole('button', { name: '下一题' }));
-  expect(form.textContent).toContain('第 2 / 2 题');
+  expect(now()).toBe('第 2 题');
   expect(form.textContent).toContain('现在继续吗？');
   expect(form.textContent).not.toContain('工作区是空的');
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '下一题' }).disabled).toBe(true);
   await user.click(screen.getByRole('button', { name: '上一题' }));
   expect(screen.getByRole<HTMLInputElement>('radio', { name: '跳过' }).checked).toBe(true);
-  // A dot goes straight to its question.
+  // A square goes straight to its question.
   await user.click(screen.getByRole('button', { name: '第 2 题' }));
   expect(form.textContent).toContain('现在继续吗？');
 });
 
-test('提交回答 waits until every question is answered; the dots show which are', async () => {
+test('提交回答 waits until every question is answered; the squares show which are', async () => {
   const user = userEvent.setup();
   render(<QueryForm query={query} sessionId="ses_1" onChanged={vi.fn()} />);
   const submit = screen.getByRole<HTMLButtonElement>('button', { name: '提交回答' });
@@ -113,9 +114,7 @@ test('a single question has no pager', () => {
   const one = { ...query, input: { questions: [query.input.questions[1]!] } } as UserQuery;
   render(<QueryForm query={one} sessionId="ses_1" onChanged={vi.fn()} />);
   expect(screen.queryByRole('group', { name: '切换问题' })).toBeNull();
-  expect(screen.getByRole('form', { name: '回答当前问题' }).textContent).toContain(
-    'Aura 在等你回复',
-  );
+  expect(screen.getByRole('group', { name: '现在继续吗？' })).toBeTruthy();
 });
 
 test('declining answers every question as declined', async () => {

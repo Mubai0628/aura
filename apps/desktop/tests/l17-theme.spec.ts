@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { launch } from './s06/harness';
 import { expectSecureSurface } from './electron-shell/renderer-api';
 import { addAndTrust, pluginDialog, pluginSettings } from './l17/setup';
+import { settingsPage } from './settings-page';
 
 const MANIFEST = `schema_version = 2
 name = "night-theme"
@@ -30,7 +31,7 @@ const shown = (page: Page) =>
   });
 
 // eslint-disable-next-line no-empty-pattern -- real Electron/Core and the plugin page, a TEMP plugin folder and isolated settings; no model.
-test('L17 a plugin theme in development is chosen in 设置 → 环境, follows its file and gives way when untrusted', async ({}, info) => {
+test('L17 a plugin theme in development is chosen in 设置 → 通用, follows its file and gives way when untrusted', async ({}, info) => {
   test.setTimeout(240_000);
   const root = await mkdtemp(join(tmpdir(), 'aura-l17-theme-'));
   await info.attach('isolated-data-root', { body: root, contentType: 'text/plain' });
@@ -46,17 +47,11 @@ test('L17 a plugin theme in development is chosen in 设置 → 环境, follows 
     const row = await addAndTrust(app, page, folder, 'night-theme');
 
     // Chosen as the user chooses it: the window takes its colours and is drawn dark.
-    await page
-      .getByRole('navigation', { name: '设置分类' })
-      .getByRole('button', { name: '环境', exact: true })
-      .click();
-    const themes = page
-      .getByRole('region', { name: '外观' })
-      .getByRole('radiogroup', { name: '主题' });
+    await settingsPage(page, '通用');
+    const themes = page.getByRole('combobox', { name: '主题' });
     // The choice shows once Core has kept it.
-    const night = themes.getByRole('radio', { name: '夜间' });
-    await night.click();
-    await expect(night).toBeChecked();
+    await themes.selectOption({ label: '夜间' });
+    await expect(themes).toHaveValue('night-theme');
     await expect.poll(() => shown(page)).toEqual({ canvas: '#1e1f1c', scheme: 'dark' });
 
     // A plugin in development is read where it is written: the changed file shows once the
@@ -73,11 +68,8 @@ test('L17 a plugin theme in development is chosen in 设置 → 环境, follows 
     await dialog.getByRole('button', { name: '关闭' }).click();
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect.poll(() => shown(page)).toEqual(own);
-    await page
-      .getByRole('navigation', { name: '设置分类' })
-      .getByRole('button', { name: '环境', exact: true })
-      .click();
-    await expect(themes.getByRole('radio', { name: 'night-theme（现在不能用）' })).toBeChecked();
+    await settingsPage(page, '通用');
+    await expect(themes.locator('option:checked')).toHaveText('night-theme（现在不能用）');
   } finally {
     await app.close();
   }

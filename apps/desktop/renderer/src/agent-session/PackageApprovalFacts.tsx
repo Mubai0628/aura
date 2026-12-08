@@ -1,4 +1,5 @@
 import type { ExecutionApprovalView } from '@aura/contracts/generated';
+import { Fact } from './ApprovalFact';
 import type { PackageResource } from './approval-facts';
 import { packageDisplayName, usePackageSummaries } from '../tool-packages/package-labels';
 
@@ -16,9 +17,8 @@ function requestLine(action: Record<string, unknown>): string {
 }
 
 /**
- * What approving an installed package tool means. Program tools run as the user
- *, so the dialog says so plainly instead of implying
- * an isolation Aura does not provide.
+ * What approving an installed package tool means. A program of a package runs as the user, and
+ * the card says so plainly instead of implying an isolation Aura does not provide.
  */
 export function PackageApprovalFacts({
   view,
@@ -31,53 +31,48 @@ export function PackageApprovalFacts({
   const content = view.operation.content;
   const action = content.action as Record<string, unknown>;
   const network = content.capabilities.includes('ordinary_network');
-  const session = view.approval.allowed_decisions.includes('allow_session');
   // A program's operation is the model's arguments; an HTTP operation wraps them
   // beside the exact request Core built.
   const argumentsShown = resource.runtime === 'http' ? action.arguments : action;
   return (
-    <section aria-label="工具包调用">
-      <p>
-        工具包「{packageDisplayName(packages, resource.package_id)}」的工具 {content.action_kind} ·
-        内容指纹 {resource.package_fingerprint.hex.slice(0, 12)}
-      </p>
+    <>
+      <Fact name="工具包">{packageDisplayName(packages, resource.package_id)}</Fact>
+      <Fact name="工具">{content.action_kind}</Fact>
+      <Fact name="内容指纹">{resource.package_fingerprint.hex.slice(0, 12)}</Fact>
       {resource.runtime === 'program' ? (
         <>
-          <p>
-            这个工具会以当前 Windows 用户身份运行程序：权限不限于工作区，Aura
-            不隔离它的文件写入。停止时 Aura 结束它的整个进程树。
-          </p>
-          <p>
+          <Fact name="停止">结束它的整个进程树</Fact>
+          <Fact wide name="身份">
+            以你的 Windows 用户身份运行，权限不限于工作区，Aura 不隔离它的文件写入
+          </Fact>
+          <Fact wide name="联网">
             {network
-              ? '工具包声明这个程序会联网：由程序自己联网，Aura 不限定它连接的地址，也不隔离私网；程序可以忽略代理设置。'
-              : '工具包声明这个程序不联网；程序以你的身份运行，Aura 不在系统层面拦截它联网。'}
-          </p>
+              ? '由程序自己联网，Aura 不限定它连接的地址，也不隔离私网；程序可以忽略代理设置'
+              : '工具包声明不联网；Aura 不在系统层面拦截它联网'}
+          </Fact>
           {view.mode === 'read_only' ? (
-            <p>只读模式下这个工具每次运行都会询问，不能「本会话允许」。</p>
+            <Fact name="只读">每次运行都会询问，不能「本会话允许」</Fact>
           ) : null}
         </>
       ) : (
         <>
-          <p>
-            Aura 代为发出一个 HTTPS 请求：{requestLine(action)}
-            。不跟随重定向，返回结果按工具声明校验。
-          </p>
+          <Fact wide name="请求">
+            {requestLine(action)}
+          </Fact>
+          <Fact name="方式">Aura 代为发出，不跟随重定向，结果按工具声明校验</Fact>
           {content.credentials.length ? (
-            <p>
-              请求会附带你在工具包页为这个工具绑定的凭据；凭据只发往它允许的网站，模型看不到凭据。
-            </p>
+            <Fact name="凭据">用你为这个工具绑定的凭据，只发往它允许的网站，模型看不到</Fact>
           ) : null}
         </>
       )}
-      {session ? (
-        <p>
-          「本会话允许」只覆盖这个工具包这一版本内容的工具在本会话内的调用，不覆盖内置工具或其他工具包；工具包内容变化后须重新批准。撤销、到期或删除会话时失效，可在会话联网批准中撤销。
-        </p>
+      {view.approval.allowed_decisions.includes('allow_session') ? (
+        <Fact wide name="本会话允许">
+          只覆盖这个工具包这一版内容的工具，不含内置工具和其他工具包；内容变化后要重新批准，撤销、到期或删除会话时失效
+        </Fact>
       ) : null}
-      <details>
-        <summary>调用参数</summary>
+      <Fact wide name="参数">
         <pre>{JSON.stringify(argumentsShown ?? null, null, 2)}</pre>
-      </details>
-    </section>
+      </Fact>
+    </>
   );
 }

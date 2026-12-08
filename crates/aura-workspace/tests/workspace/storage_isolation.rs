@@ -135,7 +135,6 @@ fn arena_entry(path: &str) -> aura_persistence::CatalogEntryRecord {
         generated: false,
         hidden_from_search: false,
         reparse_tag: None,
-        content: Some("hello".to_owned()),
         change_usn: None,
         volume_serial: None,
         file_id: None,
@@ -222,8 +221,6 @@ impl Harness {
                 &resolver,
                 CatalogUpdate {
                     inputs: 1,
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes: vec![(
                         WorkspacePath::parse(".").expect("root"),
                         CatalogChange::DirectoryRescanned,
@@ -266,8 +263,6 @@ impl Harness {
                 &self.resolver,
                 CatalogUpdate {
                     inputs: 1,
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes: vec![(
                         WorkspacePath::parse(path).expect("path"),
                         CatalogChange::Changed,
@@ -323,8 +318,6 @@ fn a_held_index_write_is_observed_by_reads_writes_and_an_independent_database() 
             &held_resolver,
             CatalogUpdate {
                 inputs: 1,
-                writes_missing_text: false,
-                repaired_paths: Vec::new(),
                 changes: vec![(
                     WorkspacePath::parse("src/a.txt").expect("path"),
                     CatalogChange::Changed,
@@ -371,8 +364,6 @@ fn a_held_index_write_is_observed_by_reads_writes_and_an_independent_database() 
                 &queued_resolver,
                 CatalogUpdate {
                     inputs: 1,
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes: vec![(
                         WorkspacePath::parse("src/b.txt").expect("path"),
                         CatalogChange::Changed,
@@ -438,7 +429,6 @@ fn a_held_index_write_is_observed_by_reads_writes_and_an_independent_database() 
                     generated: false,
                     hidden_from_search: false,
                     reparse_tag: None,
-                    content: Some("hello".to_owned()),
                     change_usn: None,
                     volume_serial: None,
                     file_id: None,
@@ -451,7 +441,6 @@ fn a_held_index_write_is_observed_by_reads_writes_and_an_independent_database() 
                     indexable_text_bytes: 5,
                     index_mode: CatalogIndexMode::FullText,
                 }],
-                repaired_paths: Vec::new(),
                 reason: "independent database write".to_owned(),
             },
             CorrelationId::new(),
@@ -831,8 +820,6 @@ fn a_production_catalog_query_while_the_index_lock_is_held() {
                 &held_resolver,
                 CatalogUpdate {
                     inputs: 1,
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes: vec![(
                         WorkspacePath::parse("src/a.txt").expect("path"),
                         CatalogChange::Changed,
@@ -982,24 +969,23 @@ fn a_production_catalog_query_while_the_index_lock_is_held() {
     );
     assert_eq!(page.0.len(), 2, "the page holds the directory's two children");
     assert_eq!(names.matches.len(), 1, "the name query finds the named file");
-    // The content the update wrote under the hold is what the index now holds. This is
-    // read out of the durable text index, not out of the catalog's memory, so it asserts
-    // the committed state rather than the view of it.
-    let indexed_text = harness
+    // Check that the file version committed under the hold is in durable storage.
+    let durable_hash = harness
         .persistence
         .read_within(Duration::from_secs(5), |connection| {
             connection
                 .query_row(
-                    "SELECT content FROM workspace_content_fts
+                    "SELECT content_hash FROM workspace_catalog_entries
                      WHERE workspace_id=?1 AND relative_path=?2",
                     rusqlite::params![harness.workspace_id.to_string(), "src/a.txt"],
                     |row| row.get::<_, String>(0),
                 )
                 .map_err(Into::into)
         })
-        .expect("the durable text row");
+        .expect("the durable catalog row");
     assert_eq!(
-        indexed_text, "alpha changed under the hold",
+        durable_hash,
+        aura_domain_common::ContentHash::blake3(b"alpha changed under the hold").to_string(),
         "the index has to hold the content that really landed on disk"
     );
     drop(harness);

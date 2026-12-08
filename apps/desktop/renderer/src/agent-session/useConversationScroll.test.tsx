@@ -201,3 +201,39 @@ test('reading above the end offers the way back, and new content marks it', () =
   expect(viewport.dataset.away).toBe('false');
   expect(viewport.dataset.new).toBe('false');
 });
+
+// Putting the conversation at its end reports a scroll a frame later. By then a card may have
+// taken room below; that is no reader who left the end.
+test('a card that comes before the last scroll is reported keeps a follower at the end', () => {
+  const { grown } = observeResizes();
+  try {
+    const { getByTestId, rerender } = render(<Reader version="a1" />);
+    const viewport = getByTestId('viewport');
+    measure(viewport, 5000);
+    rerender(<Reader version="a2" />);
+    measure(viewport, 5200);
+    act(() => scrollTo(viewport, 4600));
+    expect(viewport.dataset.away).toBe('false');
+    act(grown);
+    expect(viewport.scrollTop).toBe(4800);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a follower a little above the end is taken to it, and the way back goes', () => {
+  const { grown } = observeResizes();
+  try {
+    const { getByTestId, rerender } = render(<Reader version="a1" />);
+    const viewport = getByTestId('viewport');
+    measure(viewport, 5000);
+    rerender(<Reader version="a2" />);
+    act(() => scrollTo(viewport, 4550));
+    expect(viewport.dataset.away).toBe('true');
+    act(grown);
+    expect(viewport.scrollTop).toBe(4600);
+    expect(viewport.dataset.away).toBe('false');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

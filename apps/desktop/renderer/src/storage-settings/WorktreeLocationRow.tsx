@@ -1,7 +1,11 @@
 import type { WorktreeLocationView } from '@aura/contracts/generated';
 import { useEffect, useState } from 'react';
-import { size } from './size';
 import { refusedAction } from '../agent-session/failure-text';
+import { AppIcon } from '../app-icons';
+import { ToolIcon } from '../tool-icon';
+import { Item } from '../ui/Items';
+import { Stone } from '../ui/Stone';
+import { size } from './size';
 import { worktreeNotMoved } from './storage-words';
 
 type Read = { view: WorktreeLocationView } | { problem: string };
@@ -81,23 +85,41 @@ export function WorktreeLocationRow() {
       else if (picked.value.path) await save(picked.value.path);
     });
   return (
-    <section aria-label="工作副本" className="settings-card storage-place">
-      <div className="settings-card-heading">
-        <h3>工作副本</h3>
-        {view?.size_bytes != null ? (
-          <span className="settings-tag">{size(view.size_bytes)}</span>
-        ) : null}
-      </div>
-      {view ? (
+    <Item
+      code
+      label="工作副本"
+      name="工作副本"
+      value={view?.location}
+      tags={
+        view ? (
+          <span className="tag">
+            {view.size_bytes == null ? `${view.worktrees} 个` : size(view.size_bytes)}
+          </span>
+        ) : null
+      }
+      facts={[
+        ['磁盘剩余', view?.free_bytes == null ? null : size(view.free_bytes)],
+        ['数量', view?.worktrees],
+      ]}
+      actions={
         <>
-          <p className="storage-path">{view.location}</p>
-          <p className="storage-worktree-facts">
-            {view.worktrees} 个{view.free_bytes != null ? ` · 剩余 ${size(view.free_bytes)}` : ''}
-          </p>
+          {view?.chosen ? (
+            <Stone disabled={busy} label="恢复默认位置" onClick={() => void act(() => save(null))}>
+              <ToolIcon name="undo-2" size={16} />
+            </Stone>
+          ) : null}
+          <Stone
+            disabled={busy || view === undefined}
+            label="更改位置"
+            onClick={() => void choose()}
+          >
+            <AppIcon name="arrow-right" />
+          </Stone>
         </>
-      ) : null}
+      }
+    >
       {problem ? (
-        <p className="settings-status-line" role="alert">
+        <p role="alert">
           {problem}
           {view === undefined ? (
             <button
@@ -111,26 +133,6 @@ export function WorktreeLocationRow() {
           ) : null}
         </p>
       ) : null}
-      <div className="settings-card-actions">
-        <button
-          className="button is-small"
-          disabled={busy || view === undefined}
-          onClick={() => void choose()}
-          type="button"
-        >
-          更改…
-        </button>
-        {view?.chosen ? (
-          <button
-            className="button is-small"
-            disabled={busy}
-            onClick={() => void act(() => save(null))}
-            type="button"
-          >
-            恢复默认
-          </button>
-        ) : null}
-      </div>
-    </section>
+    </Item>
   );
 }

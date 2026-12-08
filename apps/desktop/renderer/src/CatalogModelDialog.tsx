@@ -7,10 +7,12 @@ import type {
 import { useCallback, useEffect, useState } from 'react';
 
 import { AppIcon } from './app-icons';
-import { ModalDialog } from './ModalDialog';
 import type { NotificationInput } from './notification-center-store';
 import { byModelVariants, modelTarget } from './provider-connection/model-routes';
 import { catalogPageFailure, modelFailureText } from './provider-connection/model-failure-words';
+import { Item, Items } from './ui/Items';
+import { SmallDialog } from './ui/SmallDialog';
+import { Stone } from './ui/Stone';
 
 interface CatalogModelDialogProps {
   catalogProviderId: string;
@@ -48,7 +50,6 @@ export function CatalogModelDialog({
   const [loading, setLoading] = useState(true);
   const [creatingModelId, setCreatingModelId] = useState<string>();
   const [error, setError] = useState<string>();
-  const titleId = `catalog-models-${catalogProviderId}`;
   // A Provider whose models each go by their own route: a model goes to its route's connection.
   const routeVariants = byModelVariants(page?.provider.connection_defaults);
   const byModel = routeVariants.length > 0;
@@ -148,190 +149,177 @@ export function CatalogModelDialog({
     await onSaved();
     onNotify({
       dedupeKey: `catalog-model-created:${result.value.value.id}`,
-      message: `${result.value.value.display_name} 已按当前 models.dev 快照创建为本地模型配置。`,
+      message: `${result.value.value.display_name} 已按 models.dev 的资料添加。`,
       title: '目录模型已添加',
       tone: 'success',
     });
   };
 
+  const rowAction = (view: ProviderCatalogModelView): RowAction => {
+    const target = rowTarget(view);
+    const addedTo = rowAddedTo(view);
+    if (addedTo !== undefined)
+      return {
+        can: 'none',
+        state: '已添加',
+        ...(byModel ? { connection: addedTo.display_name } : {}),
+      };
+    if (endpoints.length === 0) return { can: 'view' };
+    if (target?.kind === 'unsupported') return { can: 'none', state: '不支持' };
+    if (target?.kind === 'unconnected')
+      return { can: 'none', state: '未连接', connection: target.variant.display_name };
+    return {
+      can: 'add',
+      ...(target?.kind === 'endpoint' ? { connection: target.endpoint.display_name } : {}),
+    };
+  };
+  const search = () => {
+    setPage(undefined);
+    setModels([]);
+    if (queryDraft === query) {
+      void loadPage(undefined, null);
+    } else {
+      setLoading(true);
+      setError(undefined);
+      setQuery(queryDraft);
+    }
+  };
+  const next = page?.next_model_id ?? undefined;
+
   return (
-    <ModalDialog
-      className="provider-dialog catalog-model-dialog"
+    <SmallDialog
+      className="model-dialog catalog-dialog"
+      named
+      title={`${page?.provider.display_name ?? catalogProviderId} 模型目录`}
       onClose={onClose}
-      titleId={titleId}
     >
-      <header className="modal-header">
-        <div>
-          <h2 id={titleId}>{page?.provider.display_name ?? catalogProviderId} 模型目录</h2>
-        </div>
-        <button aria-label="关闭模型目录" className="icon-button" onClick={onClose} type="button">
-          <AppIcon name="close" />
-        </button>
-      </header>
-      <div className="provider-editor catalog-model-body">
-        <form
-          className="catalog-model-toolbar"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPage(undefined);
-            setModels([]);
-            if (queryDraft === query) {
-              void loadPage(undefined, null);
-            } else {
-              setLoading(true);
-              setError(undefined);
-              setQuery(queryDraft);
-            }
-          }}
+      <form
+        className="setting-row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          search();
+        }}
+      >
+        <input
+          aria-label="搜索目录模型"
+          className="line-field"
+          placeholder="按模型 ID 或名称搜索"
+          type="search"
+          value={queryDraft}
+          onChange={(event) => setQueryDraft(event.target.value)}
+        />
+        <Stone disabled={loading} label="搜索" submit>
+          <AppIcon name="search" />
+        </Stone>
+        {endpoints.length > 1 && !byModel ? (
+          <select
+            aria-label="添加到连接"
+            className="small-field"
+            value={endpointId}
+            onChange={(event) => setSelectedEndpointId(event.target.value)}
+          >
+            {endpoints.map((endpoint) => (
+              <option key={endpoint.id} value={endpoint.id}>
+                {endpoint.display_name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </form>
+      {endpoints.length === 0 ? (
+        <p role="note">只能查看；给这个提供商添加连接后才能添加模型。</p>
+      ) : null}
+      {error === undefined ? null : <p role="alert">{error}</p>}
+      {writeUnavailableReason === undefined ? null : <p role="status">{writeUnavailableReason}</p>}
+      {models.length ? (
+        <Items label="目录模型">
+          {models.map((view) => (
+            <CatalogRow
+              key={view.model.catalog_model_id}
+              action={rowAction(view)}
+              busy={creatingModelId === view.model.catalog_model_id}
+              disabled={creatingModelId !== undefined || writeUnavailableReason !== undefined}
+              reason={writeUnavailableReason}
+              view={view}
+              onAdd={() => void createFromCatalog(view)}
+            />
+          ))}
+        </Items>
+      ) : loading ? (
+        <p role="status">正在读取目录…</p>
+      ) : error === undefined ? (
+        <p>没有符合的模型</p>
+      ) : null}
+      {next === undefined ? null : (
+        <button
+          className="more-row"
+          disabled={loading}
+          type="button"
+          onClick={() => void loadPage(next, page?.catalog_revision ?? null)}
         >
-          {endpoints.length === 0 ? (
-            <div className="catalog-model-readonly-note" role="note">
-              当前只浏览目录信息；添加这个提供商并配置连接后才能添加模型。
-            </div>
-          ) : byModel ? null : (
-            <label>
-              <span>目标 Endpoint</span>
-              <select
-                onChange={(event) => setSelectedEndpointId(event.target.value)}
-                value={endpointId}
-              >
-                {endpoints.map((endpoint) => (
-                  <option key={endpoint.id} value={endpoint.id}>
-                    {endpoint.display_name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="catalog-model-search">
-            <span>搜索目录模型</span>
-            <span className="search-field field-frame">
-              <AppIcon name="search" size={14} />
-              <input
-                onChange={(event) => setQueryDraft(event.target.value)}
-                placeholder="按模型 ID 或名称"
-                type="search"
-                value={queryDraft}
-              />
-            </span>
-          </label>
-          <button disabled={loading} type="submit">
-            搜索
-          </button>
-        </form>
+          {loading ? '加载中…' : '加载更多'}
+        </button>
+      )}
+    </SmallDialog>
+  );
+}
 
-        {error === undefined ? null : (
-          <div className="provider-editor-note" role="alert">
-            {error}
-          </div>
-        )}
-        {writeUnavailableReason === undefined ? null : (
-          <div className="model-settings-reconnect-note" role="status">
-            <AppIcon name="activity" size={15} />
-            <span>{writeUnavailableReason}</span>
-          </div>
-        )}
-        {models.length === 0 && loading ? (
-          <div className="model-empty-state provider-model-empty" role="status">
-            正在读取 models.dev 目录…
-          </div>
-        ) : models.length === 0 && error !== undefined ? null : models.length === 0 ? (
-          <div className="model-empty-state provider-model-empty">
-            <strong>没有匹配的目录模型</strong>
-            <p>你仍可关闭目录并手工创建 Model Profile。</p>
-          </div>
-        ) : (
-          <div className="catalog-model-list">
-            {models.map((view) => {
-              const target = rowTarget(view);
-              const targetId = rowEndpointId(view);
-              const addedTo = rowAddedTo(view);
-              const added = addedTo !== undefined;
-              return (
-                <article className="catalog-model-row" key={view.model.catalog_model_id}>
-                  <div>
-                    <strong>{view.model.display_name}</strong>
-                    <small>{view.model.catalog_model_id}</small>
-                    {byModel && addedTo !== undefined ? (
-                      <small>{addedTo.display_name}</small>
-                    ) : target?.kind === 'endpoint' ? (
-                      <small>{target.endpoint.display_name}</small>
-                    ) : target?.kind === 'unconnected' ? (
-                      <small>{target.variant.display_name}</small>
-                    ) : null}
-                    {view.model.description === null ||
-                    view.model.description === undefined ? null : (
-                      <p>{view.model.description}</p>
-                    )}
-                  </div>
-                  <dl>
-                    <div>
-                      <dt>上下文</dt>
-                      <dd>{formatTokens(view.model.context_window_tokens)}</dd>
-                    </div>
-                    <div>
-                      <dt>输出</dt>
-                      <dd>{formatTokens(view.model.output_limit_tokens)}</dd>
-                    </div>
-                  </dl>
-                  <span
-                    className="disabled-action-wrapper"
-                    tabIndex={writeUnavailableReason === undefined ? -1 : 0}
-                  >
-                    <button
-                      disabled={
-                        added ||
-                        targetId === '' ||
-                        creatingModelId !== undefined ||
-                        writeUnavailableReason !== undefined
-                      }
-                      onClick={() => void createFromCatalog(view)}
-                      type="button"
-                    >
-                      {added
-                        ? '已添加'
-                        : endpoints.length === 0
-                          ? '仅查看'
-                          : target?.kind === 'unsupported'
-                            ? '不支持'
-                            : target?.kind === 'unconnected'
-                              ? '未连接'
-                              : creatingModelId === view.model.catalog_model_id
-                                ? '添加中…'
-                                : '添加'}
-                    </button>
-                    {writeUnavailableReason === undefined ? null : (
-                      <span role="tooltip">{writeUnavailableReason}</span>
-                    )}
-                  </span>
-                </article>
-              );
-            })}
-          </div>
-        )}
+/** What can be done with a model of the catalog, and the connection it is on or would go to. */
+type RowAction = { can: 'add' | 'view' | 'none'; state?: string; connection?: string };
 
-        <footer className="modal-actions">
-          <span className="modal-action-spacer" />
-          {page?.next_model_id === null || page?.next_model_id === undefined ? null : (
-            <button
-              disabled={loading}
-              onClick={() => void loadPage(page.next_model_id ?? undefined, page.catalog_revision)}
-              type="button"
-            >
-              {loading ? '加载中…' : '加载更多'}
-            </button>
-          )}
-          <button onClick={onClose} type="button">
-            完成
-          </button>
-        </footer>
-      </div>
-    </ModalDialog>
+function CatalogRow({
+  action,
+  busy,
+  disabled,
+  reason,
+  view,
+  onAdd,
+}: {
+  action: RowAction;
+  busy: boolean;
+  disabled: boolean;
+  reason: string | undefined;
+  view: ProviderCatalogModelView;
+  onAdd: () => void;
+}) {
+  const { model } = view;
+  return (
+    <Item
+      about={[model.catalog_model_id, model.description].filter(Boolean).join('\n')}
+      actions={
+        action.can === 'add' ? (
+          <Stone
+            busy={busy}
+            disabled={disabled}
+            label={`添加 ${model.display_name}`}
+            tip={reason ?? (busy ? '添加中…' : '添加')}
+            onClick={onAdd}
+          >
+            <AppIcon name="plus" />
+          </Stone>
+        ) : null
+      }
+      name={model.display_name}
+      tags={
+        <>
+          {action.connection ? <span className="setting-value">{action.connection}</span> : null}
+          {action.state ? <b className="tag">{action.state}</b> : null}
+        </>
+      }
+      value={[
+        `${formatTokens(model.context_window_tokens)} 上下文`,
+        `${formatTokens(model.output_limit_tokens)} 输出`,
+      ].join('，')}
+    />
   );
 }
 
 const formatTokens = (value: number | null | undefined): string =>
-  value === null || value === undefined ? '未声明' : new Intl.NumberFormat('zh-CN').format(value);
+  value === null || value === undefined
+    ? '未知'
+    : new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 }).format(
+        value,
+      );
 
 const modelAlreadyAdded = (
   settings: ModelSettingsProjection,

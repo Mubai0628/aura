@@ -20,13 +20,63 @@ pub const CLEARING_BATCH_MIN_TOKENS: u64 = 20_000;
 pub const OVERSIZED_RESULT_TOKENS: u64 = CLEARING_BATCH_MIN_TOKENS;
 const MARK: &str = "[Earlier tool result cleared to save context:";
 
+pub const TOOL_RESULT_PAGING_HINT: &str = "Page by bytes with offset_bytes and max_bytes.";
+
 /// The line a cleared result is shown as.
 #[must_use]
-pub fn cleared_tool_result(tool_name: &str, characters: usize, tool_call_id: ToolCallId) -> String {
+pub fn cleared_tool_result(
+    tool_name: &str,
+    byte_length: usize,
+    tool_call_id: ToolCallId,
+) -> String {
+    cleared_notice(tool_name, Some(byte_length as u64), tool_call_id)
+}
+
+fn cleared_notice(tool_name: &str, byte_length: Option<u64>, tool_call_id: ToolCallId) -> String {
+    let size = byte_length.map_or_else(
+        || "original byte length unavailable".to_owned(),
+        |bytes| format!("{bytes} bytes"),
+    );
     format!(
-        "{MARK} {tool_name}, {characters} characters. Read it again with context.read_tool_result, \
-         tool_call_id {tool_call_id}.]"
+        "{MARK} {tool_name}, {size}. Read it again with context.read_tool_result, \
+         tool_call_id {tool_call_id}. {TOOL_RESULT_PAGING_HINT}]"
     )
+}
+
+#[must_use]
+pub fn is_legacy_cleared_tool_result(content: &str) -> bool {
+    content.starts_with(MARK)
+        && content.lines().next().is_some_and(|line| {
+            line.contains(" characters. Read it again with context.read_tool_result, ")
+        })
+}
+
+/// Refresh a previously admitted receipt while preserving its preview and any following notices.
+#[must_use]
+pub fn refresh_tool_result_reference(
+    content: &str,
+    tool_name: &str,
+    tool_call_id: ToolCallId,
+    original_bytes: Option<u64>,
+) -> Option<String> {
+    let (first, tail) =
+        content.split_once('\n').map_or((content, None), |(line, tail)| (line, Some(tail)));
+    let old_paging = "Available with context.read_tool_result.";
+    let mut line = if is_legacy_cleared_tool_result(first) {
+        cleared_notice(tool_name, original_bytes, tool_call_id)
+    } else if first.starts_with(aura_context_domain::TOOL_RESULT_REFERENCE_PREFIX)
+        && first.contains(old_paging)
+        && !first.contains(TOOL_RESULT_PAGING_HINT)
+    {
+        first.replacen(old_paging, &format!("{old_paging} {TOOL_RESULT_PAGING_HINT}"), 1)
+    } else {
+        return None;
+    };
+    if let Some(tail) = tail {
+        line.push('\n');
+        line.push_str(tail);
+    }
+    Some(line)
 }
 
 #[must_use]
@@ -67,7 +117,7 @@ pub fn clear_tool_results(
             && ids.contains(tool_call_id)
             && !is_cleared_tool_result(content)
         {
-            *content = cleared_tool_result(tool_name, content.chars().count(), *tool_call_id);
+            *content = cleared_tool_result(tool_name, content.len(), *tool_call_id);
             *content_hash = ContentHash::sha256(content.as_bytes());
             cleared += 1;
         }
@@ -114,7 +164,7 @@ pub fn next_clearing_batch(
         {
             continue;
         }
-        let line = cleared_tool_result(tool_name, content.chars().count(), *tool_call_id);
+        let line = cleared_tool_result(tool_name, content.len(), *tool_call_id);
         freed += tokens(content.len()).saturating_sub(tokens(line.len()));
         batch.insert(*tool_call_id);
     }
@@ -233,5 +283,46 @@ mod tests {
         let mut sizes = vec![8_000; 10];
         sizes.extend([1; 6]);
         assert!(next_clearing_batch(&conversation(&sizes).1, (1, 4), false).is_empty());
+    }
+    #[test]
+    fn cleared_tool_result_reports_utf8_bytes_and_byte_paging() {
+        let (call, mut items) = step(20);
+        let text = "Encoded result: 東京, déjà.";
+        let LogicalConversationItem::ToolResult { content, content_hash, .. } = &mut items[1]
+        else {
+            panic!("tool result");
+        };
+        text.clone_into(content);
+        *content_hash = ContentHash::sha256(text.as_bytes());
+        assert_eq!(clear_tool_results(&mut items, &BTreeSet::from([call])), 1);
+        let LogicalConversationItem::ToolResult { content, content_hash, .. } = &items[1] else {
+            panic!("cleared result");
+        };
+        assert!(is_cleared_tool_result(content));
+        assert!(content.starts_with(MARK));
+        assert!(content.contains(&format!("{} bytes", text.len())), "{content}");
+        assert!(content.contains("offset_bytes") && content.contains("max_bytes"), "{content}");
+        assert_eq!(*content_hash, ContentHash::sha256(content.as_bytes()));
+    }
+    #[test]
+    fn cleared_tool_results_upgrade_legacy_receipts_once() {
+        let id = ToolCallId::new();
+        let old = format!(
+            "{MARK} fs.read, 3 characters. Read it again with context.read_tool_result, \
+             tool_call_id {id}.]\nAn attachment notice."
+        );
+        assert!(is_cleared_tool_result(&old));
+        let newer = refresh_tool_result_reference(&old, "fs.read", id, Some(9))
+            .expect("legacy receipt is republished");
+        assert!(newer.contains("9 bytes"));
+        assert!(newer.ends_with("\nAn attachment notice."));
+        assert!(is_cleared_tool_result(&newer));
+        assert!(refresh_tool_result_reference(&newer, "fs.read", id, Some(9)).is_none());
+
+        let previous = "[Tool result stored by reference: fs.read. Available with context.read_tool_result.]\npreview";
+        let updated = refresh_tool_result_reference(previous, "fs.read", id, None)
+            .expect("legacy preview is republished");
+        assert!(updated.contains(TOOL_RESULT_PAGING_HINT) && updated.ends_with("\npreview"));
+        assert!(refresh_tool_result_reference(&updated, "fs.read", id, None).is_none());
     }
 }

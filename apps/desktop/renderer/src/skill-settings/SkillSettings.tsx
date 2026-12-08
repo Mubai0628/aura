@@ -1,25 +1,25 @@
 import { useEffect, useState } from 'react';
-import type {
-  SkillPreview,
-  SkillRegistryView,
-  SkillView,
-  WorkspaceId,
-} from '@aura/contracts/generated';
+import type { SkillRegistryView, SkillView, WorkspaceId } from '@aura/contracts/generated';
 import type { ResultEnvelope } from '../../../shared/aura-api';
-import { AppIcon } from '../app-icons';
-import { SkillDetails, SkillHeading, type SkillChange } from './SkillDetails';
-import { skillName, skillSourceLabel, skillStateTone, skillUsable } from './skill-labels';
-import { SettingsItemDialog, SettingsRow, SettingsRowOpen } from '../ui/SettingsItem';
-import { ListSentinel, SkeletonRows } from '../ui/SkeletonRows';
-import { useIncrementalList } from '../ui/useIncrementalList';
-import './skill-settings.css';
 import { userMessage } from '../agent-session/user-message';
+import { AppIcon } from '../app-icons';
+import { formatBytes } from '../files/file-reads';
+import { Item } from '../ui/Items';
+import { ListArea } from '../ui/ListArea';
+import { Mark } from '../ui/Mark';
+import { PagedList } from '../ui/PagedList';
+import { PageAlert, SettingsPage, type Notice } from '../ui/SettingsPage';
+import { Stone } from '../ui/Stone';
+import { ToolIcon } from '../tool-icon';
+import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { SkillDialog, SkillRootsDialog } from './SkillDialog';
+import { skillMark, skillName, skillPlugin, skillSourceLabel, skillUsable } from './skill-labels';
 
 const NO_SKILLS: readonly SkillView[] = [];
 
-type Notice = { alert: boolean; text: string };
+type SkillChange = 'enable' | 'disable' | 'untrust' | 'remove';
 
-/** Settings → Skill: what Skills Aura found, what each one is, and the user's choices. */
+/** 设置 → Skill: the Skills Aura found, and the user's choices about each. */
 export function SkillSettings({
   coreReady,
   workspaceId,
@@ -32,8 +32,7 @@ export function SkillSettings({
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
-  const [preview, setPreview] = useState<SkillPreview>();
-  const [removing, setRemoving] = useState<string>();
+  const [roots, setRoots] = useState(false);
   const [opened, setOpened] = useState<string>();
   const workspace = workspaceId ?? null;
   useEffect(() => {
@@ -79,14 +78,9 @@ export function SkillSettings({
   };
   const revision = registry?.revision ?? 0;
   const skills = registry?.skills ?? NO_SKILLS;
-  const pages = useIncrementalList(skills);
   // A Skill that leaves the list, removed here or no longer found, takes its dialog with it.
   const shown = opened === undefined ? undefined : skills.find((skill) => skill.id === opened);
-  const close = () => {
-    setOpened(undefined);
-    setRemoving(undefined);
-    setPreview(undefined);
-  };
+  const close = () => setOpened(undefined);
   // A dialog shows what is done in it, never the outcome of an earlier action on another item.
   const openItem = (id: string) => {
     setNotice(undefined);
@@ -98,20 +92,6 @@ export function SkillSettings({
     expected_revision: revision,
   });
 
-  const open = (skill: SkillView) =>
-    run(`preview:${skill.id}`, async () => {
-      const result = await window.aura.v1.previewSkill({
-        id: skill.id,
-        workspace_id: skill.workspace_id ?? null,
-      });
-      if (!result.ok)
-        return {
-          alert: true,
-          text: userMessage(result.error, '没有读到这个 Skill；请刷新后重试。'),
-        };
-      setPreview(result.value);
-      return undefined;
-    });
   // The listed workspace's two Skill folders are trusted, or no longer trusted, as a whole.
   const trustWorkspace = (trusted: boolean) =>
     run('workspace', async () => {
@@ -144,8 +124,6 @@ export function SkillSettings({
             `已撤销对 ${skillName(skill)} 的信任`,
           );
         case 'remove': {
-          setRemoving(undefined);
-          if (preview?.skill.id === skill.id) setPreview(undefined);
           const done = applied(
             await api.removeSkill(request(skill)),
             skill.source === 'aura_store'
@@ -185,174 +163,131 @@ export function SkillSettings({
       );
     });
 
-  const row = (skill: SkillView, index: number) => {
-    const tone = skillStateTone(skill);
+  const locked = busy !== undefined;
+  const row = (skill: SkillView) => {
+    const name = skillName(skill);
+    const plugin = skillPlugin(skill);
     return (
-      <SettingsRow
+      <Item
         key={skill.id}
         state={skill.state}
-        tone={tone === 'success' ? undefined : tone}
-        index={index}
-        headingClassName="skill-row-heading"
-        heading={<SkillHeading skill={skill} />}
-        summary={skill.description || undefined}
-        alerts={
-          skill.problems.length ? (
-            <p className="settings-inline-alert" role="alert">
-              {skill.problems.join('；')}
-            </p>
-          ) : null
+        lead={
+          <ToggleSwitch
+            checked={skill.enabled && skillUsable(skill)}
+            disabled={locked || !skillUsable(skill)}
+            label={`启用 ${name}`}
+            onCheckedChange={(on) => void change(skill, on ? 'enable' : 'disable')}
+          />
         }
-        actions={
+        name={name}
+        value={skill.description || ''}
+        facts={[
+          ['文件', skill.file_count],
+          ['大小', formatBytes(skill.bytes)],
+          ['许可', skill.license],
+        ]}
+        tags={
           <>
-            {skillUsable(skill) ? (
-              <button
-                type="button"
-                className="button is-small"
-                disabled={busy !== undefined}
-                onClick={() => void change(skill, skill.enabled ? 'disable' : 'enable')}
-              >
-                {skill.enabled ? '停用' : '启用'}
-              </button>
+            {skill.pinned && skill.state === 'ready' ? (
+              <Mark
+                mark={
+                  skill.pinned_left_out
+                    ? { label: '没固定上', tone: 'warning', about: '超出上限，这次没有固定加载' }
+                    : { label: '固定', about: `固定加载 约 ${skill.pin_tokens ?? 0} token` }
+                }
+              />
             ) : null}
-            <SettingsRowOpen name={skillName(skill)} onOpen={() => openItem(skill.id)} />
+            <Mark mark={skillMark(skill)} />
+            <span className="tag">
+              {plugin === undefined ? skillSourceLabel(skill.source) : `插件 ${plugin}`}
+            </span>
           </>
         }
-      />
+        actions={
+          <Stone label={`配置 ${name}`} tip="配置" onClick={() => openItem(skill.id)}>
+            <AppIcon name="settings" />
+          </Stone>
+        }
+      >
+        {skill.problems.length ? <p role="alert">{skill.problems.join('；')}</p> : null}
+      </Item>
     );
   };
-
+  const importStone = (kind: 'folder' | 'archive') => (
+    <Stone
+      disabled={!coreReady || locked}
+      label={kind === 'folder' ? '导入文件夹' : '导入 ZIP'}
+      tone={kind === 'folder' ? 'ink' : undefined}
+      onClick={() => void importFrom(kind)}
+    >
+      <AppIcon name={kind === 'folder' ? 'plus' : 'import'} />
+    </Stone>
+  );
+  const trusted = registry?.workspace_trusted === true;
   return (
-    <section className="skill-settings settings-page" aria-label="Skill 设置">
-      <header className="settings-content-heading">
-        <div>
-          <h2>Skill</h2>
-        </div>
-        <div className="settings-page-actions">
-          <button
-            type="button"
-            className="button is-primary"
-            disabled={!coreReady || busy !== undefined}
-            onClick={() => void importFrom('folder')}
-          >
-            <AppIcon name="folder" size={15} />
-            导入文件夹…
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={!coreReady || busy !== undefined}
-            onClick={() => void importFrom('archive')}
-          >
-            导入 ZIP…
-          </button>
-          {workspace && registry ? (
-            <button
-              type="button"
-              className="button"
-              disabled={!coreReady || busy !== undefined}
-              onClick={() => void trustWorkspace(!registry.workspace_trusted)}
-            >
-              {registry.workspace_trusted ? '撤销对当前工作区的信任' : '信任当前工作区的 Skill'}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="button is-ghost"
-            aria-label="刷新"
-            title="刷新"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            <AppIcon name="refresh" size={15} />
-          </button>
-        </div>
-      </header>
-      {notice ? (
-        <p
-          className={notice.alert ? 'settings-status-line' : 'settings-status-line is-done'}
-          role={notice.alert ? 'alert' : 'status'}
-        >
-          {notice.text}
-        </p>
-      ) : null}
-      {registry?.issue ? (
-        <p className="settings-status-line" role="alert">
-          {registry.issue}
-        </p>
-      ) : null}
-      {!coreReady ? (
-        <p className="settings-status-line" role="status">
-          Core 尚未就绪，Skill 管理暂不可用。
-        </p>
-      ) : loadError ? (
-        <p className="settings-status-line" role="alert">
-          {loadError}{' '}
-          <button
-            type="button"
-            className="button is-small"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            重试
-          </button>
-        </p>
-      ) : !registry ? (
-        // The list's shape while it is read.
-        <SkeletonRows label="正在读取 Skill" />
-      ) : (
+    <SettingsPage
+      title="Skill"
+      said={shown ? undefined : notice}
+      actions={
         <>
-          {skills.some((skill) => skill.pinned) ? (
-            <p className="skill-pin-total">
-              {`固定加载 约 ${registry.pinned_tokens ?? 0} / ${registry.pinned_limit ?? 0} token`}
-            </p>
+          {workspace && registry ? (
+            <Stone
+              aria-pressed={trusted}
+              disabled={!coreReady || locked}
+              label="信任当前工作区的 Skill"
+              tip={trusted ? '撤销对当前工作区的信任' : '信任当前工作区的 Skill'}
+              onClick={() => void trustWorkspace(!trusted)}
+            >
+              <AppIcon name="shield" />
+            </Stone>
           ) : null}
-          <ul className="skill-roots" aria-label="Skill 位置">
-            {registry.roots.map((root) => (
-              <li key={`${root.source}:${root.path}`}>
-                {skillSourceLabel(root.source)}：<code>{root.path}</code>
-                {root.exists ? null : <span>（不存在或是链接，未读取）</span>}
-              </li>
-            ))}
-          </ul>
-          {skills.length ? (
-            <ul className="skill-list settings-card-list" aria-label="Skill">
-              {pages.shown.map(row)}
-              {pages.more ? <ListSentinel sentinel={pages.sentinel} /> : null}
-            </ul>
-          ) : (
-            <div className="settings-empty">
-              <span className="settings-empty-icon" aria-hidden="true">
-                <AppIcon name="file" size={22} />
-              </span>
-              <strong>还没有 Skill</strong>
-              <p>导入一个含 SKILL.md 的文件夹或 ZIP 文件，或放进上面的位置后刷新。</p>
-            </div>
-          )}
+          {registry ? (
+            <Stone label="Skill 位置" onClick={() => setRoots(true)}>
+              <ToolIcon name="folder-open" size={16} />
+            </Stone>
+          ) : null}
+          {importStone('archive')}
+          <Stone label="刷新" onClick={() => setReload((value) => value + 1)}>
+            <AppIcon name="refresh" />
+          </Stone>
+          {importStone('folder')}
         </>
-      )}
-      {shown ? (
-        <SettingsItemDialog
-          title={skillName(shown)}
-          heading={<SkillHeading skill={shown} named={false} />}
-          headingClassName="skill-row-heading"
-          notice={notice}
-          onClose={close}
-        >
-          <SkillDetails
-            skill={shown}
-            locked={busy !== undefined}
-            workspaceTrusted={Boolean(registry?.workspace_trusted)}
-            preview={preview?.skill.id === shown.id ? preview : undefined}
-            removing={removing === shown.id}
-            onPreview={() => void open(shown)}
-            onClosePreview={() => setPreview(undefined)}
-            onChange={(action) => void change(shown, action)}
-            onPin={(pinned) => void pin(shown, pinned)}
-            onReveal={() => void reveal(shown)}
-            onAskRemove={() => setRemoving(shown.id)}
-            onCancelRemove={() => setRemoving(undefined)}
-          />
-        </SettingsItemDialog>
+      }
+    >
+      {registry?.issue ? <PageAlert>{registry.issue}</PageAlert> : null}
+      {registry && skills.some((skill) => skill.pinned) ? (
+        <p className="page-note">
+          {`固定加载 约 ${registry.pinned_tokens ?? 0} / ${registry.pinned_limit ?? 0} token`}
+        </p>
       ) : null}
-    </section>
+      <ListArea
+        icon="book"
+        coreReady={coreReady}
+        empty={skills.length === 0}
+        error={loadError}
+        noun=" Skill"
+        read={registry !== undefined}
+        onRetry={() => setReload((value) => value + 1)}
+      >
+        <PagedList className="items" items={skills} label="Skill" row={row} />
+      </ListArea>
+      {shown ? (
+        <SkillDialog
+          key={shown.id}
+          busy={locked}
+          said={notice}
+          skill={shown}
+          workspaceTrusted={trusted}
+          onClose={close}
+          onPin={(pinned) => void pin(shown, pinned)}
+          onRemove={() => void change(shown, 'remove')}
+          onReveal={() => void reveal(shown)}
+          onUntrust={() => void change(shown, 'untrust')}
+        />
+      ) : null}
+      {roots && registry ? (
+        <SkillRootsDialog roots={registry.roots} onClose={() => setRoots(false)} />
+      ) : null}
+    </SettingsPage>
   );
 }

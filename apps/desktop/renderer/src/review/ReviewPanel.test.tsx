@@ -164,9 +164,7 @@ test('branch, upstream, operation and conflicts show, and a file note stays with
     return answer(request);
   });
   render(panel());
-  expect(
-    await screen.findByText(/上游 origin\/feature · 领先 2 · 落后 1 · 进行中：变基 · 冲突 1/u),
-  ).toBeTruthy();
+  expect(await screen.findByText(/领先 2 · 落后 1 · 进行中：变基 · 冲突 1/u)).toBeTruthy();
   expect(within(card('src/app.ts')).getByText('未运行外部程序，按原始内容比较')).toBeTruthy();
 });
 
@@ -266,13 +264,13 @@ test.each(['missing', 'too_old'] as const)(
     } as never);
     render(panel());
     expect(await screen.findByText('Git 不可用')).toBeTruthy();
-    expect(screen.getByText('请安装或升级本机 Git。')).toBeTruthy();
+    expect(screen.getByTitle('请安装或升级本机 Git。')).toBeTruthy();
     expect(git.read).not.toHaveBeenCalled();
     git.openInstallation.mockResolvedValue({
       ok: false,
       error: { message: '安装页面未打开' },
     } as never);
-    fireEvent.click(screen.getByRole('button', { name: '打开 Git 安装页面' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 Git 安装页' }));
     expect((await screen.findByRole('alert')).textContent).toContain('git-scm.com');
   },
 );

@@ -267,7 +267,6 @@ fn request_evidence(fixture: &P06PreparedFixture) -> ProviderRequestEvidence {
         canonical_body_artifact_id: None,
     }
 }
-
 fn completed_transport_attempt(
     persistence: &PersistenceCoordinator,
     fixture: &P06PreparedFixture,
@@ -288,6 +287,7 @@ fn completed_transport_attempt(
         attempt_kind: TransportAttemptKind::Initial,
         client_request_id: NetworkRequestId::new().to_string(),
         provider_request_id: None,
+        returned_model: None,
         endpoint_id: fixture.execution_snapshot.endpoint_id,
         endpoint_fingerprint: fixture.execution_snapshot.endpoint_fingerprint.clone(),
         request_evidence: request_evidence(fixture),
@@ -351,7 +351,6 @@ fn completed_transport_attempt(
         .expect("persist compaction model output");
     attempt
 }
-
 fn transport_attempt_at_state(
     persistence: &PersistenceCoordinator,
     fixture: &P06PreparedFixture,
@@ -363,6 +362,7 @@ fn transport_attempt_at_state(
         attempt_kind: TransportAttemptKind::Initial,
         client_request_id: NetworkRequestId::new().to_string(),
         provider_request_id: None,
+        returned_model: None,
         endpoint_id: fixture.execution_snapshot.endpoint_id,
         endpoint_fingerprint: fixture.execution_snapshot.endpoint_fingerprint.clone(),
         request_evidence: request_evidence(fixture),

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ArchiveSettings } from './ArchiveSettings';
 import { answerWorkspaceLifecycle } from './workspace-lifecycle';
@@ -41,50 +41,56 @@ vi.mock('../workspace-session-store', () => ({
 
 afterEach(cleanup);
 
-test('lists archived Workspaces and conversations; restores at once and deletes after confirming', async () => {
-  const v1 = {
-    restoreWorkspace: vi.fn().mockResolvedValue({ ok: true, value: {} }),
-    restoreSession: vi.fn().mockResolvedValue({ ok: true, value: {} }),
-    deleteSession: vi.fn().mockResolvedValue({ ok: true, value: { session_id: 'ses_kept' } }),
-  };
+const tick = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name }));
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const stub = (v1: Record<string, unknown>) =>
   Object.defineProperty(window, 'aura', { configurable: true, value: { v1 } });
+
+test('lists what is archived; restores several at once, a Workspace before its conversations', async () => {
+  const asked: string[] = [];
+  stub({
+    restoreWorkspace: vi.fn(async ({ workspace_id }: { workspace_id: string }) => {
+      asked.push(workspace_id);
+      return { ok: true, value: {} };
+    }),
+    restoreSession: vi.fn(async ({ session_id }: { session_id: string }) => {
+      asked.push(session_id);
+      return { ok: true, value: {} };
+    }),
+  });
   render(<ArchiveSettings />);
+  const list = screen.getByRole('region', { name: '归档' });
+  expect(list.textContent).toContain('旧项目1 个会话 · C:\\Old');
+  expect(list.textContent).toContain('收起的会话当前项目');
+  expect(list.textContent).not.toContain('进行中');
+  fireEvent.click(screen.getByRole('radio', { name: '工作区' }));
+  expect(screen.queryByRole('checkbox', { name: '会话 收起的会话' })).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: '全部' }));
 
-  const workspaces = screen.getByRole('region', { name: '已归档的工作区' });
-  expect(within(workspaces).getAllByRole('listitem')).toHaveLength(1);
-  expect(workspaces.textContent).toContain('旧项目');
-  expect(workspaces.textContent).toContain('1 个会话');
-  const sessions = screen.getByRole('region', { name: '已归档的会话' });
-  expect(within(sessions).getAllByRole('listitem')).toHaveLength(1);
-  expect(sessions.textContent).toContain('收起的会话');
-  expect(sessions.textContent).toContain('当前项目');
-  expect(sessions.textContent).not.toContain('进行中');
-
-  fireEvent.click(within(workspaces).getByRole('button', { name: '恢复' }));
-  await waitFor(() =>
-    expect(v1.restoreWorkspace).toHaveBeenCalledWith({ workspace_id: 'wsp_old' }),
-  );
-  fireEvent.click(within(sessions).getByRole('button', { name: '恢复' }));
-  await waitFor(() => expect(v1.restoreSession).toHaveBeenCalledWith({ session_id: 'ses_kept' }));
-
-  fireEvent.click(within(sessions).getByRole('button', { name: '删除' }));
-  const dialog = screen.getByRole('dialog');
-  expect(dialog.textContent).toContain('删除会话「收起的会话」？');
-  fireEvent.click(within(dialog).getByRole('button', { name: '删除会话' }));
-  await waitFor(() => expect(v1.deleteSession).toHaveBeenCalledWith({ session_id: 'ses_kept' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  tick('会话 收起的会话');
+  tick('工作区 旧项目');
+  press('恢复选中的归档');
+  await waitFor(() => expect(asked).toEqual(['wsp_old', 'ses_kept']));
+  // Gone from the list at once, before Core's own list says so.
+  await waitFor(() => expect(screen.getByText('没有归档')).toBeTruthy());
 });
 
 // Deleting happens here, after archiving, and only here.
-test('an archived Workspace is deleted after confirming, its preparation answered with no buffers', async () => {
+test('a Workspace and a conversation are deleted after confirming, the preparation answered with no buffers', async () => {
   let prepare: ((value: unknown) => void) | undefined;
+  const order: string[] = [];
   const v1 = {
+    deleteSession: vi.fn(async () => {
+      order.push('session');
+      return { ok: true, value: { session_id: 'ses_kept' } };
+    }),
     onWorkspaceLifecyclePrepare: vi.fn((listener: (value: unknown) => void) => {
       prepare = listener;
       return () => undefined;
     }),
     archiveWorkspace: vi.fn(),
     deleteWorkspace: vi.fn(async () => {
+      order.push('workspace');
       prepare?.({
         operation_id: 'wlo_B',
         lifecycle_revision: '1',
@@ -102,19 +108,19 @@ test('an archived Workspace is deleted after confirming, its preparation answere
       value: { operation_id: ack.operation_id, state: 'completed' },
     })),
   };
-  Object.defineProperty(window, 'aura', { configurable: true, value: { v1 } });
+  stub(v1);
   const stop = answerWorkspaceLifecycle();
   render(<ArchiveSettings />);
 
-  const workspaces = screen.getByRole('region', { name: '已归档的工作区' });
-  fireEvent.click(within(workspaces).getByRole('button', { name: '删除' }));
-  const dialog = screen.getByRole('dialog');
-  expect(within(dialog).getByRole('heading').textContent).toBe('删除工作区「旧项目」？');
-  expect(dialog.textContent).toContain('无法恢复');
-  expect(dialog.textContent).toContain('.memories');
-  expect(v1.deleteWorkspace).not.toHaveBeenCalled();
-  fireEvent.click(within(dialog).getByRole('button', { name: '删除工作区' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  tick('工作区 旧项目');
+  tick('会话 收起的会话');
+  press('永久删除选中的归档');
+  const question = screen.getByText('永久删除 1 个工作区（1 个会话）和 1 个会话？不能恢复');
+  expect(question.title).toContain('.memories');
+  expect(order).toEqual([]);
+  press('确认永久删除');
+  await waitFor(() => expect(screen.getByText('没有归档')).toBeTruthy());
+  expect(order).toEqual(['session', 'workspace']);
   expect(v1.deleteWorkspace).toHaveBeenCalledWith({ workspace_id: 'wsp_old' });
   // Already archived: deleting never archives on the way.
   expect(v1.archiveWorkspace).not.toHaveBeenCalled();
@@ -124,7 +130,7 @@ test('an archived Workspace is deleted after confirming, its preparation answere
   stop();
 });
 
-test('a refused delete says why in its dialog and can be tried again', async () => {
+test('a refused delete says why and can be tried again', async () => {
   const deleteSession = vi
     .fn()
     .mockResolvedValueOnce({
@@ -135,21 +141,24 @@ test('a refused delete says why in its dialog and can be tried again', async () 
       },
     })
     .mockResolvedValueOnce({ ok: true, value: { session_id: 'ses_kept' } });
-  Object.defineProperty(window, 'aura', { configurable: true, value: { v1: { deleteSession } } });
+  stub({ deleteSession });
   render(<ArchiveSettings />);
 
-  const sessions = screen.getByRole('region', { name: '已归档的会话' });
-  fireEvent.click(within(sessions).getByRole('button', { name: '删除' }));
-  const dialog = screen.getByRole('dialog');
-  expect(dialog.textContent).toContain('工作区里的文件与记忆不受影响');
-  fireEvent.click(within(dialog).getByRole('button', { name: '删除会话' }));
+  tick('会话 收起的会话');
+  press('永久删除选中的归档');
+  press('确认永久删除');
   await waitFor(() =>
-    expect(within(dialog).getByRole('alert').textContent).toBe(
-      '没有删除：请先归档这个会话，再到“设置 → 归档”里删除。',
+    expect(screen.getByRole('alert').textContent).toBe(
+      '收起的会话：没有删除：请先归档这个会话，再到“设置 → 归档”里删除。',
     ),
   );
-  fireEvent.click(within(dialog).getByRole('button', { name: '删除会话' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // Still ticked, so it is one press to try again.
+  press('永久删除选中的归档');
+  press('确认永久删除');
+  await waitFor(() =>
+    expect(screen.queryByRole('checkbox', { name: '会话 收起的会话' })).toBeNull(),
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(deleteSession).toHaveBeenCalledTimes(2);
 });
 
@@ -163,7 +172,6 @@ test('an empty archive says so', async () => {
   }));
   const { ArchiveSettings: Empty } = await import('./ArchiveSettings');
   render(<Empty />);
-  expect(screen.getByText('没有归档的工作区。')).toBeTruthy();
-  expect(screen.getByText('没有归档的会话。')).toBeTruthy();
+  expect(screen.getByText('没有归档')).toBeTruthy();
   vi.doUnmock('../workspace-session-store');
 });

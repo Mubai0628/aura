@@ -5,6 +5,7 @@ pub(super) fn create(
     input: &MemoryCreateInput,
     actor: &WriteActor,
 ) -> MemoryResult<Value> {
+    let mut issues = Vec::new();
     let writes = input
         .items
         .iter()
@@ -28,10 +29,13 @@ pub(super) fn create(
             }
             let mut note = MemoryDocument { metadata, body: item.body.clone() };
             origin(&mut note, actor);
+            if let Some(proposal) = &item.structured_evidence {
+                issues.extend(note.apply_structure_proposal(vault.scope(), proposal, None));
+            }
             MemoryWrite { path: item.path.clone(), note, expected_hash: None }
         })
         .collect::<Vec<_>>();
-    committed(&vault, &writes, actor)
+    committed(&vault, &writes, actor, issues)
 }
 
 pub(super) fn update(
@@ -39,6 +43,7 @@ pub(super) fn update(
     input: &MemoryUpdateInput,
     actor: &WriteActor,
 ) -> MemoryResult<Value> {
+    let mut issues = Vec::new();
     let mut writes = vec![];
     for item in &input.items {
         aura_domain_common::ContentHash::new(
@@ -83,11 +88,14 @@ pub(super) fn update(
         }
         m.updated_at = aura_domain_common::UtcTimestamp::now();
         origin(&mut read.note, actor);
+        if let Some(proposal) = &item.structured_evidence {
+            issues.extend(read.note.apply_structure_proposal(vault.scope(), proposal, None));
+        }
         writes.push(MemoryWrite {
             path: read.path,
             note: read.note,
             expected_hash: Some(item.expected_hash.clone()),
         });
     }
-    committed(&vault, &writes, actor)
+    committed(&vault, &writes, actor, issues)
 }

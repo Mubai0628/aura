@@ -1,141 +1,42 @@
-/* Settings → Hook; the page, cards, pills and panels come from styles/settings-pages.css. */
-.hook-row-order {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-round);
-  place-items: center;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  font-size: 11.5px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.hook-row-version {
-  color: var(--quiet);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-}
-
-.hook-row-kind,
-.hook-row-events {
-  margin: 6px 0 0;
-  color: var(--muted);
+.item-order {
+  flex: none;
+  min-width: 12px;
+  color: var(--faint);
+  font-family: var(--font-pixel);
   font-size: 12px;
+  text-align: right;
 }
-
-.hook-row-heading .hook-row-kind {
-  margin: 0;
-}
-
-.hook-row-location {
-  margin: 4px 0 0;
-  color: var(--quiet);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  word-break: break-all;
-}
-
-.hook-remove {
-  margin-left: auto;
-}
-
-.hook-details {
+.is-upward {
   display: grid;
-  gap: 10px;
+  transform: rotate(180deg);
 }
-
-.hook-details > p,
-.hook-details > .settings-card-actions {
-  margin: 0;
-}
-
-.settings-card > .settings-panel,
-.settings-card > .hook-invocations {
-  margin-top: 12px;
-}
-
-.hook-preview p {
-  margin: 4px 0;
-}
-
-.hook-preview h3 {
-  margin: 0 0 4px;
-}
-
-.hook-preview .hook-warning {
-  margin: 10px 0;
-}
-
-.hook-facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 12px;
-  margin: 8px 0;
-}
-
-.hook-facts dt {
-  color: var(--quiet);
-}
-
-.hook-facts dd {
-  margin: 0;
-  word-break: break-word;
-}
-
-.hook-problems {
-  margin: 6px 0;
-  padding-left: 18px;
-}
-
-.hook-files ul,
-.hook-invocations ol {
-  margin: 6px 0;
-  padding-left: 18px;
-}
-
 .hook-invocations {
-  padding-top: 10px;
-  border-top: 1px dashed var(--line);
-  animation: settings-panel-in var(--dur-base) var(--ease-out) both;
+  font-size: var(--note-text, 12px);
+  line-height: var(--line-note, 18px);
 }
-
-.hook-invocations-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.hook-invocations-heading h4 {
+.hook-invocations ol {
   margin: 0;
-  font-size: 12px;
+  padding: 0;
+  list-style: none;
 }
-
+.hook-invocations li {
+  padding: 5px 0;
+  border-top: 1px solid var(--line-soft);
+}
+.hook-invocations p {
+  margin: 0;
+  color: var(--muted);
+}
+.hook-invocations p[role='alert'] {
+  color: var(--danger);
+}
 .hook-invocation-line {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 12px;
+  gap: 2px 10px;
+  color: var(--quiet);
 }
-
-.hook-invocations li[data-outcome='blocked'] strong,
-.hook-invocations li[data-outcome='failed'] strong {
-  color: var(--danger);
-}
-
-.hook-invocations pre,
-.hook-format pre {
-  max-height: 220px;
-  overflow: auto;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--surface-muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: pre-wrap;
-}
-
-.hook-format {
-  margin-top: 24px;
+.hook-invocation-line > strong {
+  color: var(--ink);
+  font-weight: 600;
 }

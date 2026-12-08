@@ -1,4 +1,4 @@
-//! 设置 → 网络与浏览器: the browser switch, the allowed and blocked sites and the debugging
+//! 设置 → 高级功能: the browser switch, the allowed and blocked sites and the debugging
 //! switch. Reading is ReadOnly; saving names the revision the page showed. Neither opens a page,
 //! and neither is reachable by a model: a model's configuration write is refused outright.
 use super::*;

@@ -1,13 +1,12 @@
 export type AppScreen = 'settings' | 'workspace';
 
 export type SettingsSection =
+  | 'general'
   | 'models'
-  | 'security'
   | 'tools'
-  | 'environment'
-  | 'browser'
-  | 'computer'
+  | 'advanced'
   | 'memory'
+  | 'personal-instructions'
   | 'commands'
   | 'agents'
   | 'plugins'
@@ -15,7 +14,6 @@ export type SettingsSection =
   | 'mcp'
   | 'skills'
   | 'archive'
-  | 'notifications'
   | 'storage'
   | 'about';
 

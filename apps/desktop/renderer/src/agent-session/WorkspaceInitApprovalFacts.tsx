@@ -1,4 +1,5 @@
 import type { ExecutionApprovalView } from '@aura/contracts/generated';
+import { Fact } from './ApprovalFact';
 
 interface BoundFile {
   path: string;
@@ -26,9 +27,9 @@ function boundFiles(view: ExecutionApprovalView): BoundFile[] {
   });
 }
 
-function BoundFileList({ files }: { files: BoundFile[] }) {
+function BoundFileList({ files, label }: { files: BoundFile[]; label: string }) {
   return (
-    <ul>
+    <ul aria-label={label}>
       {files.map((file) => (
         <li key={file.path}>
           <details>
@@ -51,48 +52,39 @@ function BoundFileList({ files }: { files: BoundFile[] }) {
 
 /** `/init`'s one answer: exactly these files with exactly this text. */
 export function WorkspaceInitApprovalFacts({ view }: { view: ExecutionApprovalView }) {
-  const files = boundFiles(view);
   return (
-    <div className="agent-approval-init" aria-label="初始化写入内容">
-      <p>
-        初始化工作区：一次写入以下 {files.length}{' '}
-        个文件，全部写入或都不写。写入前文件若被改动，不会覆盖。
-      </p>
-      <BoundFileList files={files} />
-    </div>
+    <>
+      <Fact wide name="写入">
+        <BoundFileList files={boundFiles(view)} label="初始化写入内容" />
+      </Fact>
+      <Fact name="方式">全部写入或都不写；文件先被改动时不覆盖</Fact>
+    </>
   );
 }
 
 /** A workspace command change: the files a save writes, or the folder a removal takes. */
 export function CommandApprovalFacts({ view }: { view: ExecutionApprovalView }) {
   const action = actionOf(view);
-  const input = (action.input ?? {}) as Record<string, unknown>;
-  const name = typeof input.name === 'string' ? input.name : '';
-  if (view.operation.content.action_kind === 'commands.delete') {
-    const template = typeof action.template === 'string' ? action.template : null;
+  if (view.operation.content.action_kind === 'commands.delete')
     return (
-      <div className="agent-approval-init" aria-label="命令删除内容">
-        <p>
-          删除工作区命令 /{name}：移除 {typeof action.folder === 'string' ? action.folder : ''}{' '}
-          整个目录。
-        </p>
-        {template === null ? null : (
-          <details>
-            <summary>被删除的模板</summary>
-            <pre>{template}</pre>
-          </details>
-        )}
-      </div>
+      <>
+        <Fact name="删除">
+          {typeof action.folder === 'string' ? `整个文件夹 ${action.folder}` : null}
+        </Fact>
+        {typeof action.template === 'string' ? (
+          <Fact wide name="模板">
+            <pre>{action.template}</pre>
+          </Fact>
+        ) : null}
+      </>
     );
-  }
-  const files = boundFiles(view);
   return (
-    <div className="agent-approval-init" aria-label="命令写入内容">
-      <p>
-        {action.created === true ? '新建' : '替换'}工作区命令 /{name}：写入以下 {files.length}{' '}
-        个文件，全部写入或都不写。命令只是你发送前可以查看、修改的消息文字，不授予任何权限。
-      </p>
-      <BoundFileList files={files} />
-    </div>
+    <>
+      <Fact wide name="写入">
+        <BoundFileList files={boundFiles(view)} label="命令写入内容" />
+      </Fact>
+      <Fact name="方式">全部写入或都不写</Fact>
+      <Fact name="作用">命令只是发送前可以改的文字，不授予任何权限</Fact>
+    </>
   );
 }

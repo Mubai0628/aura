@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -75,52 +75,48 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const field = (name: string) => screen.findByRole('spinbutton', { name });
-const unlimited = () => screen.findByRole('checkbox', { name: '不限' });
+const field = async (name: string) => {
+  const input = await screen.findByRole('spinbutton', { name });
+  await waitFor(() => expect(input).not.toHaveProperty('value', ''));
+  return input;
+};
+const unlimited = () => screen.findByRole('button', { name: 'token 不限' });
+const mode = (group: string, name: string) =>
+  within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name });
+const type = async (user: ReturnType<typeof userEvent.setup>, input: HTMLElement, text: string) => {
+  await user.clear(input);
+  await user.type(input, text);
+};
 
-describe('设置 → 智能能力 → 多 Agent', () => {
-  it('accepts an exact integer token limit through form submission', async () => {
+describe('设置 → 多 Agent', () => {
+  it('shows the limits and saves a changed one over the revision it read', async () => {
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
-    await user.click(await unlimited());
-    const input = (await field('每个子 Agent 的 token 上限')) as HTMLInputElement;
-    await user.type(input, '6757756');
-    expect(input.validity.stepMismatch).toBe(false);
-    await user.keyboard('{Enter}');
+    const running = await field('同时运行');
+    expect(running).toHaveProperty('value', '3');
+    // By default the tokens are not limited: no number, and 不限 pressed.
+    const tokens = screen.getByRole('spinbutton', { name: '每个的 token' });
+    expect(tokens).toHaveProperty('value', '');
+    expect(tokens).toHaveProperty('disabled', true);
+    expect((await unlimited()).getAttribute('aria-pressed')).toBe('true');
+    expect(await field('每个任务用时')).toHaveProperty('value', '120');
+    expect(await field('命令合计 CPU')).toHaveProperty('value', '75');
+    expect(screen.queryByRole('button', { name: '恢复默认上限' })).toBeNull();
+    await type(user, running, '5{Enter}');
     await waitFor(() =>
       expect(api.setAgentTeamSettings).toHaveBeenCalledWith({
-        limits: { ...DEFAULTS, token_budget: 6757756 },
+        limits: { ...DEFAULTS, max_running: 5 },
         expected_revision: 0,
       }),
     );
+    expect(await screen.findByRole('button', { name: '恢复默认上限' })).toBeTruthy();
   });
 
-  it('does not repeat an unconfirmed limits write until the user rereads', async () => {
+  it('accepts no sub-agents at all without turning off collaboration', async () => {
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
-    const running = await field('同时运行的子 Agent');
-    await user.clear(running);
-    await user.type(running, '5');
-    api.setAgentTeamSettings.mockRejectedValueOnce(new Error('transport lost after send'));
-    const save = screen.getByRole('button', { name: /^保存$/ });
-    await user.click(save);
-    expect((await screen.findByRole('alert')).textContent).toContain('尚未确认');
-    await user.click(save);
-    expect(api.setAgentTeamSettings).toHaveBeenCalledTimes(1);
-    current = { ...current, limits: { ...DEFAULTS, max_running: 5 }, revision: 1 };
-    await user.click(screen.getByRole('button', { name: '重新读取' }));
-    await waitFor(() => expect(running).toHaveProperty('value', '5'));
-    expect(api.setAgentTeamSettings).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('switch', { name: '允许多 Agent' })).toBeNull();
-  });
-
-  it('accepts zero temporary concurrency without turning off collaboration', async () => {
-    const user = userEvent.setup();
-    render(<AgentTeamSettings coreReady />);
-    const running = await field('同时运行的子 Agent');
-    await user.clear(running);
-    await user.type(running, '0');
-    await user.click(screen.getByRole('button', { name: '保存' }));
+    await type(user, await field('同时运行'), '0');
+    await user.tab();
     await waitFor(() =>
       expect(api.setAgentTeamSettings).toHaveBeenCalledWith({
         limits: { ...DEFAULTS, max_running: 0 },
@@ -130,116 +126,99 @@ describe('设置 → 智能能力 → 多 Agent', () => {
     expect(current.enabled).toBe(true);
   });
 
-  it('shows the limits and saves a changed one over the revision it read', async () => {
+  it('does not repeat an unconfirmed write until the user rereads', async () => {
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
-    const running = await field('同时运行的子 Agent');
-    expect(running).toHaveProperty('value', '3');
-    // By default the tokens are not limited: no number, and 不限 ticked.
-    const tokens = await field('每个子 Agent 的 token 上限');
-    expect(tokens).toHaveProperty('value', '');
-    expect(tokens).toHaveProperty('disabled', true);
-    expect(await unlimited()).toHaveProperty('checked', true);
-    expect(await field('每个任务的用时上限')).toHaveProperty('value', '120');
-    expect(await field('子 Agent 命令合计的 CPU 占比')).toHaveProperty('value', '75');
-    const save = screen.getByRole('button', { name: '保存' });
-    expect(save).toHaveProperty('disabled', true);
-    expect(screen.queryByRole('button', { name: '恢复默认' })).toBeNull();
-
-    await user.clear(running);
-    await user.type(running, '5');
-    await user.click(save);
-    await waitFor(() =>
-      expect(api.setAgentTeamSettings).toHaveBeenCalledWith({
-        limits: { ...DEFAULTS, max_running: 5 },
-        expected_revision: 0,
-      }),
-    );
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true),
-    );
-    expect(screen.getByRole('button', { name: '恢复默认' })).toBeTruthy();
+    const running = await field('同时运行');
+    api.setAgentTeamSettings.mockRejectedValueOnce(new Error('transport lost after send'));
+    await type(user, running, '5{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toContain('尚未确认');
+    expect(running).toHaveProperty('disabled', true);
+    expect(screen.getByRole('switch', { name: '下载' })).toHaveProperty('disabled', true);
+    current = { ...current, limits: { ...DEFAULTS, max_running: 5 }, revision: 1 };
+    await user.click(screen.getByRole('button', { name: '重新读取' }));
+    await waitFor(() => expect(running).toHaveProperty('disabled', false));
+    expect(running).toHaveProperty('value', '5');
+    expect(api.setAgentTeamSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('sets a token budget once 不限 is cleared, and takes it away again', async () => {
+  it('limits the tokens, to the last one, once 不限 is off; on again takes the limit away', async () => {
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
-    const tokens = await field('每个子 Agent 的 token 上限');
+    await field('同时运行');
+    const tokens = screen.getByRole('spinbutton', { name: '每个的 token' });
     await user.click(await unlimited());
     expect(tokens).toHaveProperty('disabled', false);
-    // Nothing typed yet: the range is named and nothing can be saved.
-    expect(screen.getByRole('alert').textContent).toContain(
-      '每个子 Agent 的 token 上限：请输入 100000 到 100000000 的整数。',
-    );
-    expect(screen.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true);
-    await user.type(tokens, '2000000');
-    await user.click(screen.getByRole('button', { name: '保存' }));
+    expect(api.setAgentTeamSettings).not.toHaveBeenCalled();
+    await user.type(tokens, '675.7756{Enter}');
     await waitFor(() =>
       expect(api.setAgentTeamSettings).toHaveBeenLastCalledWith({
-        limits: { ...DEFAULTS, token_budget: 2_000_000 },
+        limits: { ...DEFAULTS, token_budget: 6_757_756 },
         expected_revision: 0,
       }),
     );
-    await waitFor(() => expect(tokens).toHaveProperty('value', '2000000'));
+    await waitFor(() => expect(tokens).toHaveProperty('value', '675.7756'));
     await user.click(await unlimited());
-    await user.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() =>
       expect(api.setAgentTeamSettings).toHaveBeenLastCalledWith({
         limits: { ...DEFAULTS, token_budget: null },
         expected_revision: 1,
       }),
     );
-    await waitFor(() => expect(screen.queryByRole('button', { name: '恢复默认' })).toBeNull());
+    await waitFor(() => expect(tokens).toHaveProperty('value', ''));
+    expect((await unlimited()).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('keeps a number outside the range from being saved and says which', async () => {
+  it('keeps a number outside the range from being saved and names the range', async () => {
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
-    const minutes = await field('每个任务的用时上限');
-    await user.clear(minutes);
-    await user.type(minutes, '1');
+    const minutes = await field('每个任务用时');
+    await type(user, minutes, '1{Enter}');
     expect(minutes.getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByRole('alert').textContent).toContain(
-      '每个任务的用时上限：请输入 5 到 480 的整数。',
-    );
-    expect(screen.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true);
+    expect(minutes.title).toBe('请输入 5 到 480');
     expect(api.setAgentTeamSettings).not.toHaveBeenCalled();
   });
 
-  it('goes back to the defaults in one click', async () => {
+  it('goes back to the default limits in one click', async () => {
     current = { ...current, limits: { ...DEFAULTS, cpu_percent: 40 }, revision: 2 };
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
-    await user.click(await screen.findByRole('button', { name: '恢复默认' }));
+    await user.click(await screen.findByRole('button', { name: '恢复默认上限' }));
     await waitFor(() =>
       expect(api.setAgentTeamSettings).toHaveBeenCalledWith({
         limits: DEFAULTS,
         expected_revision: 2,
       }),
     );
-    expect(await field('子 Agent 命令合计的 CPU 占比')).toHaveProperty('value', '75');
-    await waitFor(() => expect(screen.queryByRole('button', { name: '恢复默认' })).toBeNull());
+    expect(await field('命令合计 CPU')).toHaveProperty('value', '75');
+    await waitFor(() => expect(screen.queryByRole('button', { name: '恢复默认上限' })).toBeNull());
   });
 
-  it('changed elsewhere, it says the save did not go in and shows what is saved now', async () => {
+  it('changed elsewhere, it says the save did not go in and keeps the other limits saved now', async () => {
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
-    const running = await field('同时运行的子 Agent');
-    current = { ...current, limits: { ...DEFAULTS, max_running: 6 }, revision: 1 };
-    await user.clear(running);
-    await user.type(running, '4');
-    await user.click(screen.getByRole('button', { name: '保存' }));
+    const running = await field('同时运行');
+    current = { ...current, limits: { ...DEFAULTS, cpu_percent: 50 }, revision: 1 };
+    await type(user, running, '4{Enter}');
     expect((await screen.findByRole('alert')).textContent).toContain('这次没有保存');
-    await waitFor(() => expect(running).toHaveProperty('value', '6'));
-    expect(api.readAgentTeamSettings).toHaveBeenCalledTimes(2);
+    expect(await field('命令合计 CPU')).toHaveProperty('value', '50');
+    // What was typed stays marked, and goes over the settings read now when asked again.
+    expect(running).toHaveProperty('value', '4');
+    await waitFor(() => expect(running).toHaveProperty('disabled', false));
+    await user.click(running);
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(api.setAgentTeamSettings).toHaveBeenLastCalledWith({
+        limits: { ...DEFAULTS, cpu_percent: 50, max_running: 4 },
+        expected_revision: 1,
+      }),
+    );
   });
 
-  it('saves a preset and the approval switch at once, keeping limits typed and not saved', async () => {
+  it('saves a preset and the approval switch at once', async () => {
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
-    const running = await field('同时运行的子 Agent');
-    await user.clear(running);
-    await user.type(running, '5');
+    await field('同时运行');
     await user.click(screen.getByRole('switch', { name: '命令删除文件' }));
     await waitFor(() =>
       expect(api.setAgentTeamSettings).toHaveBeenLastCalledWith({
@@ -248,12 +227,7 @@ describe('设置 → 智能能力 → 多 Agent', () => {
         expected_revision: 0,
       }),
     );
-    await waitFor(() =>
-      expect(
-        screen.getByRole('switch', { name: '命令删除文件' }).getAttribute('aria-checked'),
-      ).toBe('true'),
-    );
-    expect(running).toHaveProperty('value', '5');
+    await screen.findByRole('switch', { name: '命令删除文件', checked: true });
     await user.click(screen.getByRole('switch', { name: '主 Agent 代批' }));
     await waitFor(() =>
       expect(api.setAgentTeamSettings).toHaveBeenLastCalledWith({
@@ -267,12 +241,12 @@ describe('设置 → 智能能力 → 多 Agent', () => {
   it('asks before a default of 完全访问 and saves it only once confirmed', async () => {
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
-    const worktree = await screen.findByRole('combobox', { name: '有工作副本的子 Agent' });
-    await user.selectOptions(worktree, '完全访问');
+    await field('同时运行');
+    await user.click(mode('有工作副本', '完全'));
     await user.click(await screen.findByRole('button', { name: '取消' }));
     expect(api.setAgentTeamSettings).not.toHaveBeenCalled();
-    expect(worktree).toHaveProperty('value', 'workspace_read_write');
-    await user.selectOptions(worktree, '完全访问');
+    expect(mode('有工作副本', '读写').getAttribute('aria-checked')).toBe('true');
+    await user.click(mode('有工作副本', '完全'));
     await user.click(await screen.findByRole('button', { name: '启用完全访问' }));
     await waitFor(() =>
       expect(api.setAgentTeamSettings).toHaveBeenLastCalledWith({
@@ -281,12 +255,11 @@ describe('设置 → 智能能力 → 多 Agent', () => {
         expected_revision: 0,
       }),
     );
-    await waitFor(() => expect(worktree).toHaveProperty('value', 'full_access'));
-    // Another mode is saved without asking; the defaults come back in one click.
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: '共用工作区的子 Agent' }),
-      '工作区读写',
+    await waitFor(() =>
+      expect(mode('有工作副本', '完全').getAttribute('aria-checked')).toBe('true'),
     );
+    // Another mode is saved without asking; the defaults come back in one click.
+    await user.click(mode('共用工作区', '读写'));
     await waitFor(() =>
       expect(api.setAgentTeamSettings).toHaveBeenLastCalledWith({
         limits: DEFAULTS,
@@ -309,20 +282,18 @@ describe('设置 → 智能能力 → 多 Agent', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '恢复默认权限' })).toBeNull());
   });
 
-  it('says it could not read the settings and reads them again on 重试', async () => {
+  it('says it could not read the settings and reads them again', async () => {
     api.readAgentTeamSettings.mockRejectedValueOnce(new Error('pipe closed'));
     const user = userEvent.setup();
     render(<AgentTeamSettings coreReady />);
     expect((await screen.findByRole('alert')).textContent).toContain('读不到多 Agent 的设置');
-    await user.click(screen.getByRole('button', { name: '重试' }));
-    expect(await field('同时运行的子 Agent')).toHaveProperty('value', '3');
+    await user.click(screen.getByRole('button', { name: '重新读取' }));
+    expect(await field('同时运行')).toHaveProperty('value', '3');
     expect(screen.queryByRole('alert')).toBeNull();
   });
-});
 
-describe('多 Agent before Core is ready', () => {
-  it('says the page waits for Core', () => {
+  it('waits for Core', () => {
     render(<AgentTeamSettings coreReady={false} />);
-    expect(screen.getByText('Core 尚未就绪，多 Agent 设置暂不可用。')).toBeTruthy();
+    expect(screen.getByText('Aura Core 还没有就绪，现在不能修改。')).toBeTruthy();
   });
 });

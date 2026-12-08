@@ -38,6 +38,20 @@ fn captured(provider: &Provider) -> Vec<serde_json::Value> {
 /// an assumption here too: on the Responses wire the trailing `developer` input item's `content` is an
 /// **array of parts**, not a string, so a reader that accepted only a string found no fragment in a
 /// body that really carried one. Each shape is now read as it really is.
+/// The text with every `<Current-Task-State>` section taken out.
+fn without_task_state(text: &str) -> String {
+    const OPEN: &str = "<Current-Task-State>";
+    const CLOSE: &str = "</Current-Task-State>";
+    let mut kept = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(OPEN) {
+        kept.push_str(&rest[..start]);
+        rest = rest[start..].find(CLOSE).map_or("", |end| &rest[start + end + CLOSE.len()..]);
+    }
+    kept.push_str(rest);
+    kept
+}
+
 fn dynamic_tail(body: &serde_json::Value) -> String {
     let parts_to_text = |content: &serde_json::Value| -> String {
         if let Some(text) = content.as_str() {
@@ -151,8 +165,9 @@ async fn a_real_provider_request_really_carries_the_activity_fragment() {
         "the coverage state is one of the three declared values: {tail}"
     );
 
-    // The fragment is in the DYNAMIC tail of that request, not the stable prefix: the stable
-    // instruction text must be free of the marker.
+    // The fragment is in the task's state, not the stable instructions. The state may lead the
+    // conversation, where a prefix cache keeps more of a turn's steps, or follow it; the
+    // instruction blocks around it must be free of the marker either way.
     let stable = bodies[ordinal]["messages"]
         .as_array()
         .map(|messages| {
@@ -164,6 +179,7 @@ async fn a_real_provider_request_really_carries_the_activity_fragment() {
                 .collect::<Vec<_>>()
                 .join("\n")
         })
+        .map(|text| without_task_state(&text))
         .unwrap_or_default();
     assert!(
         !stable.contains(FRAGMENT_MARKER),

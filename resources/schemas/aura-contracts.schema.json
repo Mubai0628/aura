@@ -6178,7 +6178,7 @@
       "oneOf": [
         {
           "const": "enable_browser_debugging",
-          "description": "The call needs 设置 → 网络与浏览器 → 允许模型调试网页, which is off.",
+          "description": "The call needs 设置 → 高级功能 → 允许模型调试网页, which is off.",
           "type": "string"
         }
       ]
@@ -18606,6 +18606,13 @@
       ],
       "type": "object"
     },
+    "CrossVaultLinkOwner": {
+      "enum": [
+        "project",
+        "global"
+      ],
+      "type": "string"
+    },
     "DeclarativeCommandV1": {
       "oneOf": [
         {
@@ -19992,6 +19999,40 @@
         }
       ]
     },
+    "EngineeringMention": {
+      "properties": {
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/StructureQuote"
+          },
+          "type": "array"
+        },
+        "path_or_symbol": {
+          "type": "string"
+        },
+        "repository_hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workspace_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "path_or_symbol",
+        "evidence"
+      ],
+      "type": "object"
+    },
     "EnvironmentLiteralValueV1": {
       "maxLength": 8192,
       "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
@@ -20091,6 +20132,14 @@
         "details"
       ],
       "type": "object"
+    },
+    "EventGranularity": {
+      "enum": [
+        "occurrence",
+        "parent_process",
+        "phase"
+      ],
+      "type": "string"
     },
     "EventId": {
       "type": "string"
@@ -24430,6 +24479,1796 @@
       ],
       "type": "object"
     },
+    "GraphAssociationExplanation": {
+      "additionalProperties": false,
+      "properties": {
+        "best_segments": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphSegmentPair"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coverage": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "display": {
+          "format": "float",
+          "type": "number"
+        },
+        "left_weight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphWeight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "q": {
+          "format": "float",
+          "type": "number"
+        },
+        "r": {
+          "format": "double",
+          "type": "number"
+        },
+        "right_weight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphWeight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sampled": {
+          "description": "A sampled result describes the best pair among the evaluated representative segments.",
+          "type": "boolean"
+        },
+        "semantic_status": {
+          "type": "string"
+        },
+        "shared_words": {
+          "items": {
+            "$ref": "#/$defs/GraphSharedWord"
+          },
+          "type": "array"
+        },
+        "weighted_q": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "shared_words",
+        "r",
+        "q",
+        "weighted_q",
+        "display",
+        "sampled",
+        "semantic_status"
+      ],
+      "type": "object"
+    },
+    "GraphCamera": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        },
+        "zoom": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "zoom"
+      ],
+      "type": "object"
+    },
+    "GraphCounter": {
+      "pattern": "^(?:0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)(?![\\s\\S])",
+      "type": "string"
+    },
+    "GraphDetails": {
+      "additionalProperties": false,
+      "properties": {
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "note": {
+          "$ref": "#/$defs/MemoryRead"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        },
+        "vault": {
+          "$ref": "#/$defs/VaultScope"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "vault",
+        "note"
+      ],
+      "type": "object"
+    },
+    "GraphDetailsRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeId"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "node"
+      ],
+      "type": "object"
+    },
+    "GraphEnvelope": {
+      "additionalProperties": false,
+      "properties": {
+        "base_graph_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphCounter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "graph_generation": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "layout_generation": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "layout_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "payload": {
+          "$ref": "#/$defs/GraphPayload"
+        },
+        "schema_version": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sequence": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        },
+        "snapshot_id": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "transaction_id": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "view_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "session",
+        "graph_generation",
+        "layout_generation",
+        "graph_revision",
+        "layout_revision",
+        "sequence",
+        "snapshot_id",
+        "transaction_id",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "GraphEvidenceSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "title",
+        "start",
+        "end"
+      ],
+      "type": "object"
+    },
+    "GraphExplainRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "facet": {
+          "$ref": "#/$defs/GraphFacet"
+        },
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "link": {
+          "$ref": "#/$defs/GraphLinkId"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "link",
+        "facet"
+      ],
+      "type": "object"
+    },
+    "GraphExplanation": {
+      "additionalProperties": false,
+      "properties": {
+        "aggregate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "association": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphAssociationExplanation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "core": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "endpoint_hashes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "explicit_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "facet": {
+          "$ref": "#/$defs/GraphFacet"
+        },
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "path": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pending": {
+          "type": "boolean"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        },
+        "shared_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strength": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tags": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "facet",
+        "pending"
+      ],
+      "type": "object"
+    },
+    "GraphFacet": {
+      "enum": [
+        "association",
+        "related",
+        "supersedes",
+        "conflicts",
+        "wikilink",
+        "changed_statement"
+      ],
+      "type": "string"
+    },
+    "GraphFacetDirection": {
+      "additionalProperties": false,
+      "properties": {
+        "facet": {
+          "$ref": "#/$defs/GraphFacet"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "facet"
+      ],
+      "type": "object"
+    },
+    "GraphFilter": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "default": null,
+          "maxLength": 100,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "facets": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GraphFacet"
+          },
+          "maxItems": 7,
+          "type": "array"
+        },
+        "history": {
+          "default": false,
+          "type": "boolean"
+        },
+        "project_events": {
+          "default": false,
+          "type": "boolean"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "search": {
+          "default": null,
+          "maxLength": 256,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tag_id": {
+          "default": null,
+          "maxLength": 160,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_since": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "updated_until": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "GraphFit": {
+      "additionalProperties": false,
+      "properties": {
+        "camera": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphCamera"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision"
+      ],
+      "type": "object"
+    },
+    "GraphFitRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "height": {
+          "format": "double",
+          "type": "number"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "GraphHiddenRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "GraphHiddenResult": {
+      "additionalProperties": false,
+      "properties": {
+        "links": {
+          "items": {
+            "$ref": "#/$defs/GraphLinkId"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "links"
+      ],
+      "type": "object"
+    },
+    "GraphItem": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "put_node",
+              "type": "string"
+            },
+            "node": {
+              "$ref": "#/$defs/GraphNode"
+            }
+          },
+          "required": [
+            "kind",
+            "node"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            "kind": {
+              "const": "remove_node",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "put_link",
+              "type": "string"
+            },
+            "link": {
+              "$ref": "#/$defs/GraphLink"
+            }
+          },
+          "required": [
+            "kind",
+            "link"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/GraphLinkId"
+            },
+            "kind": {
+              "const": "remove_link",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "expected_pin_revision": {
+              "$ref": "#/$defs/GraphCounter"
+            },
+            "id": {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            "kind": {
+              "const": "position",
+              "type": "string"
+            },
+            "position": {
+              "$ref": "#/$defs/GraphPosition"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "position",
+            "expected_pin_revision"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GraphLink": {
+      "additionalProperties": false,
+      "properties": {
+        "aggregate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "degraded": {
+          "default": false,
+          "type": "boolean"
+        },
+        "display_strength": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "display_tier": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "drawn": {
+          "type": "boolean"
+        },
+        "endpoint_hashes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "facets": {
+          "items": {
+            "$ref": "#/$defs/GraphFacetDirection"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/GraphLinkId"
+        },
+        "q": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "facets",
+        "drawn"
+      ],
+      "type": "object"
+    },
+    "GraphLinkId": {
+      "additionalProperties": false,
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/GraphNodeId"
+        },
+        "b": {
+          "$ref": "#/$defs/GraphNodeId"
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ],
+      "type": "object"
+    },
+    "GraphList": {
+      "additionalProperties": false,
+      "properties": {
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/GraphNode"
+          },
+          "type": "array"
+        },
+        "selected": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "GraphListRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "limit": {
+          "format": "uint32",
+          "maximum": 128,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "GraphNeighbors": {
+      "additionalProperties": false,
+      "properties": {
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/GraphLink"
+          },
+          "type": "array"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/GraphNode"
+          },
+          "type": "array"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "nodes",
+        "links"
+      ],
+      "type": "object"
+    },
+    "GraphNeighborsRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "limit": {
+          "format": "uint32",
+          "maximum": 128,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeId"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "node",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "GraphNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content_hash": {
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dimmed": {
+          "type": "boolean"
+        },
+        "explicit_overflow": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/GraphNodeId"
+        },
+        "neighbors_drawn": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "neighbors_total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "neighbors_visible": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pending": {
+          "type": "boolean"
+        },
+        "radius": {
+          "format": "double",
+          "type": "number"
+        },
+        "recovery_action": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standing": {
+          "type": "boolean"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tags": {
+          "items": {
+            "$ref": "#/$defs/GraphTag"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphWeight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "radius",
+        "neighbors_total",
+        "neighbors_visible",
+        "neighbors_drawn",
+        "standing",
+        "pending",
+        "dimmed",
+        "offline"
+      ],
+      "type": "object"
+    },
+    "GraphNodeId": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "global",
+              "type": "string"
+            },
+            "memory_id": {
+              "$ref": "#/$defs/MemoryId"
+            }
+          },
+          "required": [
+            "kind",
+            "memory_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "project",
+              "type": "string"
+            },
+            "memory_id": {
+              "$ref": "#/$defs/MemoryId"
+            },
+            "workspace_id": {
+              "$ref": "#/$defs/WorkspaceId"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "memory_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "workspace",
+              "type": "string"
+            },
+            "workspace_id": {
+              "$ref": "#/$defs/WorkspaceId"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GraphOpenRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "filter": {
+          "$ref": "#/$defs/GraphFilter",
+          "default": {
+            "category": null,
+            "facets": [],
+            "history": false,
+            "project_events": false,
+            "scope": null,
+            "search": null,
+            "status": null,
+            "tag_id": null,
+            "updated_since": null,
+            "updated_until": null
+          }
+        },
+        "selected": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "workspace_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "GraphPayload": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "item_count": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "begin",
+              "type": "string"
+            },
+            "pending": {
+              "type": "boolean"
+            },
+            "positions_unavailable": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "selected": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GraphNodeId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "pending",
+            "item_count"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/GraphItem"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "chunk",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "item_count": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "end",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "item_count"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GraphPlace": {
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "fixed": {
+            "const": true
+          }
+        },
+        "required": [
+          "fixed"
+        ]
+      },
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None puts it back at its home."
+        },
+        "expected_pin_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "fixed": {
+          "type": "boolean"
+        },
+        "node": {
+          "$ref": "#/$defs/GraphNodeId"
+        }
+      },
+      "required": [
+        "node",
+        "expected_pin_revision",
+        "fixed"
+      ],
+      "then": {
+        "properties": {
+          "at": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "at"
+        ]
+      },
+      "type": "object"
+    },
+    "GraphPlaceRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "places": {
+          "items": {
+            "$ref": "#/$defs/GraphPlace"
+          },
+          "maxItems": 512,
+          "minItems": 1,
+          "type": "array"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "places"
+      ],
+      "type": "object"
+    },
+    "GraphPlaceResult": {
+      "additionalProperties": false,
+      "properties": {
+        "places": {
+          "items": {
+            "$ref": "#/$defs/GraphPlaced"
+          },
+          "maxItems": 512,
+          "minItems": 1,
+          "type": "array"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "places"
+      ],
+      "type": "object"
+    },
+    "GraphPlaced": {
+      "additionalProperties": false,
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/GraphNodeId"
+        },
+        "position": {
+          "$ref": "#/$defs/GraphPosition"
+        }
+      },
+      "required": [
+        "node",
+        "position"
+      ],
+      "type": "object"
+    },
+    "GraphPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "GraphPosition": {
+      "additionalProperties": false,
+      "properties": {
+        "fixed": {
+          "description": "The user fixed it here: dragging a linked memory does not move it.",
+          "type": "boolean"
+        },
+        "home": {
+          "$ref": "#/$defs/GraphPoint",
+          "description": "Where the automatic layout has it, wherever it is shown."
+        },
+        "pin_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "placed": {
+          "description": "The user put it here; otherwise it is at its home.",
+          "type": "boolean"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "pin_revision",
+        "placed",
+        "fixed",
+        "home"
+      ],
+      "type": "object"
+    },
+    "GraphPull": {
+      "additionalProperties": false,
+      "properties": {
+        "envelopes": {
+          "items": {
+            "$ref": "#/$defs/GraphEnvelope"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "resync": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "envelopes"
+      ],
+      "type": "object"
+    },
+    "GraphPullRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "acknowledge_through": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "base_graph_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphCounter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "acknowledge_through"
+      ],
+      "type": "object"
+    },
+    "GraphSegmentPair": {
+      "additionalProperties": false,
+      "properties": {
+        "cosine": {
+          "format": "double",
+          "type": "number"
+        },
+        "left": {
+          "$ref": "#/$defs/GraphEvidenceSpan"
+        },
+        "right": {
+          "$ref": "#/$defs/GraphEvidenceSpan"
+        }
+      },
+      "required": [
+        "left",
+        "right",
+        "cosine"
+      ],
+      "type": "object"
+    },
+    "GraphSession": {
+      "additionalProperties": false,
+      "properties": {
+        "scope_epoch": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "subscription_id": {
+          "$ref": "#/$defs/ArtifactId"
+        }
+      },
+      "required": [
+        "subscription_id",
+        "scope_epoch"
+      ],
+      "type": "object"
+    },
+    "GraphSharedWord": {
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "items": {
+            "$ref": "#/$defs/GraphEvidenceSpan"
+          },
+          "type": "array"
+        },
+        "right": {
+          "items": {
+            "$ref": "#/$defs/GraphEvidenceSpan"
+          },
+          "type": "array"
+        },
+        "term": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "term",
+        "left",
+        "right"
+      ],
+      "type": "object"
+    },
+    "GraphTag": {
+      "additionalProperties": false,
+      "properties": {
+        "epoch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/GraphTagSource"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "source"
+      ],
+      "type": "object"
+    },
+    "GraphTagSource": {
+      "enum": [
+        "user",
+        "automatic",
+        "legacy_unknown",
+        "legacy_model"
+      ],
+      "type": "string"
+    },
+    "GraphTagsRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision"
+      ],
+      "type": "object"
+    },
+    "GraphTagsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "pending": {
+          "type": "boolean"
+        },
+        "tags": {
+          "items": {
+            "$ref": "#/$defs/GraphTag"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tags",
+        "pending"
+      ],
+      "type": "object"
+    },
+    "GraphVisibilityRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "hidden": {
+          "type": "boolean"
+        },
+        "link": {
+          "$ref": "#/$defs/GraphLinkId"
+        },
+        "workspace_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "link",
+        "hidden"
+      ],
+      "type": "object"
+    },
+    "GraphVisibilityResult": {
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "undo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphVisibilityRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "changed"
+      ],
+      "type": "object"
+    },
+    "GraphWeight": {
+      "additionalProperties": false,
+      "properties": {
+        "archive_factor": {
+          "format": "double",
+          "type": "number"
+        },
+        "archived_sources": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "display": {
+          "format": "double",
+          "type": "number"
+        },
+        "effective_recall_days": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "recall": {
+          "format": "double",
+          "type": "number"
+        },
+        "reference_neighbors": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statement_factor": {
+          "format": "double",
+          "type": "number"
+        },
+        "unknown_sources": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usage_history_missing": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "display",
+        "recall",
+        "archive_factor",
+        "statement_factor",
+        "reference_neighbors",
+        "archived_sources",
+        "unknown_sources",
+        "usage_history_missing"
+      ],
+      "type": "object"
+    },
+    "GraphWikiRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_hash": {
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+          "type": "string"
+        },
+        "from": {
+          "$ref": "#/$defs/GraphNodeId"
+        },
+        "graph_revision": {
+          "$ref": "#/$defs/GraphCounter"
+        },
+        "present": {
+          "type": "boolean"
+        },
+        "session": {
+          "$ref": "#/$defs/GraphSession"
+        },
+        "to": {
+          "$ref": "#/$defs/GraphNodeId"
+        }
+      },
+      "required": [
+        "session",
+        "graph_revision",
+        "from",
+        "to",
+        "expected_hash",
+        "present"
+      ],
+      "type": "object"
+    },
+    "GraphWikiResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "content_hash": {
+              "type": "string"
+            },
+            "owner": {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            "state": {
+              "const": "applied",
+              "type": "string"
+            },
+            "undo": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GraphWikiRequest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "owner",
+            "content_hash"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "current": {
+              "$ref": "#/$defs/MemoryRead"
+            },
+            "owner": {
+              "$ref": "#/$defs/GraphNodeId"
+            },
+            "state": {
+              "const": "conflict",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "owner",
+            "current"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "HistoryAtomicGroupKindV1": {
       "const": "aura.p06.history_atomic_group",
       "type": "string"
@@ -26901,7 +28740,9 @@
         "core",
         "permission",
         "tool_summary",
+        "personal_instructions",
         "workspace_agents",
+        "standing_memory",
         "historical_snapshot",
         "agent_mode",
         "hook",
@@ -28920,6 +30761,30 @@
       ],
       "type": "object"
     },
+    "MemoryAssociationReference": {
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "type": "string"
+        },
+        "score": {
+          "format": "double",
+          "type": "number"
+        },
+        "shared_terms": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reference",
+        "score",
+        "shared_terms"
+      ],
+      "type": "object"
+    },
     "MemoryAuthorStamp": {
       "additionalProperties": false,
       "properties": {
@@ -28966,6 +30831,21 @@
             "$ref": "#/$defs/MemoryRead"
           },
           "type": "array"
+        },
+        "standing_ids": {
+          "items": {
+            "$ref": "#/$defs/MemoryId"
+          },
+          "type": "array"
+        },
+        "unknown_fields": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
         }
       },
       "required": [
@@ -28992,198 +30872,6 @@
       "required": [
         "vault",
         "ids"
-      ],
-      "type": "object"
-    },
-    "MemoryCandidate": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "action": {
-              "const": "create",
-              "type": "string"
-            },
-            "content": {
-              "$ref": "#/$defs/MemoryCandidateContent"
-            },
-            "path": {
-              "type": "string"
-            },
-            "scope": {
-              "$ref": "#/$defs/MemoryScope"
-            }
-          },
-          "required": [
-            "action",
-            "scope",
-            "path",
-            "content"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "action": {
-              "const": "update",
-              "type": "string"
-            },
-            "content": {
-              "$ref": "#/$defs/MemoryCandidateContent"
-            },
-            "expected_hash": {
-              "type": "string"
-            },
-            "scope": {
-              "$ref": "#/$defs/MemoryScope"
-            },
-            "target": {
-              "$ref": "#/$defs/MemoryId"
-            }
-          },
-          "required": [
-            "action",
-            "scope",
-            "target",
-            "expected_hash",
-            "content"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "action": {
-              "const": "supersede",
-              "type": "string"
-            },
-            "content": {
-              "$ref": "#/$defs/MemoryCandidateContent"
-            },
-            "expected_hash": {
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            },
-            "scope": {
-              "$ref": "#/$defs/MemoryScope"
-            },
-            "target": {
-              "$ref": "#/$defs/MemoryId"
-            }
-          },
-          "required": [
-            "action",
-            "scope",
-            "target",
-            "expected_hash",
-            "path",
-            "content"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "action": {
-              "const": "conflict",
-              "type": "string"
-            },
-            "content": {
-              "$ref": "#/$defs/MemoryCandidateContent"
-            },
-            "expected_hash": {
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            },
-            "scope": {
-              "$ref": "#/$defs/MemoryScope"
-            },
-            "target": {
-              "$ref": "#/$defs/MemoryId"
-            }
-          },
-          "required": [
-            "action",
-            "scope",
-            "target",
-            "expected_hash",
-            "path",
-            "content"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "action": {
-              "const": "ignore",
-              "type": "string"
-            },
-            "basis": {
-              "type": "string"
-            },
-            "scope": {
-              "$ref": "#/$defs/MemoryScope"
-            }
-          },
-          "required": [
-            "action",
-            "scope",
-            "basis"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "MemoryCandidateContent": {
-      "additionalProperties": false,
-      "properties": {
-        "basis": {
-          "type": "string"
-        },
-        "body": {
-          "type": "string"
-        },
-        "category": {
-          "type": "string"
-        },
-        "confidence": {
-          "description": "0 to 1: how sure the note is.",
-          "format": "double",
-          "maximum": 1,
-          "minimum": 0,
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "importance": {
-          "description": "1 to 5: 3 is ordinary, 5 is critical.",
-          "format": "uint8",
-          "maximum": 5,
-          "minimum": 1,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "tags": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "category",
-        "body",
-        "basis"
       ],
       "type": "object"
     },
@@ -29261,6 +30949,9 @@
             "$ref": "#/$defs/MemoryId"
           },
           "type": "array"
+        },
+        "structured_evidence": {
+          "description": "Add when the body names a concrete person, team, service, file, code symbol or a scheduled\nor dated event. The structured_evidence paragraph gives its shape and rules."
         },
         "supersedes_ids": {
           "default": [],
@@ -29351,6 +31042,71 @@
       ],
       "type": "object"
     },
+    "MemoryDesktopRepairChange": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "expected_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "proposed_hash": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "proposed_hash",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "MemoryDesktopRepairPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/MemoryDesktopRepairChange"
+          },
+          "type": "array"
+        },
+        "manual": {
+          "items": {
+            "$ref": "#/$defs/MemoryInvalidFile"
+          },
+          "type": "array"
+        },
+        "preview_token": {
+          "type": "string"
+        },
+        "rebuild_index": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "preview_token",
+        "changes",
+        "manual",
+        "rebuild_index"
+      ],
+      "type": "object"
+    },
     "MemoryDesktopRequest": {
       "additionalProperties": false,
       "properties": {
@@ -29367,14 +31123,18 @@
       },
       "type": "object"
     },
+    "MemoryDesktopRevision": {
+      "description": "Schema of the desktop Vault projection, versioned independently of stored Markdown and history.",
+      "format": "uint8",
+      "maximum": 2,
+      "minimum": 2,
+      "type": "integer"
+    },
     "MemoryDesktopSnapshot": {
       "additionalProperties": false,
       "properties": {
-        "recent_runs": {
-          "items": {
-            "$ref": "#/$defs/MemoryMaintenanceRun"
-          },
-          "type": "array"
+        "schema_version": {
+          "$ref": "#/$defs/MemoryDesktopRevision"
         },
         "vaults": {
           "items": {
@@ -29384,8 +31144,8 @@
         }
       },
       "required": [
-        "vaults",
-        "recent_runs"
+        "schema_version",
+        "vaults"
       ],
       "type": "object"
     },
@@ -29405,23 +31165,33 @@
       ],
       "type": "object"
     },
-    "MemoryEventCandidate": {
+    "MemoryEmbeddingCatalogMatch": {
+      "enum": [
+        "matched",
+        "unmatched",
+        "ambiguous"
+      ],
+      "type": "string"
+    },
+    "MemoryEmbeddingChoices": {
       "additionalProperties": false,
       "properties": {
-        "basis": {
-          "type": "string"
+        "local": {
+          "items": {
+            "$ref": "#/$defs/MemoryLocalEmbeddingChoice"
+          },
+          "type": "array"
         },
-        "summary": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
+        "online": {
+          "items": {
+            "$ref": "#/$defs/MemoryOnlineEmbeddingChoice"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "title",
-        "summary",
-        "basis"
+        "online",
+        "local"
       ],
       "type": "object"
     },
@@ -29570,6 +31340,152 @@
       ],
       "type": "object"
     },
+    "MemoryForgetAction": {
+      "enum": [
+        "forget",
+        "restore"
+      ],
+      "type": "string"
+    },
+    "MemoryForgetRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/MemoryId"
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault",
+        "id",
+        "expected_hash"
+      ],
+      "type": "object"
+    },
+    "MemoryForgetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/MemoryId"
+        },
+        "status": {
+          "$ref": "#/$defs/MemoryStatus"
+        },
+        "undo": {
+          "$ref": "#/$defs/MemoryForgetUndo"
+        }
+      },
+      "required": [
+        "id",
+        "hash",
+        "status",
+        "undo"
+      ],
+      "type": "object"
+    },
+    "MemoryForgetUndo": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/MemoryForgetAction"
+        },
+        "request": {
+          "$ref": "#/$defs/MemoryForgetRequest"
+        }
+      },
+      "required": [
+        "action",
+        "request"
+      ],
+      "type": "object"
+    },
+    "MemoryForgottenListRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    },
+    "MemoryForgottenNote": {
+      "additionalProperties": false,
+      "properties": {
+        "forgotten_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Imported files can predate the first record of a forget operation."
+        },
+        "hash": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/MemoryId"
+        },
+        "path": {
+          "type": "string"
+        },
+        "restore_to": {
+          "$ref": "#/$defs/MemoryStatus"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "path",
+        "hash",
+        "restore_to"
+      ],
+      "type": "object"
+    },
+    "MemoryForgottenPage": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/MemoryForgottenNote"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "notes"
+      ],
+      "type": "object"
+    },
     "MemoryHistory": {
       "additionalProperties": false,
       "properties": {
@@ -29639,6 +31555,310 @@
     "MemoryId": {
       "type": "string"
     },
+    "MemoryImportConfirm": {
+      "additionalProperties": false,
+      "properties": {
+        "exclude": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 10000,
+          "type": "array"
+        },
+        "include": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 10000,
+          "type": "array"
+        },
+        "task_id": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault",
+        "task_id",
+        "include",
+        "exclude"
+      ],
+      "type": "object"
+    },
+    "MemoryImportEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "credentials": {
+          "type": "boolean"
+        },
+        "duplicate": {
+          "type": "boolean"
+        },
+        "index": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "issue": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "similar": {
+          "type": "boolean"
+        },
+        "time_unknown": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "name",
+        "title",
+        "similar",
+        "duplicate",
+        "credentials",
+        "selected",
+        "time_unknown"
+      ],
+      "type": "object"
+    },
+    "MemoryImportKind": {
+      "enum": [
+        "files",
+        "folder"
+      ],
+      "type": "string"
+    },
+    "MemoryImportOrigin": {
+      "additionalProperties": false,
+      "properties": {
+        "content_hash": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "task_id": {
+          "$ref": "#/$defs/ArtifactId"
+        }
+      },
+      "required": [
+        "task_id",
+        "filename",
+        "content_hash"
+      ],
+      "type": "object"
+    },
+    "MemoryImportPhase": {
+      "enum": [
+        "preview",
+        "running",
+        "complete",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "MemoryImportPick": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/MemoryImportKind"
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "MemoryImportPrepare": {
+      "additionalProperties": false,
+      "description": "The selected absolute paths originate in the authenticated Main process.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/MemoryImportKind"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10000,
+          "minItems": 1,
+          "type": "array"
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault",
+        "kind",
+        "paths"
+      ],
+      "type": "object"
+    },
+    "MemoryImportProject": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/WorkspaceId"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "MemoryImportProjects": {
+      "additionalProperties": false,
+      "properties": {
+        "projects": {
+          "items": {
+            "$ref": "#/$defs/MemoryImportProject"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "type": "object"
+    },
+    "MemoryImportQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    },
+    "MemoryImportSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryImportView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "MemoryImportTaskRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault",
+        "task_id"
+      ],
+      "type": "object"
+    },
+    "MemoryImportView": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/MemoryImportEntry"
+          },
+          "type": "array"
+        },
+        "imported": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "next_after": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phase": {
+          "$ref": "#/$defs/MemoryImportPhase"
+        },
+        "selected": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "task_id": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "task_id",
+        "phase",
+        "total",
+        "selected",
+        "imported",
+        "entries"
+      ],
+      "type": "object"
+    },
     "MemoryInvalidFile": {
       "additionalProperties": false,
       "properties": {
@@ -29679,153 +31899,152 @@
       ],
       "type": "object"
     },
-    "MemoryMaintenanceOutput": {
+    "MemoryLocalEmbeddingChoice": {
       "additionalProperties": false,
       "properties": {
-        "candidates": {
-          "items": {
-            "$ref": "#/$defs/MemoryCandidate"
-          },
-          "type": "array"
-        },
-        "events": {
-          "items": {
-            "$ref": "#/$defs/MemoryEventCandidate"
-          },
-          "type": "array"
-        },
-        "schema_version": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "schema_version",
-        "candidates",
-        "events"
-      ],
-      "type": "object"
-    },
-    "MemoryMaintenanceResult": {
-      "additionalProperties": false,
-      "properties": {
-        "created": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "events": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "ignored": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "updated": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "created",
-        "updated",
-        "ignored",
-        "events"
-      ],
-      "type": "object"
-    },
-    "MemoryMaintenanceRun": {
-      "additionalProperties": false,
-      "properties": {
-        "finished_at": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/UtcTimestamp"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "input_tokens": {
+        "bytes": {
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
-        "model_profile_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ModelProfileId"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "files": {
+          "items": {
+            "$ref": "#/$defs/MemoryLocalEmbeddingFile"
+          },
+          "type": "array"
         },
-        "output_tokens": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "run_id": {
+        "id": {
           "type": "string"
         },
-        "runtime_instance_id": {
-          "$ref": "#/$defs/RuntimeInstanceId"
+        "installed_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
-        "session_id": {
-          "$ref": "#/$defs/SessionId"
+        "memory": {
+          "$ref": "#/$defs/MemoryLocalEmbeddingMemory"
         },
-        "started_at": {
-          "$ref": "#/$defs/UtcTimestamp"
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "bytes",
+        "installed_bytes",
+        "memory",
+        "files"
+      ],
+      "type": "object"
+    },
+    "MemoryLocalEmbeddingFile": {
+      "additionalProperties": false,
+      "properties": {
+        "license": {
+          "type": "string"
         },
-        "state": {
-          "$ref": "#/$defs/MemoryMaintenanceState"
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "license"
+      ],
+      "type": "object"
+    },
+    "MemoryLocalEmbeddingMemory": {
+      "additionalProperties": false,
+      "properties": {
+        "loaded_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
-        "turn_id": {
+        "peak_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "loaded_bytes",
+        "peak_bytes"
+      ],
+      "type": "object"
+    },
+    "MemoryLocalEmbeddingRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "model_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model_id"
+      ],
+      "type": "object"
+    },
+    "MemoryLocalEmbeddingState": {
+      "enum": [
+        "not_installed",
+        "downloading",
+        "verifying",
+        "installed",
+        "loading",
+        "ready",
+        "failed",
+        "cancelled",
+        "needs_reinstall"
+      ],
+      "type": "string"
+    },
+    "MemoryLocalEmbeddingStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "has_installation": {
+          "type": "boolean"
+        },
+        "issue": {
           "type": [
             "string",
             "null"
           ]
         },
-        "usage_complete": {
-          "default": false,
-          "description": "Counts observed so far; false means final Provider usage is unconfirmed.",
-          "type": "boolean"
+        "issue_file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "received_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/MemoryLocalEmbeddingState"
+        },
+        "total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
-        "run_id",
-        "runtime_instance_id",
-        "session_id",
         "state",
-        "input_tokens",
-        "output_tokens",
-        "started_at"
+        "has_installation",
+        "received_bytes",
+        "total_bytes"
       ],
       "type": "object"
-    },
-    "MemoryMaintenanceState": {
-      "enum": [
-        "queued",
-        "running",
-        "completed",
-        "skipped",
-        "failed",
-        "interrupted"
-      ],
-      "type": "string"
     },
     "MemoryMetadata": {
       "additionalProperties": false,
@@ -29949,6 +32168,71 @@
       ],
       "type": "object"
     },
+    "MemoryOnlineEmbedding": {
+      "additionalProperties": false,
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/ContentHash"
+        },
+        "dimensions": {
+          "format": "uint16",
+          "maximum": 4096,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "profile_id": {
+          "$ref": "#/$defs/ModelProfileId"
+        }
+      },
+      "required": [
+        "profile_id",
+        "binding",
+        "dimensions"
+      ],
+      "type": "object"
+    },
+    "MemoryOnlineEmbeddingChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/ContentHash"
+        },
+        "calibrated_dimensions": {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "catalog_match": {
+          "$ref": "#/$defs/MemoryEmbeddingCatalogMatch"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "profile_id": {
+          "$ref": "#/$defs/ModelProfileId"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile_id",
+        "binding",
+        "model",
+        "provider",
+        "endpoint",
+        "catalog_match",
+        "calibrated_dimensions"
+      ],
+      "type": "object"
+    },
     "MemoryProvenance": {
       "additionalProperties": false,
       "properties": {
@@ -30003,6 +32287,16 @@
               "type": "null"
             }
           ]
+        },
+        "structured_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StructuredEvidenceView"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -30022,6 +32316,22 @@
       },
       "required": [
         "target"
+      ],
+      "type": "object"
+    },
+    "MemoryRecallFailure": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "at"
       ],
       "type": "object"
     },
@@ -30185,6 +32495,34 @@
       ],
       "type": "object"
     },
+    "MemoryReplacementReference": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/MemoryId"
+        },
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/MemoryStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "title",
+        "version",
+        "status"
+      ],
+      "type": "object"
+    },
     "MemoryScope": {
       "enum": [
         "global",
@@ -30286,6 +32624,85 @@
         },
         "incomplete": {
           "type": "boolean"
+        },
+        "withheld_for_credentials": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hits",
+        "incomplete"
+      ],
+      "type": "object"
+    },
+    "MemorySearchToolHit": {
+      "additionalProperties": false,
+      "properties": {
+        "excerpt": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/MemoryMetadata"
+        },
+        "path": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "score": {
+          "format": "double",
+          "type": "number"
+        },
+        "semantic_similarity": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "superseded_by": {
+          "items": {
+            "$ref": "#/$defs/MemoryReplacementReference"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "path",
+        "metadata",
+        "title",
+        "hash",
+        "excerpt",
+        "score"
+      ],
+      "type": "object"
+    },
+    "MemorySearchToolResult": {
+      "additionalProperties": false,
+      "properties": {
+        "hits": {
+          "items": {
+            "$ref": "#/$defs/MemorySearchToolHit"
+          },
+          "type": "array"
+        },
+        "incomplete": {
+          "type": "boolean"
+        },
+        "withheld_for_credentials": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -30331,6 +32748,74 @@
             "kind",
             "scope",
             "path"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MemorySemanticMode": {
+      "enum": [
+        "off",
+        "local",
+        "online"
+      ],
+      "type": "string"
+    },
+    "MemorySemanticModel": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "off",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "local",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "dimensions": {
+              "format": "uint16",
+              "maximum": 4096,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "endpoint_id": {
+              "$ref": "#/$defs/EndpointId"
+            },
+            "kind": {
+              "const": "online",
+              "type": "string"
+            },
+            "model": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "endpoint_id",
+            "model",
+            "dimensions"
           ],
           "type": "object"
         }
@@ -30424,20 +32909,63 @@
     "MemorySettings": {
       "additionalProperties": false,
       "properties": {
-        "automatic_maintenance": {
+        "assist_recall": {
+          "default": true,
           "type": "boolean"
         },
-        "event_retention_days": {
-          "format": "uint32",
-          "maximum": 3650,
-          "minimum": 1,
-          "type": "integer"
+        "global_auto_recall": {
+          "default": true,
+          "type": "boolean"
+        },
+        "native_association": {
+          "$ref": "#/$defs/NativeAssociationSettings",
+          "default": {
+            "associated_recall": false,
+            "auto_tags": false,
+            "cross_vault_link_owner": "project",
+            "ordinary_rare_words": true,
+            "search_related": true,
+            "search_related_per_result": 2,
+            "search_related_total": 6,
+            "similar_memory_policy": "block_create",
+            "weighted_recall": false
+          }
+        },
+        "semantic_endpoint_binding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "semantic_mode": {
+          "$ref": "#/$defs/MemorySemanticMode",
+          "default": "off"
+        },
+        "semantic_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemorySemanticModel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "semantic_online_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryOnlineEmbedding"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
-      "required": [
-        "automatic_maintenance",
-        "event_retention_days"
-      ],
       "type": "object"
     },
     "MemorySettingsSnapshot": {
@@ -30484,6 +33012,183 @@
       ],
       "type": "object"
     },
+    "MemoryShownNote": {
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "history": {
+          "items": {
+            "$ref": "#/$defs/MemoryHistory"
+          },
+          "type": "array"
+        },
+        "note": {
+          "$ref": "#/$defs/MemoryDocument"
+        },
+        "path": {
+          "type": "string"
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reference": {
+          "type": "string"
+        },
+        "structured_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StructuredEvidenceView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reference",
+        "path",
+        "note",
+        "hash",
+        "history"
+      ],
+      "type": "object"
+    },
+    "MemorySimilarReference": {
+      "additionalProperties": false,
+      "properties": {
+        "closest_existing_passage": {
+          "type": "string"
+        },
+        "closest_new_passage": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "score": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "reference",
+        "score",
+        "closest_existing_passage",
+        "closest_new_passage"
+      ],
+      "type": "object"
+    },
+    "MemoryStandingListRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    },
+    "MemoryStandingNote": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/MemoryId"
+        },
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/MemoryStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "withheld_for_credentials": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "path",
+        "hash",
+        "status",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "MemoryStandingPage": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/MemoryStandingNote"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "notes"
+      ],
+      "type": "object"
+    },
+    "MemoryStandingSetRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "expected_hash": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/MemoryId"
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault",
+        "id",
+        "expected_hash",
+        "enabled"
+      ],
+      "type": "object"
+    },
     "MemoryStateInput": {
       "additionalProperties": false,
       "properties": {
@@ -30512,6 +33217,27 @@
         "archived"
       ],
       "type": "string"
+    },
+    "MemoryStructuredMutationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/MemoryReceipt"
+          },
+          "type": "array"
+        },
+        "structured_evidence_issues": {
+          "items": {
+            "$ref": "#/$defs/StructuredEvidenceIssue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object"
     },
     "MemoryTarget": {
       "oneOf": [
@@ -30550,6 +33276,212 @@
           "type": "object"
         }
       ]
+    },
+    "MemoryTestAssociationChunk": {
+      "additionalProperties": false,
+      "properties": {
+        "span_end": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "span_start": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "token_count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vector": {
+          "items": {
+            "format": "float",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "span_start",
+        "span_end",
+        "token_count",
+        "vector"
+      ],
+      "type": "object"
+    },
+    "MemoryTestAssociationNote": {
+      "additionalProperties": false,
+      "properties": {
+        "chunks": {
+          "items": {
+            "$ref": "#/$defs/MemoryTestAssociationChunk"
+          },
+          "type": "array"
+        },
+        "over_limit": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chunks",
+        "over_limit"
+      ],
+      "type": "object"
+    },
+    "MemoryTestAssociationRecording": {
+      "additionalProperties": false,
+      "properties": {
+        "dimensions": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/MemoryTestAssociationNote"
+          },
+          "type": "array"
+        },
+        "space_id": {
+          "$ref": "#/$defs/ContentHash"
+        }
+      },
+      "required": [
+        "space_id",
+        "dimensions",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "MemoryTestAssociationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "MemoryTestEmbedKind": {
+      "enum": [
+        "note",
+        "query"
+      ],
+      "type": "string"
+    },
+    "MemoryTestEmbedRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/MemoryTestEmbedKind"
+        },
+        "texts": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "texts",
+        "expected_revision"
+      ],
+      "type": "object"
+    },
+    "MemoryTestEmbedResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/MemoryTestEmbeddingIdentity"
+        },
+        "vectors": {
+          "items": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "identity",
+        "vectors"
+      ],
+      "type": "object"
+    },
+    "MemoryTestEmbeddingIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "catalog_model_id": {
+          "type": "string"
+        },
+        "catalog_provider_id": {
+          "type": "string"
+        },
+        "dimensions": {
+          "format": "uint16",
+          "maximum": 4096,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "endpoint_fingerprint": {
+          "$ref": "#/$defs/ContentHash"
+        },
+        "max_input_bytes": {
+          "format": "uint16",
+          "maximum": 16384,
+          "minimum": 4,
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "space_id": {
+          "$ref": "#/$defs/ContentHash"
+        }
+      },
+      "required": [
+        "catalog_provider_id",
+        "catalog_model_id",
+        "model",
+        "endpoint_fingerprint",
+        "space_id",
+        "dimensions",
+        "max_input_bytes"
+      ],
+      "type": "object"
     },
     "MemoryTimeline": {
       "additionalProperties": false,
@@ -30590,6 +33522,16 @@
         },
         "event": {
           "$ref": "#/$defs/MemoryHistory"
+        },
+        "import_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryImportOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "session_name_at_write": {
           "type": [
@@ -30774,6 +33716,9 @@
             }
           ]
         },
+        "structured_evidence": {
+          "description": "Add when the body names a concrete person, team, service, file, code symbol or a scheduled\nor dated event. The structured_evidence paragraph gives its shape and rules."
+        },
         "supersedes_ids": {
           "items": {
             "$ref": "#/$defs/MemoryId"
@@ -30889,6 +33834,16 @@
         "directory": {
           "type": "string"
         },
+        "directory_identity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "exists": {
           "type": "boolean"
         },
@@ -30897,12 +33852,14 @@
           "minimum": 0,
           "type": "integer"
         },
-        "maintenance_log": {
-          "default": null,
-          "description": "The plain text log of this Vault's finished maintenance runs, once one was written.",
-          "type": [
-            "string",
-            "null"
+        "last_recall_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryRecallFailure"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "rebuilding": {
@@ -30913,6 +33870,9 @@
             "$ref": "#/$defs/MemoryHistory"
           },
           "type": "array"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/MemoryDesktopRevision"
         },
         "scope": {
           "$ref": "#/$defs/MemoryScope"
@@ -30927,9 +33887,20 @@
             "string",
             "null"
           ]
+        },
+        "weight_day_recovery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryWeightDayRecovery"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
+        "schema_version",
         "scope",
         "directory",
         "exists",
@@ -30937,6 +33908,74 @@
         "invalid",
         "rebuilding",
         "recent_changes"
+      ],
+      "type": "object"
+    },
+    "MemoryVectorCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "covered": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryRecallFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending": {
+          "type": "boolean"
+        },
+        "space_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "withheld": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "covered",
+        "withheld",
+        "pending"
+      ],
+      "type": "object"
+    },
+    "MemoryWeightDayRecovery": {
+      "additionalProperties": false,
+      "properties": {
+        "backup_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
       ],
       "type": "object"
     },
@@ -35896,6 +38935,369 @@
     "MutationJournalId": {
       "type": "string"
     },
+    "NativeAssociationSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "associated_recall": {
+          "default": false,
+          "type": "boolean"
+        },
+        "auto_tags": {
+          "default": false,
+          "type": "boolean"
+        },
+        "cross_vault_link_owner": {
+          "$ref": "#/$defs/CrossVaultLinkOwner",
+          "default": "project"
+        },
+        "ordinary_rare_words": {
+          "default": true,
+          "type": "boolean"
+        },
+        "search_related": {
+          "default": true,
+          "type": "boolean"
+        },
+        "search_related_per_result": {
+          "default": 2,
+          "format": "uint8",
+          "maximum": 128,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "search_related_total": {
+          "default": 6,
+          "format": "uint8",
+          "maximum": 128,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "similar_memory_policy": {
+          "$ref": "#/$defs/SimilarMemoryPolicy",
+          "default": "block_create"
+        },
+        "weighted_recall": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "NativeMemoryCreateInput": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/NativeMemoryCreateItem"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
+        "scope": true
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "NativeMemoryCreateItem": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "changes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confidence": true,
+        "confirm_new": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "type": "object"
+    },
+    "NativeMemoryMutation": {
+      "additionalProperties": false,
+      "properties": {
+        "issue": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "item": {
+          "format": "uint32",
+          "maximum": 99,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryShownNote"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reference": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "similar": {
+          "items": {
+            "$ref": "#/$defs/MemorySimilarReference"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/NativeMemoryMutationState"
+        }
+      },
+      "required": [
+        "item",
+        "state"
+      ],
+      "type": "object"
+    },
+    "NativeMemoryMutationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/NativeMemoryMutation"
+          },
+          "type": "array"
+        },
+        "notices": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        }
+      },
+      "required": [
+        "scope",
+        "entries"
+      ],
+      "type": "object"
+    },
+    "NativeMemoryMutationState": {
+      "enum": [
+        "applied",
+        "similar",
+        "conflict",
+        "rejected"
+      ],
+      "type": "string"
+    },
+    "NativeMemoryReadInput": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/NativeMemorySelector"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "type": "object"
+    },
+    "NativeMemorySearchHit": {
+      "additionalProperties": false,
+      "properties": {
+        "excerpt": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "metadata": {
+          "$ref": "#/$defs/MemoryMetadata"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "related": {
+          "items": {
+            "$ref": "#/$defs/MemoryAssociationReference"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
+        },
+        "score": {
+          "format": "double",
+          "type": "number"
+        },
+        "semantic_similarity": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "superseded_by": {
+          "items": {
+            "$ref": "#/$defs/MemoryReplacementReference"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope",
+        "path",
+        "metadata",
+        "title",
+        "hash",
+        "excerpt",
+        "score",
+        "reference"
+      ],
+      "type": "object"
+    },
+    "NativeMemorySearchResult": {
+      "additionalProperties": false,
+      "properties": {
+        "hits": {
+          "items": {
+            "$ref": "#/$defs/NativeMemorySearchHit"
+          },
+          "type": "array"
+        },
+        "incomplete": {
+          "type": "boolean"
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "withheld_for_credentials": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hits",
+        "incomplete"
+      ],
+      "type": "object"
+    },
+    "NativeMemorySelector": {
+      "anyOf": [
+        {
+          "properties": {
+            "reference": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "reference"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/MemorySelector"
+        }
+      ]
+    },
+    "NativeMemoryStatus": {
+      "enum": [
+        "active",
+        "archived",
+        "forgotten"
+      ],
+      "type": "string"
+    },
+    "NativeMemoryTargets": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": true,
+        "targets": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "targets"
+      ],
+      "type": "object"
+    },
+    "NativeMemoryUpdateInput": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/NativeMemoryUpdateItem"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
+        "scope": true
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "NativeMemoryUpdateItem": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confidence": true,
+        "reference": {
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NativeMemoryStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reference"
+      ],
+      "type": "object"
+    },
     "NativeSandboxMode": {
       "enum": [
         "compatibility_app_container",
@@ -37643,6 +41045,21 @@
         "definition_ref",
         "input",
         "provider_arguments_envelope_hash"
+      ],
+      "type": "object"
+    },
+    "OccurrenceInterval": {
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "start": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      },
+      "required": [
+        "start",
+        "end"
       ],
       "type": "object"
     },
@@ -41033,6 +44450,169 @@
         "credential_ref",
         "artifact_record",
         "workspace_session_projection_change"
+      ],
+      "type": "object"
+    },
+    "PersonalInstructionsIssue": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "too_large",
+              "type": "string"
+            },
+            "limit_bytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "limit_bytes"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "credential_kind": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "secret",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "credential_kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unreadable",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PersonalInstructionsRestore": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_hash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous_hash": {
+          "$ref": "#/$defs/ContentHash"
+        }
+      },
+      "required": [
+        "previous_hash"
+      ],
+      "type": "object"
+    },
+    "PersonalInstructionsSave": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "expected_hash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "type": "object"
+    },
+    "PersonalInstructionsView": {
+      "additionalProperties": false,
+      "properties": {
+        "can_edit": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "directory": {
+          "type": "string"
+        },
+        "directory_identity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PersonalInstructionsIssue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous_hash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "directory",
+        "can_edit"
       ],
       "type": "object"
     },
@@ -50258,6 +53838,14 @@
     "PromptInspectorSectionView": {
       "additionalProperties": false,
       "properties": {
+        "association_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "byte_count": {
           "format": "uint64",
           "minimum": 0,
@@ -50288,6 +53876,14 @@
         "kind": {
           "$ref": "#/$defs/ContextSectionKind"
         },
+        "personal_instructions_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "physical_ordinal": {
           "format": "uint8",
           "maximum": 255,
@@ -50305,6 +53901,14 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "standing_memory_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
@@ -52442,6 +56046,32 @@
       },
       "required": [
         "questions"
+      ],
+      "type": "object"
+    },
+    "QuoteField": {
+      "enum": [
+        "body",
+        "title"
+      ],
+      "type": "string"
+    },
+    "QuoteSpan": {
+      "properties": {
+        "utf8_end": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "utf8_start": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "utf8_start",
+        "utf8_end"
       ],
       "type": "object"
     },
@@ -58835,6 +62465,13 @@
         }
       ]
     },
+    "SimilarMemoryPolicy": {
+      "enum": [
+        "block_create",
+        "annotate_write"
+      ],
+      "type": "string"
+    },
     "SkillChangeRequest": {
       "additionalProperties": false,
       "description": "Untrust a Skill, or remove one from Aura's own folder.",
@@ -60331,10 +63968,18 @@
             }
           ],
           "description": "A move asked for and waiting for the next start."
+        },
+        "uses": {
+          "description": "What the data takes by what it is for, every kind once; together `data.bytes`.",
+          "items": {
+            "$ref": "#/$defs/StorageUse"
+          },
+          "type": "array"
         }
       },
       "required": [
         "data",
+        "uses",
         "data_moved",
         "old_copies"
       ],
@@ -60351,10 +63996,19 @@
       "additionalProperties": false,
       "properties": {
         "bytes": {
-          "description": "What a move would copy from it, or what the folder holds, in bytes.",
+          "description": "What it takes on disk, in bytes.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "free": {
+          "description": "The room left on its disk, in bytes; absent when the disk does not say.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "path": {
           "type": "string"
@@ -60393,7 +64047,157 @@
       },
       "type": "object"
     },
+    "StorageUse": {
+      "additionalProperties": false,
+      "description": "What one kind of data takes on disk.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/StorageUseKind"
+        }
+      },
+      "required": [
+        "kind",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "StorageUseKind": {
+      "oneOf": [
+        {
+          "const": "sessions",
+          "description": "The sessions' store with the workspace index, messages and attachments.",
+          "type": "string"
+        },
+        {
+          "const": "execution",
+          "description": "What runs did: the execution store and the objects it keeps.",
+          "type": "string"
+        },
+        {
+          "const": "backups",
+          "description": "Copies made before updates and the settings' earlier versions.",
+          "type": "string"
+        },
+        {
+          "const": "memory",
+          "description": "Notes, their records and the local model that reads them.",
+          "type": "string"
+        },
+        {
+          "const": "window",
+          "description": "The window's profile and the built-in browser's.",
+          "type": "string"
+        },
+        {
+          "const": "worktrees",
+          "description": "Worktrees kept with the data.",
+          "type": "string"
+        },
+        {
+          "const": "extensions",
+          "description": "Plugins, Skills, tools, MCP servers and Hooks.",
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "Logs and the rest.",
+          "type": "string"
+        }
+      ]
+    },
     "StreamId": {
+      "type": "string"
+    },
+    "StructureInput": {
+      "properties": {
+        "canonicalization_version": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title_body_sha256": {
+          "$ref": "#/$defs/ContentHash"
+        }
+      },
+      "required": [
+        "canonicalization_version",
+        "title_body_sha256"
+      ],
+      "type": "object"
+    },
+    "StructureIssueReason": {
+      "enum": [
+        "invalid_shape",
+        "quote_not_found",
+        "invalid_interval",
+        "unknown_reference",
+        "duplicate_id",
+        "limit",
+        "credential",
+        "unsupported_version"
+      ],
+      "type": "string"
+    },
+    "StructureProducer": {
+      "properties": {
+        "extractor_version": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maintenance_run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "extractor_version"
+      ],
+      "type": "object"
+    },
+    "StructureQuote": {
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/QuoteField"
+        },
+        "quote": {
+          "type": "string"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuoteSpan"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "field",
+        "quote"
+      ],
+      "type": "object"
+    },
+    "StructureState": {
+      "enum": [
+        "missing",
+        "bound",
+        "unbound",
+        "stale",
+        "invalid",
+        "unsupported_version"
+      ],
       "type": "string"
     },
     "StructuredCompactionRecord": {
@@ -60446,6 +64250,258 @@
         "retention_exceptions"
       ],
       "type": "object"
+    },
+    "StructuredCondition": {
+      "properties": {
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/StructureQuote"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "StructuredEvent": {
+      "properties": {
+        "conditions": {
+          "items": {
+            "$ref": "#/$defs/StructuredCondition"
+          },
+          "type": "array"
+        },
+        "event_kind_hint": {
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/StructureQuote"
+          },
+          "type": "array"
+        },
+        "granularity_hint": {
+          "$ref": "#/$defs/EventGranularity"
+        },
+        "local_event_id": {
+          "type": "string"
+        },
+        "occurrence_interval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OccurrenceInterval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parent_event_local_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "participant_mentions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "phase_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OccurrenceInterval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_event_identity_hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "local_event_id",
+        "event_kind_hint",
+        "granularity_hint",
+        "participant_mentions",
+        "conditions",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "StructuredEvidence": {
+      "properties": {
+        "artifact_id": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "engineering_mentions": {
+          "items": {
+            "$ref": "#/$defs/EngineeringMention"
+          },
+          "type": "array"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/StructuredEvent"
+          },
+          "type": "array"
+        },
+        "input": {
+          "$ref": "#/$defs/StructureInput"
+        },
+        "producer": {
+          "$ref": "#/$defs/StructureProducer"
+        },
+        "schema_version": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "subjects": {
+          "items": {
+            "$ref": "#/$defs/StructuredSubject"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "artifact_id",
+        "producer",
+        "input",
+        "subjects",
+        "events",
+        "engineering_mentions"
+      ],
+      "type": "object"
+    },
+    "StructuredEvidenceIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "memory_id": {
+          "$ref": "#/$defs/MemoryId"
+        },
+        "reason": {
+          "$ref": "#/$defs/StructureIssueReason"
+        }
+      },
+      "required": [
+        "memory_id",
+        "field",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "StructuredEvidenceView": {
+      "additionalProperties": false,
+      "properties": {
+        "declaration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StructuredEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/StructureState"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "StructuredSubject": {
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/StructureQuote"
+          },
+          "type": "array"
+        },
+        "focus_hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind_hint": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "local_mention_id": {
+          "type": "string"
+        },
+        "namespace_hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "$ref": "#/$defs/SubjectRole"
+        },
+        "source_identity_hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workspace_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "local_mention_id",
+        "kind_hint",
+        "label",
+        "role",
+        "aliases",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "SubjectRole": {
+      "enum": [
+        "primary",
+        "participant",
+        "mentioned"
+      ],
+      "type": "string"
     },
     "SummaryLengthMode": {
       "enum": [
@@ -70935,6 +74991,12 @@
         "request_evidence": {
           "$ref": "#/$defs/ProviderRequestEvidence"
         },
+        "returned_model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "started_at": {
           "$ref": "#/$defs/UtcTimestamp"
         },
@@ -71040,6 +75102,66 @@
             "type",
             "model_availability_test_id",
             "model_profile_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "correlation_id": {
+              "$ref": "#/$defs/CorrelationId"
+            },
+            "model_profile_id": {
+              "$ref": "#/$defs/ModelProfileId"
+            },
+            "selection_revision": {
+              "$ref": "#/$defs/Revision"
+            },
+            "type": {
+              "const": "memory_embedding",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "model_profile_id",
+            "selection_revision",
+            "correlation_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "correlation_id": {
+              "$ref": "#/$defs/CorrelationId"
+            },
+            "endpoint_id": {
+              "$ref": "#/$defs/EndpointId"
+            },
+            "model": {
+              "type": "string"
+            },
+            "selection_revision": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Revision"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "memory_embedding_target",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "endpoint_id",
+            "model",
+            "correlation_id"
           ],
           "type": "object"
         }
@@ -71369,6 +75491,14 @@
         },
         "default_terminal": {
           "$ref": "#/$defs/DefaultTerminal"
+        },
+        "high_frame_rate": {
+          "description": "The canvases are drawn at the screen's own rate; off keeps them to 30 frames a second.",
+          "type": "boolean"
+        },
+        "memory_entrance": {
+          "description": "The memory page draws itself in when it opens and when another canvas opens.",
+          "type": "boolean"
         },
         "plugin_theme": {
           "description": "The plugin whose theme the window uses; none is Aura's own.",
@@ -71896,6 +76026,277 @@
         "cancellation",
         "result",
         "grant"
+      ],
+      "type": "object"
+    },
+    "VaultScope": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "global",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "project",
+              "type": "string"
+            },
+            "workspace_id": {
+              "$ref": "#/$defs/WorkspaceId"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VectorEndpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string"
+        },
+        "endpoint_id": {
+          "$ref": "#/$defs/EndpointId"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint_id",
+        "provider",
+        "endpoint"
+      ],
+      "type": "object"
+    },
+    "VectorEndpoints": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoints": {
+          "items": {
+            "$ref": "#/$defs/VectorEndpoint"
+          },
+          "type": "array"
+        },
+        "issue": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "endpoints"
+      ],
+      "type": "object"
+    },
+    "VectorModelChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "calibrated_dimensions": {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "calibration_key_prefix": {
+          "type": "string"
+        },
+        "default_dimensions": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "dimensions_choices": {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "dimensions_max": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "dimensions_min": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "dimensions_choices",
+        "calibration_key_prefix",
+        "calibrated_dimensions"
+      ],
+      "type": "object"
+    },
+    "VectorModelSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "issue": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "semantic_model": {
+          "$ref": "#/$defs/MemorySemanticModel"
+        }
+      },
+      "required": [
+        "semantic_model"
+      ],
+      "type": "object"
+    },
+    "VectorModelSettingsUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "semantic_model": {
+          "$ref": "#/$defs/MemorySemanticModel"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "semantic_model"
+      ],
+      "type": "object"
+    },
+    "VectorModels": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "$ref": "#/$defs/VectorEndpoint"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/VectorModelChoice"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "endpoint",
+        "models"
+      ],
+      "type": "object"
+    },
+    "VectorModelsRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint_id": {
+          "$ref": "#/$defs/EndpointId"
+        },
+        "manual_model": {
+          "default": null,
+          "maxLength": 256,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "endpoint_id"
+      ],
+      "type": "object"
+    },
+    "VectorProbeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "dimensions": {
+          "default": null,
+          "format": "uint16",
+          "maximum": 4096,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "endpoint_id": {
+          "$ref": "#/$defs/EndpointId"
+        },
+        "model": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint_id",
+        "model"
+      ],
+      "type": "object"
+    },
+    "VectorProbeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "dimensions": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "elapsed_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dimensions",
+        "elapsed_ms"
       ],
       "type": "object"
     },

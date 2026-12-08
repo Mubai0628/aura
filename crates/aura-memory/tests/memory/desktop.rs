@@ -1,4 +1,4 @@
-use aura_domain_common::{RuntimeInstanceId, WorkspaceId, WorkspacePath};
+use aura_domain_common::{WorkspaceId, WorkspacePath};
 use aura_memory::*;
 fn setup() -> (tempfile::TempDir, MemoryService, MemoryWorkspace) {
     let temp = tempfile::tempdir().expect("desktop fixture");
@@ -12,9 +12,7 @@ fn setup() -> (tempfile::TempDir, MemoryService, MemoryWorkspace) {
 #[test]
 fn desktop_reads_and_empty_exports_never_create_a_vault() {
     let (_temp, service, workspace) = setup();
-    let status = service
-        .desktop_snapshot(Some(&workspace), RuntimeInstanceId::new())
-        .expect("desktop fixture");
+    let status = service.desktop_snapshot(Some(&workspace)).expect("desktop fixture");
     assert_eq!(status.vaults.len(), 2);
     assert!(status.vaults.iter().all(|v| !v.exists && v.valid == 0 && v.invalid == 0));
     let vault =
@@ -24,14 +22,7 @@ fn desktop_reads_and_empty_exports_never_create_a_vault() {
     assert!(!vault.root().exists());
     assert!(!service.roots().global.exists());
     assert!(service.desktop_vault(MemoryScope::Project, None).is_err());
-    assert!(
-        service
-            .desktop_snapshot(None, RuntimeInstanceId::new())
-            .expect("desktop fixture")
-            .vaults
-            .len()
-            == 1
-    );
+    assert!(service.desktop_snapshot(None).expect("desktop fixture").vaults.len() == 1);
 }
 #[test]
 fn export_preserves_invalid_files_layout_and_frozen_bytes() {

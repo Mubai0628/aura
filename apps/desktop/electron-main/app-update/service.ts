@@ -47,6 +47,8 @@ export interface AppUpdateDependencies {
   /** Main's diagnostics log: the setup program's own words, which the page does not show. */
   log?: (event: string, fields: Record<string, unknown>) => void;
   userAgent: string;
+  /** Told of each listing a check reads. */
+  onListing?: (listing: unknown) => void;
   publish: (state: AppUpdateState) => void;
   requestRestart: () => void;
   run?: RunProgram;
@@ -180,6 +182,19 @@ export class AppUpdates {
     }, delay);
   }
 
+  /** The releases listing as it is now. */
+  async listing(): Promise<unknown> {
+    const response = await this.dependencies.fetch(this.dependencies.feedUrl, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': this.dependencies.userAgent,
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    });
+    if (!response.ok) throw new Error(checkRefused(response.status));
+    return response.json();
+  }
+
   check(): Promise<AppUpdateState> {
     return this.#check(false);
   }
@@ -194,16 +209,10 @@ export class AppUpdates {
     }
     this.#set({ phase: 'checking', error: null });
     try {
-      const response = await this.dependencies.fetch(this.dependencies.feedUrl, {
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'User-Agent': this.dependencies.userAgent,
-          'X-GitHub-Api-Version': '2022-11-28',
-        },
-      });
-      if (!response.ok) throw new Error(checkRefused(response.status));
+      const listing = await this.listing();
+      this.dependencies.onListing?.(listing);
       this.#latest = newestRelease(
-        await response.json(),
+        listing,
         this.#state.current,
         this.dependencies.testFeed ? this.dependencies.feedUrl : undefined,
       );

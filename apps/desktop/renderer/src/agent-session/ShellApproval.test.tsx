@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { ApprovalPanel } from './ApprovalPanel';
+import { approvalDetails } from './approval-test';
 
 afterEach(cleanup);
 test('S08 shows independent Shell authority, soft network and D2 lifetime', async () => {
@@ -40,16 +41,17 @@ test('S08 shows independent Shell authority, soft network and D2 lifetime', asyn
     },
   });
   render(<ApprovalPanel sessionId="session" approvalId="approval" onChanged={() => {}} />);
-  expect(
-    await screen.findByText(/Shell 以你的 Windows 用户权限运行，不受系统级只读或目录限制/),
-  ).toBeTruthy();
-  expect(
-    screen.getByText(/本次需批准：运行 Shell、Shell 联网。运行、联网与下载的批准分别记录/),
-  ).toBeTruthy();
-  expect(screen.getByText(/代理环境变量.*未强制/)).toBeTruthy();
-  expect(screen.getByText(/Core 重启和模式切换后仍有效/)).toBeTruthy();
-  expect(screen.queryByText(/重启 Core 后失效/)).toBeNull();
-  expect(screen.queryByText(/目标网站/)).toBeNull();
+  // The command itself is on the card's first line.
+  expect((await screen.findByText('echo test')).tagName).toBe('CODE');
+  const facts = await approvalDetails();
+  expect(facts.命令).toBe('echo test');
+  expect(facts.身份).toContain('以你的 Windows 用户权限运行，不受系统级只读或目录限制');
+  expect(facts.请求).toBe('运行 Shell、Shell 联网；三种批准分别记录，可单独撤销');
+  expect(facts.联网).toMatch(/环境变量.*未强制/u);
+  expect(facts.本会话允许).toContain('重启和换权限后仍有效');
+  expect(screen.getByRole('button', { name: '本会话允许' }).getAttribute('aria-description')).toBe(
+    '本会话运行命令、联网，含 Agent 终端',
+  );
 });
 
 /** A Shell approval that deletes for good shows the lines that delete, and an
@@ -98,7 +100,8 @@ test('a Shell deletion shows the lines that delete and no session allowance', as
   expect(deletions.textContent).toContain('第 3 行');
   expect(deletions.textContent).toContain('Remove-Item -Path $profile -Recurse -Force');
   expect(deletions.textContent).not.toContain('Start-Process');
-  expect(screen.queryByText(/本会话允许」只限本会话/)).toBeNull();
+  expect(screen.getByText('等 3 行')).toBeTruthy();
+  expect((await approvalDetails()).本会话允许).toBeUndefined();
 });
 
 /** A command that writes outside the workspace is said before anything else, with the lines
@@ -155,8 +158,12 @@ test('a write outside the workspace is said with its lines; a download offers th
     },
   });
   render(<ApprovalPanel sessionId="session" approvalId="approval" onChanged={() => {}} />);
-  expect(await screen.findByText(/本次需批准：下载/)).toBeTruthy();
-  expect(screen.getByText(/「本会话允许」覆盖本会话之后的下载命令/)).toBeTruthy();
+  const facts = await approvalDetails();
+  expect(facts.请求).toMatch(/^下载；/u);
+  expect(facts.本会话允许).toMatch(/^本会话之后的下载命令/u);
+  expect(screen.getByRole('button', { name: '本会话允许' }).getAttribute('aria-description')).toBe(
+    '本会话下载，含 Agent 终端，不含联网',
+  );
   expect(screen.queryByText(/写工作区以外的位置/)).toBeNull();
 });
 

@@ -5,9 +5,11 @@ use crate::*;
 use aura_domain_common::{ContentHash, ExpectedRevision, SessionId};
 use aura_execution_contract::{ExecutionResult, SideEffectStateV1};
 use aura_workspace_domain::{SessionSummary, WorkspaceSummary};
+mod forgotten_notes;
 mod l05_desktop;
 mod l06_commands;
 mod new_conversation_find;
+mod personal_and_standing;
 mod safety_tests;
 mod services_tests;
 

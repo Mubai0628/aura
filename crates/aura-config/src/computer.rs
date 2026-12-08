@@ -1,4 +1,4 @@
-//! 设置 → 电脑操控. Whether the model may use programs on the user's desktop, the programs every
+//! 设置 → 高级功能. Whether the model may use programs on the user's desktop, the programs every
 //! session may use without asking, the programs the user added by hand, and how screenshots and
 //! input behave. The settings page writes it; answering a question with “总是允许” adds the
 //! program to the always-allowed list.

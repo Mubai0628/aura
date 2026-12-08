@@ -1,3 +1,5 @@
+mod manual_inspection;
+
 use super::*;
 use crate::agent_application::compaction::{BackgroundUse, Compacted, CompactionRequest};
 use aura_core_base::append_core_log;
@@ -23,7 +25,7 @@ pub(super) struct CompilationInput<'a> {
     pub native_prefixes: &'a std::collections::BTreeMap<EventId, ContentHash>,
     /// The screenshots the request may carry, attached anew on each pass.
     pub screenshots: &'a super::preparation::screenshots::Screenshots,
-    pub memory_available: bool,
+    pub recall_access: super::preparation::recall::RecallAccess,
     pub source_access: super::compaction::dependencies::Access,
     pub background: BackgroundUse,
 }
@@ -58,34 +60,39 @@ impl AgentApplication {
             fixed_tool_ids,
             native_prefixes,
             screenshots,
-            memory_available,
+            recall_access,
             source_access,
             background,
         } = pass;
         let mut attempted = false;
+        // Images a request had to leave out to fit, kept out for the rest of this preparation.
         let mut deferred_images = std::collections::BTreeSet::new();
         // What this preparation gave back, for the line the conversation shows -
         // the request's estimate when it first did not fit, results cleared, history compacted.
         let mut reduction: Option<PromptInspectorReductionView> = None;
         let mut referenced_results = Vec::new();
         let mut prepared = loop {
-            // Apply recall after the effective history range is known, including each new
-            // compaction pass. Visible sources remain in their original messages.
-            self.refresh_recalled_sources(turn, &mut input, memory_available).await;
-            // Only the screenshots whose results this pass still carries as they were.
-            let unread_pictures = screenshots.attach(&mut input, &deferred_images);
+            self.refresh_prior_materials(turn, &mut input).await;
+            let images = screenshots.attach(&mut input, &deferred_images);
+            let compiler = ContextPreparationCompiler::new(&estimators)
+                .for_request(snapshot, closing_question, fixed_tool_ids, native_prefixes)
+                .with_image_notices(&images.notices);
             // Boundary: the manual-compaction request read, one bounded section per pass.
-            let record = {
+            let (record, is_compaction_command) = {
                 let journal = Arc::clone(&self.execution.journal);
                 self.store
                     .run_critical(
                         StoreStep::run(run_id, "agent.context.manual_compaction"),
                         StoreAccess::Read,
                         move || {
-                            Ok(aura_persistence_v2::context::manual_compaction::record(
-                                journal.lock()?.database.connection(),
-                                run_id,
-                            )?)
+                            let journal = journal.lock()?;
+                            let db = journal.database.connection();
+                            let record = context::manual_compaction::record(db, run_id)?;
+                            let is_command = record.as_ref().is_some_and(|request| {
+                                request.state == aura_context_domain::ManualCompactionRequestState::Completed
+                            }) && aura_persistence_v2::agent::application::purpose(db, run_id)?
+                                == AgentTaskPurpose::Compaction;
+                            Ok((record, is_command))
                         },
                     )
                     .await?
@@ -93,44 +100,52 @@ impl AgentApplication {
             if let Some(record) = record.as_ref().filter(|record| {
                 record.state == aura_context_domain::ManualCompactionRequestState::Completed
             }) {
-                let journal = Arc::clone(&self.execution.journal);
-                let id = step.model_step_id;
-                let finished = self
-                    .store
-                    .run_critical(
-                        StoreStep::run(run_id, "agent.compaction.finish_command"),
-                        StoreAccess::Write,
-                        move || {
-                            Ok(journal.lock()?.database.unit_of_work(|tx| {
-                                aura_persistence_v2::agent::completion::finish_compaction_command(
-                                    tx,
-                                    id,
-                                    UtcTimestamp::now(),
-                                )
-                            })?)
-                        },
-                    )
-                    .await?;
-                if finished {
-                    return Ok(None);
+                let compacted = record.source_context_snapshot_id.is_some();
+                if is_compaction_command {
+                    write_control_state(&mut input, &state, &images.unread)?;
+                    input.created_at = UtcTimestamp::now();
+                    let draft = compiler.compile_for_inspection(input.clone())?;
+                    let before = input
+                        .previous_snapshot
+                        .as_ref()
+                        .map(|prior| prior.budget.estimated_input_tokens);
+                    let reduction = compacted.then(|| {
+                        reduction.clone().unwrap_or(PromptInspectorReductionView {
+                            input_tokens_before: before
+                                .unwrap_or(draft.context.snapshot.budget.estimated_input_tokens),
+                            cleared_tool_results: 0,
+                            compacted: true,
+                            history_on_demand: recovery::has_gap(&input),
+                            summary_cache: None,
+                        })
+                    });
+                    let unchanged_from = (!compacted)
+                        .then(|| input.previous_snapshot.as_ref().map(|prior| prior.model_step_id))
+                        .flatten();
+                    if self
+                        .finish_compaction_with_inspection(
+                            draft,
+                            snapshot,
+                            unchanged_from,
+                            reduction,
+                        )
+                        .await?
+                    {
+                        return Ok(None);
+                    }
                 }
-                state["manual_compaction_result"] = if record.source_context_snapshot_id.is_some() {
-                    "compacted".into()
-                } else {
-                    "nothing_eligible".into()
-                };
+                state["manual_compaction_result"] =
+                    if compacted { "compacted".into() } else { "nothing_eligible".into() };
             }
             let manual = record.filter(|record| {
                 record.state == aura_context_domain::ManualCompactionRequestState::Requested
             });
             // The state as of this pass: a compaction or a clearing may have taken the result
             // that showed the to-do.
-            write_control_state(&mut input, &state, &unread_pictures)?;
+            write_control_state(&mut input, &state, &images.unread)?;
             // `over` is the request that does not fit, with its reasons; `None` when it fits.
             // `prefix` is what that request is made of, for a compaction asked on it.
-            let compiled = ContextPreparationCompiler::new(&estimators)
-                .for_request(snapshot, closing_question, fixed_tool_ids, native_prefixes)
-                .compile(input.clone())?;
+            let compiled = compiler.compile(input.clone())?;
             let overflow = match &compiled {
                 ContextPreparationCompilationOutcome::CompactionRequired { budget, .. }
                 | ContextPreparationCompilationOutcome::AwaitingRemediation { budget, .. } => {
@@ -169,19 +184,21 @@ impl AgentApplication {
             }
             let (budget, non_history_tokens, mut over, mut prefix) = match compiled {
                 ContextPreparationCompilationOutcome::Prepared(prepared) => {
-                    let b = &prepared.context.snapshot.budget;
-                    let window = b.runtime_effective_window_tokens;
-                    let reserve = trigger_output_reserve(
+                    let frozen = &prepared.context.snapshot;
+                    let has_addition = input
+                        .core_continuation_facts
+                        .as_ref()
+                        .is_some_and(|facts| !facts.accepted_additions.is_empty())
+                        || input
+                            .tool_continuation_facts
+                            .as_ref()
+                            .is_some_and(|facts| !facts.accepted_additions.is_empty());
+                    let near = super::compaction::should_compact_before_growth(
+                        frozen,
                         snapshot.request_options.effective_max_output_tokens,
+                        snapshot.historical_snapshot_max_tokens,
+                        has_addition,
                     );
-                    // Leave space for the closing instruction and the next normal tool exchange.
-                    let growth = context_growth_reserve(window);
-                    let near = b
-                        .estimated_input_tokens
-                        .saturating_add(b.safety_reserve_tokens)
-                        .saturating_add(reserve)
-                        .saturating_add(growth)
-                        >= window;
                     if manual.is_none()
                         && missing_adopted.is_empty()
                         && (attempted || (!force_rebuild && !near && !history_read_pressure))
@@ -220,9 +237,17 @@ impl AgentApplication {
                                 .await?;
                             return Ok(None);
                         }
-                        break prepared;
+                        break self
+                            .attach_association(
+                                turn,
+                                input.clone(),
+                                &state,
+                                recall_access,
+                                &compiler,
+                                prepared,
+                            )
+                            .await?;
                     }
-                    let frozen = &prepared.context.snapshot;
                     let non_history = frozen
                         .sections
                         .iter()
@@ -292,6 +317,15 @@ impl AgentApplication {
                 cancel,
             ))
             .await;
+            if let Ok(Compacted::FellShort { code, reason }) = &compacted {
+                append_core_log(
+                    "context.compaction_fell_short",
+                    serde_json::json!({
+                        "agent_run_id": run_id, "model_step_id": step.model_step_id,
+                        "code": code, "reason": reason,
+                    }),
+                );
+            }
             let error = match compacted {
                 Ok(Compacted::Done(stats)) => {
                     if let Some(reduced) = reduction.as_mut() {
@@ -300,7 +334,7 @@ impl AgentApplication {
                     }
                     None
                 }
-                Ok(Compacted::FellShort { code }) if manual.is_some() => {
+                Ok(Compacted::FellShort { code, .. }) if manual.is_some() => {
                     if code == "context.compaction_window_insufficient"
                         && recovery::fit(&mut input, &budget, &mut deferred_images)?
                     {
@@ -317,27 +351,21 @@ impl AgentApplication {
                         self.require_remediation(run_id, step.model_step_id, plan, budget).await?;
                         return Ok(None);
                     }
-                    if let Ok(Compacted::FellShort { code }) = outcome {
-                        if code == "context.compaction_window_insufficient"
-                            && let Some((plan, _)) = &mut over
-                        {
-                            plan.overflow.error_code = match background {
-                                BackgroundUse::SourcesUnavailable => {
-                                    "context.compaction_window_insufficient_after_summary_invalidated".to_owned()
-                                }
-                                BackgroundUse::Absent | BackgroundUse::Applied => code.clone(),
-                            };
-                            plan.actions.retain(|action| action != "compact_sealed_history");
-                            plan.overflow
-                                .remediation
-                                .retain(|action| action != "compact_sealed_history");
-                        }
-                        append_core_log(
-                            "context.compaction_fell_short",
-                            serde_json::json!({
-                                "agent_run_id": run_id, "model_step_id": step.model_step_id, "code": code
-                            }),
-                        );
+                    if let Ok(Compacted::FellShort { code, .. }) = outcome
+                        && code == "context.compaction_window_insufficient"
+                        && let Some((plan, _)) = &mut over
+                    {
+                        plan.overflow.error_code = match background {
+                            BackgroundUse::SourcesUnavailable => {
+                                "context.compaction_window_insufficient_after_summary_invalidated"
+                                    .to_owned()
+                            }
+                            BackgroundUse::Absent | BackgroundUse::Applied => code.clone(),
+                        };
+                        plan.actions.retain(|action| action != "compact_sealed_history");
+                        plan.overflow
+                            .remediation
+                            .retain(|action| action != "compact_sealed_history");
                     }
                     if let Some((plan, budget)) = over {
                         if recovery::fit(&mut input, &budget, &mut deferred_images)? {

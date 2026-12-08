@@ -42,12 +42,16 @@ fn empty_baseline_owned_schema_integrity_and_legacy_rejection() {
     // MCP tables (discovered tool catalogs and tool contract revisions), two
     // credential tables (MCP secrets and OAuth sign-ins), two sub-agent tables
     // (the sub-agents a conversation started and their reports), two worktree
-    // tables (the worktrees and the folder new ones go under) and the sub-agents'
-    // limits.
+    // tables (the worktrees and the folder new ones go under), the sub-agents'
+    // limits, and nineteen session-collaboration tables (`agent_collaboration_*`:
+    // profiles, graphs and their history, dispatches, deliveries and the outbox,
+    // questions, reviews and their settings, budgets, retries, cancellations and
+    // run controls), and five model tables for evidence, its event and attempt references,
+    // packed manifest lengths and conversion progress.
     // The count is deliberate: it is what makes a table
     // appearing or disappearing without a reviewed predecessor visible here rather
     // than at the next user's first launch.
-    assert_eq!(count, 87);
+    assert_eq!(count, 111);
     schema::verify(store.database.connection(), aura_persistence_v2::MODULES)
         .expect("empty baseline owned schema integrity and legacy rejection");
     drop(store);

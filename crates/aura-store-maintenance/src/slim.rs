@@ -5,6 +5,7 @@
 //! line that has a report, so one older than `aura.db`'s slimming logs both reports as well.
 use std::{io::Write, ops::ControlFlow, path::Path};
 
+use aura_persistence::slimming::Step as LegacyStep;
 use aura_persistence_v2::slimming::Step;
 use serde_json::{Value, json};
 
@@ -24,21 +25,28 @@ fn part<R: serde::Serialize, E: std::fmt::Display>(
 
 pub(crate) fn run(
     root: &Path,
+    first_start: bool,
     free_space: &dyn Fn(&Path) -> std::io::Result<u64>,
     out: &mut dyn Write,
 ) -> u8 {
     let execution_root = root.join(crate::EXECUTION);
     let execution = execution_root.join("aura-v2.db").is_file().then(|| {
-        aura_persistence_v2::slimming::slim(&execution_root, free_space, &mut |step| {
-            let line = match step {
-                Step::Deleting { done, total } => {
-                    json!({ "step": "deleting", "done": done, "total": total })
-                }
-                Step::Rebuilding { kept } => json!({ "step": "rebuilding", "kept": kept }),
-            };
-            let _ = writeln!(out, "{line}");
-            ControlFlow::Continue(())
-        })
+        let _ = writeln!(out, "{}", json!({"step":"checking", "store":"execution"}));
+        aura_persistence_v2::slimming::slim_at_start(
+            &execution_root,
+            first_start,
+            free_space,
+            &mut |step| {
+                let line = match step {
+                    Step::Deleting { done, total } => {
+                        json!({ "step": "deleting", "done": done, "total": total })
+                    }
+                    Step::Rebuilding { kept } => json!({ "step": "rebuilding", "kept": kept }),
+                };
+                let _ = writeln!(out, "{line}");
+                ControlFlow::Continue(())
+            },
+        )
     });
     let legacy_database = root.join(crate::LEGACY);
     let legacy = legacy_database.is_file().then(|| {
@@ -46,8 +54,17 @@ pub(crate) fn run(
             &legacy_database,
             &root.join(crate::LEGACY_ARTIFACTS),
             free_space,
-            &mut |kept| {
-                let _ = writeln!(out, "{}", json!({ "step": "rebuilding", "kept": kept }));
+            &mut |step| {
+                let line = match step {
+                    LegacyStep::Checking => json!({"step":"checking", "store":"legacy"}),
+                    LegacyStep::ClearingWorkspaceText => json!({"step":"clearing_workspace_text"}),
+                    LegacyStep::PruningProjections => json!({"step":"pruning_projections"}),
+                    LegacyStep::DroppingCatalogs => json!({"step":"dropping_catalogs"}),
+                    LegacyStep::Rebuilding { kept } => {
+                        json!({"step":"rebuilding", "kept":kept})
+                    }
+                };
+                let _ = writeln!(out, "{line}");
                 ControlFlow::Continue(())
             },
         )

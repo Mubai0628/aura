@@ -60,12 +60,7 @@ test('secrets travel only on the secret input routes, on both surfaces', () => {
 });
 
 test('the clipboard, outside files and links, dialogs and folders are Main only', () => {
-  const mainOnly = [
-    'agent.clipboard.write',
-    'agent.files.open_outside',
-    'agent.links.open',
-    'memory.maintenance.open_log',
-  ];
+  const mainOnly = ['agent.clipboard.write', 'agent.files.open_outside', 'agent.links.open'];
   const dialogs = routes()
     .map((route) => route.method)
     .filter((method) => /\.(select_directory|select_archive|open_directory)$/u.test(method));
@@ -74,7 +69,7 @@ test('the clipboard, outside files and links, dialogs and folders are Main only'
     // No Core route exists, so nothing the model calls can reach it.
     assert.deepEqual(surfaces(method), ['main'], method);
   }
-  for (const method of mainOnly.filter((method) => method !== 'memory.maintenance.open_log')) {
+  for (const method of mainOnly) {
     assert.equal(
       routes().find((route) => route.method === method).idempotency,
       'command_invocation',

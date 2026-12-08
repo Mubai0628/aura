@@ -9,6 +9,10 @@ import { size } from './size';
 const GIB = 1024 ** 3;
 const overview = (over: Partial<StorageOverview> = {}): StorageOverview => ({
   data: { path: 'C:\\Users\\me\\AppData\\Local\\Aura\\namespaces\\a4718', bytes: 8.7 * GIB },
+  uses: [
+    { kind: 'sessions', bytes: 4.7 * GIB },
+    { kind: 'backups', bytes: 4 * GIB },
+  ],
   data_moved: false,
   install: { path: 'C:\\Users\\me\\AppData\\Local\\Programs\\Aura', bytes: 0.4 * GIB },
   requested: null,
@@ -90,13 +94,13 @@ describe('设置 → 系统 → 存储', () => {
   it('shows where the data and the installation are, with their sizes, and opens their folders', async () => {
     const user = userEvent.setup();
     render(<StorageSettings coreReady />);
-    const data = await screen.findByRole('region', { name: '数据' });
+    const data = await screen.findByRole('listitem', { name: '数据' });
     await waitFor(() => expect(api.oldData).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('region', { name: '旧数据' })).toBeNull();
     expect(data.textContent).toContain('8.70 GB');
     expect(data.textContent).toContain('C:\\Users\\me\\AppData\\Local\\Aura\\namespaces\\a4718');
     expect(within(data).queryByRole('button', { name: '移回默认位置' })).toBeNull();
-    const install = screen.getByRole('region', { name: '安装' });
+    const install = screen.getByRole('listitem', { name: '安装' });
     expect(install.textContent).toContain('410 MB');
     await user.click(within(install).getByRole('button', { name: '打开文件夹' }));
     expect(api.openFolder).toHaveBeenCalledWith({ part: 'install' });
@@ -106,21 +110,20 @@ describe('设置 → 系统 → 存储', () => {
 
   it('lists the worktree folder after the installation', async () => {
     render(<StorageSettings coreReady />);
-    const row = await screen.findByRole('region', { name: '工作副本' });
+    const row = await screen.findByRole('listitem', { name: '工作副本' });
     await waitFor(() => expect(row.textContent).toContain('C:\\Users\\me\\AuraWorktrees'));
-    expect(row.textContent).toContain('2 个 · 剩余 120.00 GB');
+    expect(row.textContent).toContain('3.00 GB磁盘剩余120.00 GB数量2');
     expect(
-      screen
-        .getAllByRole('region')
-        .map((region) => region.getAttribute('aria-label'))
-        .filter((name) => name !== '旧数据'),
+      within(row.closest('ul')!)
+        .getAllByRole('listitem')
+        .map((item) => item.ariaLabel),
     ).toEqual(['数据', '安装', '工作副本']);
   });
 
   it('moves the data after the user confirms the folder Core accepted, and closes Aura for it', async () => {
     const user = userEvent.setup();
     render(<StorageSettings coreReady />);
-    const data = await screen.findByRole('region', { name: '数据' });
+    const data = await screen.findByRole('listitem', { name: '数据' });
     await user.click(within(data).getByRole('button', { name: '移动到…' }));
     expect(api.check).toHaveBeenCalledWith({ folder: 'D:\\AuraData' });
     const dialog = await screen.findByRole('dialog');
@@ -140,7 +143,7 @@ describe('设置 → 系统 → 存储', () => {
   it('moves the installation in the installed setup program after the user agrees to close Aura', async () => {
     const user = userEvent.setup();
     render(<StorageSettings coreReady />);
-    const install = await screen.findByRole('region', { name: '安装' });
+    const install = await screen.findByRole('listitem', { name: '安装' });
     await user.click(within(install).getByRole('button', { name: '移动到…' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('打开安装程序移动 Aura？');
@@ -155,7 +158,7 @@ describe('设置 → 系统 → 存储', () => {
     api.moveInstall.mockResolvedValueOnce(ok({ restarting: false }));
     const user = userEvent.setup();
     render(<StorageSettings coreReady />);
-    const install = await screen.findByRole('region', { name: '安装' });
+    const install = await screen.findByRole('listitem', { name: '安装' });
     await user.click(within(install).getByRole('button', { name: '移动到…' }));
     await user.click(await screen.findByRole('button', { name: '关闭并打开' }));
     expect((await screen.findByRole('alert')).textContent).toContain('没有找到安装程序');
@@ -164,7 +167,7 @@ describe('设置 → 系统 → 存储', () => {
   it('the installation does not move while a data move waits for the next start', async () => {
     current = overview({ requested: { destination: 'D:\\AuraData' } });
     render(<StorageSettings coreReady />);
-    const install = await screen.findByRole('region', { name: '安装' });
+    const install = await screen.findByRole('listitem', { name: '安装' });
     const move = within(install).getByRole<HTMLButtonElement>('button', { name: '移动到…' });
     expect(move.disabled).toBe(true);
   });
@@ -177,7 +180,7 @@ describe('设置 → 系统 → 存储', () => {
     await user.click(await screen.findByRole('button', { name: '下次启动时搬' }));
     expect(await screen.findByText(/下次启动时搬到D:\\AuraData/u)).toBeTruthy();
     expect(api.restart).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: '移动到…' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '移动到…' }).disabled).toBe(true);
     await user.click(screen.getByRole('button', { name: '取消' }));
     expect(api.withdrawMove).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByText(/下次启动时搬到/u)).toBeNull());
@@ -191,7 +194,7 @@ describe('设置 → 系统 → 存储', () => {
     });
     const user = userEvent.setup();
     render(<StorageSettings coreReady />);
-    const data = await screen.findByRole('region', { name: '数据' });
+    const data = await screen.findByRole('listitem', { name: '数据' });
     await user.click(within(data).getByRole('button', { name: '移动到…' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('不能搬到E:\\：');
@@ -257,7 +260,7 @@ describe('设置 → 系统 → 存储', () => {
     } as never);
     const user = userEvent.setup();
     render(<StorageSettings coreReady />);
-    const data = await screen.findByRole('region', { name: '数据' });
+    const data = await screen.findByRole('listitem', { name: '数据' });
     await user.click(within(data).getByRole('button', { name: '移动到…' }));
     await user.click(await screen.findByRole('button', { name: '关闭并搬' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
@@ -288,7 +291,7 @@ describe('设置 → 系统 → 存储', () => {
     } as never);
     const user = userEvent.setup();
     render(<StorageSettings coreReady />);
-    const install = await screen.findByRole('region', { name: '安装' });
+    const install = await screen.findByRole('listitem', { name: '安装' });
     await user.click(within(install).getByRole('button', { name: '移动到…' }));
     await user.click(await screen.findByRole('button', { name: '关闭并打开' }));
     expect((await screen.findByRole('alert')).textContent).toBe(words);
@@ -296,7 +299,7 @@ describe('设置 → 系统 → 存储', () => {
 
   it('says the page waits for Core while Core is not ready', () => {
     render(<StorageSettings coreReady={false} />);
-    expect(screen.getByRole('status').textContent).toBe('Core 尚未就绪，存储设置暂不可用。');
+    expect(screen.getByRole('status').textContent).toBe('Aura Core 还没有就绪，现在读不到存储。');
   });
 
   it('sizes read the way the setup windows show them', () => {

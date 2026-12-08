@@ -8,7 +8,7 @@ import { resetTerminalStoreForTests } from '../terminal/store';
 import { resetUiSettingsForTests } from '../ui-settings-store';
 
 // The right sidebar holds tabs. 审查 and the other single tools open once and
-// then leave "+"; every 终端 is a new tab that opens the default terminal chosen in 设置 → 环境,
+// then leave "+"; every 终端 is a new tab that opens the default terminal chosen in 设置 → 通用,
 // with no shell to pick. Closing a terminal you opened ends it; the model's terminal becomes a tab
 // only when you ask to see it, and closing that tab leaves it running.
 
@@ -164,7 +164,7 @@ test('审查 opens once and leaves "+"; each 终端 is a new tab', async () => {
   expect(tabs()).toEqual(['审查', '终端 1', '终端 2']);
 });
 
-test('a terminal tab opens the default terminal from 设置 → 环境; there is no shell to pick', async () => {
+test('a terminal tab opens the default terminal from 设置 → 通用; there is no shell to pick', async () => {
   const user = userEvent.setup();
   renderSidebar();
   await user.click(screen.getByRole('button', { name: '打开工具' }));

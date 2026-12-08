@@ -3,8 +3,9 @@
 //! - `--store-migration-check <data folder> [--replacing <version>]`: which stores this version's
 //!   first start would migrate, or write records into that the version it replaces refuses, so the
 //!   launcher copies only those;
-//! - `--store-slim <data folder>`: clearing what older versions left in the stores and nothing reads
-//!   again, then rebuilding the files;
+//! - `--store-slim <data folder> [--first-start]`: clearing what older versions left in the stores
+//!   and nothing reads again, then rebuilding the files; at a version's first start also giving
+//!   back the pages the background conversion freed;
 //! - `--store-check <data folder>`: SQLite's quick check of the stores, as a move checks its copy.
 #![forbid(unsafe_code)]
 
@@ -42,7 +43,8 @@ pub fn command(arguments: &[String], out: &mut dyn Write) -> Option<u8> {
             eprintln!("Aura Core argument error: --store-slim needs the data folder");
             return Some(2);
         };
-        return Some(slim::run(&root, &aura_windows_platform::free_disk_space, out));
+        let first_start = arguments.iter().any(|argument| argument == "--first-start");
+        return Some(slim::run(&root, first_start, &aura_windows_platform::free_disk_space, out));
     }
     if let Some(root) = after("--store-check") {
         let Some(root) = root else {

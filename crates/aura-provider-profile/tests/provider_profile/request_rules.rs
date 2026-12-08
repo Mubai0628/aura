@@ -4,7 +4,10 @@
 //!   encrypted;
 //! - a Responses gateway on this computer is treated as OpenAI's cache; other protocols there
 //!   get nothing;
-//! - OpenCode and the names under it get the conversation header and Aura's name in User-Agent;
+//! - OpenCode and the names under it get the conversation header and Aura's name in User-Agent,
+//!   and OpenCode's own Chat Completions path asks for a reasoning model's reasoning back;
+//! - DeepSeek's Responses and Chat Completions endpoints ask for that reasoning back and nothing
+//!   more;
 //! - Anthropic's own Messages endpoint gets cache breakpoints;
 //! - xAI's API, over https, gets the prompt cache key in the body on Responses and the
 //!   conversation header on Chat Completions, and nothing on its Messages endpoint;
@@ -37,6 +40,7 @@ fn openai_cache() -> RequestRules {
         cache_breakpoints: false,
         store_off: false,
         encrypted_reasoning: false,
+        reasoning_replay_required: false,
     }
 }
 
@@ -52,6 +56,7 @@ fn opencode() -> RequestRules {
         cache_breakpoints: false,
         store_off: false,
         encrypted_reasoning: false,
+        reasoning_replay_required: false,
     }
 }
 
@@ -113,8 +118,16 @@ fn opencode_and_the_names_under_it_get_the_conversation_header_and_auras_name() 
         "https://OpenCode.AI/zen/v1/chat/completions",
         "https://opencode.ai./zen/go/v1/chat/completions",
     ] {
+        // OpenCode's own Chat Completions path serves DeepSeek's protocol; names under it and
+        // its other protocols do not.
+        let replays = !url.contains("api.opencode.ai");
         for format in FORMATS {
-            assert_eq!(rules(url, format), opencode(), "{url} {format:?}");
+            let expected = if replays && format == ModelApiFormat::OpenAiChatCompletions {
+                RequestRules { reasoning_replay_required: true, ..opencode() }
+            } else {
+                opencode()
+            };
+            assert_eq!(rules(url, format), expected, "{url} {format:?}");
         }
     }
     for url in [
@@ -239,9 +252,23 @@ fn bedrock_keeps_nothing_of_a_responses_request() {
 }
 
 #[test]
+fn deepseeks_openai_shaped_endpoints_ask_for_reasoning_back_and_nothing_more() {
+    let replay = RequestRules { reasoning_replay_required: true, ..RequestRules::default() };
+    for url in ["https://api.deepseek.com/responses", "https://API.DeepSeek.com./chat/completions"]
+    {
+        assert_eq!(rules(url, ModelApiFormat::OpenAiResponses), replay, "{url}");
+        assert_eq!(rules(url, ModelApiFormat::OpenAiChatCompletions), replay, "{url}");
+        assert_eq!(rules(url, ModelApiFormat::AnthropicMessages), RequestRules::default(), "{url}");
+    }
+    assert_eq!(
+        rules("https://deepseek.example.test/v1/responses", ModelApiFormat::OpenAiResponses),
+        RequestRules::default()
+    );
+}
+
+#[test]
 fn every_other_host_gets_nothing() {
     for url in [
-        "https://api.deepseek.com/responses",
         "https://api.example.test/v1/responses",
         "https://openrouter.ai/api/v1/chat/completions",
         "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",

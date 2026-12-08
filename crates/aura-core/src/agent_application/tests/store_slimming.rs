@@ -127,9 +127,7 @@ fn add_older_versions_leftovers(
     session: SessionId,
     steps: &[ModelStepId],
 ) -> Leftovers {
-    use aura_model_domain::{
-        TransportAttemptRecord, TransportAttemptState, TransportOperationContext,
-    };
+    use aura_model_domain::{TransportAttemptState, TransportOperationContext};
     use aura_persistence_core::{artifact, event, record};
     let mut store =
         aura_persistence_core::DatabaseConnection::open_existing(&root.join("aura-v2.db"))
@@ -144,11 +142,12 @@ fn add_older_versions_leftovers(
                 [],
             )?;
             let calls = tx
-                .prepare("SELECT id, payload FROM transport_attempts")?
-                .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+                .prepare("SELECT id FROM transport_attempts")?
+                .query_map([], |row| row.get::<_, String>(0))?
                 .collect::<Result<Vec<_>, _>>()?;
-            for (id, payload) in calls {
-                let mut attempt: TransportAttemptRecord = record::decode(&payload)?;
+            for id in calls {
+                let mut attempt =
+                    aura_persistence_v2::model::agent_transport::attempt(tx, id.parse().expect("fixture attempt ID"))?;
                 let TransportOperationContext::AgentModelAttempt { model_step_id, .. } =
                     attempt.request_evidence.operation_context.clone()
                 else {
@@ -175,6 +174,7 @@ fn add_older_versions_leftovers(
                     let bytes = format!("data: {id}");
                     artifact::put(tx, stream, &owner, "text/event-stream", bytes.as_bytes(), at)?;
                     attempt.raw_stream_artifact_id = Some(stream);
+                    tx.execute("DELETE FROM model_attempt_evidence WHERE attempt_id=?1", [&id])?;
                     tx.execute(
                         "UPDATE transport_attempts SET payload=?2 WHERE id=?1",
                         rusqlite::params![id, record::encode(&attempt)?],

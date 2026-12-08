@@ -39,6 +39,35 @@ fn manual_request(
         .request
 }
 
+async fn latest_prompt_inspector_projection(
+    runtime: &crate::RuntimeState,
+    session: SessionId,
+) -> aura_context_domain::AgentPromptInspection {
+    let history: AgentSessionProjection = serde_json::from_value(
+        crate::r03_tests::success(
+            runtime,
+            "agent.history",
+            json!({"session_id": session, "before_turn_task_id": null, "within_turn": null, "limit": 10}),
+        )
+        .await,
+    )
+    .expect("session history");
+    let step = history
+        .turns
+        .iter()
+        .rev()
+        .flat_map(|turn| turn.assistant_messages.iter().rev())
+        .find(|message| message.context_snapshot_id.is_some())
+        .expect("a step with a context projection");
+    let value = crate::r03_tests::success(
+        runtime,
+        "agent.inspector",
+        json!({"session_id": session, "model_step_id": step.model_step_id}),
+    )
+    .await;
+    serde_json::from_value(value).expect("prompt inspector")
+}
+
 #[tokio::test]
 async fn compact_in_an_idle_session_starts_a_task_that_compacts_before_its_first_step() {
     let host = crate::r03_tests::Fixture::new();
@@ -48,6 +77,7 @@ async fn compact_in_an_idle_session_starts_a_task_that_compacts_before_its_first
     let first = AgentRunRequest { session_id: session, agent_run_id: first.run.agent_run_id };
     wait(&runtime, &first, |p| matches!(p.turn.state, TurnTaskState::Completed { .. })).await;
     idle(&runtime, first.agent_run_id).await;
+    let before = latest_prompt_inspector_projection(&runtime, session).await;
     let asked = provider.requests.lock().expect("requests").len();
 
     let response = start_compaction(&runtime, session, model, Some("保留测试命令")).await;
@@ -65,6 +95,14 @@ async fn compact_in_an_idle_session_starts_a_task_that_compacts_before_its_first
     let requests = provider.requests.lock().expect("requests").clone();
     assert!(manual.source_context_snapshot_id.is_none(), "this short history fits retention");
     assert_eq!(requests.len(), asked, "a no-op needs no model confirmation");
+    drop(requests);
+
+    let refreshed = latest_prompt_inspector_projection(&runtime, session).await;
+    assert_eq!(refreshed.projection.active_agent_run_id, Some(run.run.agent_run_id));
+    assert!(refreshed.execution.created_at > manual.created_at);
+    assert_eq!(refreshed.projection.context_usage, before.projection.context_usage);
+    assert!(refreshed.projection.reduction.is_none());
+    assert!(refreshed.projection.cache_usage.actual_input_tokens.is_none());
 }
 
 #[tokio::test]
@@ -125,4 +163,21 @@ async fn manual_compaction_reuses_the_sessions_tool_declarations_without_a_confi
             .starts_with(prior["messages"].as_array().expect("adopted messages")),
         "manual compaction replaced a reusable adopted prefix"
     );
+
+    let refreshed = latest_prompt_inspector_projection(&runtime, session).await;
+    assert_eq!(refreshed.projection.active_agent_run_id, Some(command.run.agent_run_id));
+    let manual = manual_request(
+        &runtime,
+        &AgentRunRequest { session_id: session, agent_run_id: command.run.agent_run_id },
+    )
+    .expect("completed request");
+    assert!(refreshed.execution.created_at > manual.created_at);
+    let after =
+        refreshed.projection.context_usage.expect("post-compaction estimate").used_input_tokens;
+    assert_eq!(refreshed.projection.budget.expect("budget").estimated_input_tokens, after);
+    let reduction = refreshed.projection.reduction.expect("compaction reduction");
+    assert!(reduction.compacted);
+    assert!(after < reduction.input_tokens_before, "{after} >= {}", reduction.input_tokens_before);
+    assert_eq!(done.model_steps.len(), 1, "the command reuses its preparation slot");
+    assert!(refreshed.projection.cache_usage.actual_input_tokens.is_none());
 }

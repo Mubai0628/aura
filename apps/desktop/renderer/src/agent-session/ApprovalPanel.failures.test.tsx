@@ -2,6 +2,7 @@ import type { ExecutionApprovalView } from '@aura/contracts/generated';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApprovalPanel } from './ApprovalPanel';
+import { approvalDetails } from './approval-test';
 
 // An approval card whose read failed says why and that the step still waits, and reads again
 // when Aura's connection to Core was why. Its details name how the call runs in words.
@@ -91,22 +92,14 @@ test('the details name how the call runs in words, without a JSON dump', async (
   const { container } = render(
     <ApprovalPanel sessionId="ses" approvalId="apr_1" onChanged={() => undefined} />,
   );
-  await screen.findByRole('button', { name: '仅此一次' });
-  const technical = container.querySelector('.agent-approval-technical')!;
-  const facts = Object.fromEntries(
-    [...technical.querySelectorAll('dt')].map((term) => [
-      term.textContent,
-      term.nextElementSibling?.textContent,
-    ]),
-  );
+  const facts = await approvalDetails();
   expect(facts).toMatchObject({
-    本次执行方式: '本机执行环境',
-    隔离保障: '输出有上限、子进程受控',
-    本次请求批准的能力: '运行程序、联网',
+    执行: '本机执行环境',
+    隔离: '输出有上限、子进程受控',
+    能力: '运行程序、联网',
+    原因: '当前权限模式要求确认；这次以你的 Windows 用户身份直接运行',
   });
+  expect(facts.身份).toContain('权限不限于工作目录');
   expect(container.querySelector('pre')).toBeNull();
-  expect(container.querySelector('.agent-approval-reasons')?.textContent).toBe(
-    '需要确认的原因当前权限模式要求确认这次以你的 Windows 用户身份直接运行',
-  );
   expect(container.textContent).not.toMatch(/windows-user-native-v1|bounded_output|policy\./u);
 });

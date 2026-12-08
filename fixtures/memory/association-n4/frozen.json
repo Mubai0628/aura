@@ -1,0 +1,11 @@
+{
+  "candidate": "minilm-int8-vnni",
+  "candidate_catalog_sha256": "be7ff5ce4af769d25ec1ad5b76259d6b0739786b48f231b94688801eaedddc54",
+  "retrieval": {
+    "minimum_cosine": 0.6,
+    "rrf_k": 60,
+    "aggregation": "maximum"
+  },
+  "development_sha256": "b620f0a6a72a7247bc1a91c7b6b9e98fb0b70b7dd9643d925310e84fc077e22f",
+  "holdout_sha256": "ffda9054359d8956b9ea669e1e29ccbc6574032dcffb8cdf8e1041d67e3d7b1f"
+}

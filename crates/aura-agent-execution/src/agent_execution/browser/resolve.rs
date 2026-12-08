@@ -89,7 +89,7 @@ impl AgentExecution {
             .ok_or_else(|| anyhow!("browser.unavailable: 浏览器设置尚未就绪，请稍后重试。"))?;
         ensure!(
             settings.issue.is_none() && settings.settings.enabled,
-            "browser.disabled: 内置浏览器已在设置中关闭（设置 → 网络与浏览器）。"
+            "browser.disabled: 内置浏览器已在设置中关闭（设置 → 高级功能）。"
         );
         let allowed = settings.settings.allowed_rules();
         let blocked = settings.settings.blocked_rules();

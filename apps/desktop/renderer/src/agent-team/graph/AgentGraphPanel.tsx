@@ -9,6 +9,7 @@ import { GraphMergeDialog, type MergePreview } from './GraphMergeDialog';
 import { GraphTeamSection } from './GraphTeamSection';
 import { AgentTeamAttention } from '../AgentTeamAttention';
 import { mergePositions, visibleGraph } from './graph-layout';
+import { sessionName } from './session-name';
 import { graphRevision, useAgentGraph } from './useAgentGraph';
 import './agent-graph.css';
 
@@ -89,7 +90,9 @@ export function AgentGraphPanel({
   const remove = (session: string) => {
     if (view && !disabled) setConfirmation({ kind: 'remove', session, base: view });
   };
-  const names = new Map(view?.profiles.map((profile) => [profile.session_id, profile.name]) ?? []);
+  const names = new Map(
+    view?.profiles.map((profile) => [profile.session_id, sessionName(profile)]) ?? [],
+  );
   const attention = displayView ? (
     <div className="agent-graph-attention">
       {displayView.teams.map((entry) => (

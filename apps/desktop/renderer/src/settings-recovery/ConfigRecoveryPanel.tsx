@@ -124,6 +124,7 @@ export function ConfigRecoveryPanel({ coreReady }: { coreReady: boolean }) {
         <div className="settings-recovery-actions">
           {affected && !unknown ? (
             <button
+              className="button is-primary is-small"
               disabled={busy || !coreReady}
               onClick={() => {
                 setChosen(undefined);
@@ -136,6 +137,7 @@ export function ConfigRecoveryPanel({ coreReady }: { coreReady: boolean }) {
             </button>
           ) : null}
           <button
+            className="button is-small"
             disabled={busy || !coreReady}
             onClick={() => void recovery.refresh()}
             type="button"
@@ -198,6 +200,7 @@ export function ConfigRecoveryPanel({ coreReady }: { coreReady: boolean }) {
           <p>只处理上述设置。凭据、会话记录和工作区文件不会被删除；故障原件按原有保密规则保留。</p>
           <div className="settings-recovery-actions">
             <button
+              className="button is-primary is-small"
               disabled={
                 busy || selected === undefined || !coreReady || (resettingAll && !allConfirmed)
               }
@@ -210,7 +213,12 @@ export function ConfigRecoveryPanel({ coreReady }: { coreReady: boolean }) {
               确认
               {resettingAll ? '重置全部配置' : selected === undefined ? '恢复' : ACTIONS[selected]}
             </button>
-            <button disabled={busy} onClick={() => void recovery.refresh()} type="button">
+            <button
+              className="button is-small"
+              disabled={busy}
+              onClick={() => void recovery.refresh()}
+              type="button"
+            >
               取消并查看当前状态
             </button>
           </div>

@@ -130,6 +130,15 @@ pub(super) fn of_session(db: &Connection, session: &str) -> StoreResult<Scope> {
     {
         owners.extend(column(db, &format!("SELECT id FROM {table} WHERE session_id=?1"), s)?);
     }
+    // The steps of the Session's model snapshots. Besides its runs' steps these are the auxiliary
+    // steps it asked for, such as organizing memory after a turn: no run of the Session owns them,
+    // and their events name the Session only in their payload.
+    owners.extend(column(
+        db,
+        "SELECT json_extract(payload, '$.model_step_id') FROM model_execution_snapshots
+         WHERE session_id=?1 AND json_extract(payload, '$.model_step_id') IS NOT NULL",
+        s,
+    )?);
     // Owners that carry the Session in their own name: `ses_…:trn_…:agt_…`.
     owners.extend(range_owners(db, &format!("{s}:"), &format!("{s};"), None)?);
     // Commands, lineages and message events that name the Session in their payload.

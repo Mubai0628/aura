@@ -1,45 +1,40 @@
 import { useState } from 'react';
-
-import type { NotificationInput } from './notification-center-store';
 import { AppIcon } from './app-icons';
-import { ModalDialog } from './ModalDialog';
+import type { NotificationInput } from './notification-center-store';
 import { modelFailureText } from './provider-connection/model-failure-words';
+import { SmallDialog } from './ui/SmallDialog';
+import { Stone } from './ui/Stone';
 
-interface CustomProviderDialogProps {
-  expectedRevision: string;
-  onClose: () => void;
-  onNotify: (notification: NotificationInput) => void;
-  onSaved: () => Promise<void>;
-  writeUnavailableReason?: string | undefined;
-}
-
+/** A provider of the user's own starts with its name. */
 export function CustomProviderDialog({
   expectedRevision,
   onClose,
   onNotify,
   onSaved,
   writeUnavailableReason,
-}: CustomProviderDialogProps) {
-  const [displayName, setDisplayName] = useState('');
+}: {
+  expectedRevision: string;
+  onClose: () => void;
+  onNotify: (notification: NotificationInput) => void;
+  onSaved: () => Promise<void>;
+  writeUnavailableReason?: string | undefined;
+}) {
+  const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
-  const titleId = 'custom-provider-dialog-title';
-  const valid = displayName.trim().length > 0;
+  const blocked = name.trim() === '' || saving || writeUnavailableReason !== undefined;
 
   const save = async () => {
-    if (!valid || saving || writeUnavailableReason !== undefined) return;
+    if (blocked) return;
     setSaving(true);
     const result = await window.aura.v1.createModelProvider({
       expected_revision: expectedRevision,
-      input: {
-        display_name: displayName,
-        source: { catalog_provider_id: null, type: 'custom' },
-      },
+      input: { display_name: name, source: { catalog_provider_id: null, type: 'custom' } },
     });
     if (!result.ok) {
       onNotify({
         dedupeKey: `model-provider-create:${result.error.code}`,
         message: modelFailureText(result.error),
-        title: '服务商未保存',
+        title: '提供商未保存',
         tone: 'danger',
       });
       setSaving(false);
@@ -48,83 +43,42 @@ export function CustomProviderDialog({
     await onSaved();
     onNotify({
       dedupeKey: `model-provider-created:${result.value.value.id}`,
-      message: `${result.value.value.display_name} 已写入 Core 模型配置。`,
-      title: '服务商已添加',
+      message: `${result.value.value.display_name} 已保存，现在可以添加连接。`,
+      title: '提供商已添加',
       tone: 'success',
     });
     onClose();
   };
 
   return (
-    <ModalDialog
-      className="provider-dialog compact-provider-dialog"
-      onClose={onClose}
-      titleId={titleId}
-    >
-      <header className="modal-header">
-        <div className="provider-dialog-title">
-          <span className="provider-mark" aria-hidden="true">
-            <AppIcon name="plus" size={17} />
-          </span>
-          <div>
-            <h2 id={titleId}>添加自定义 Provider</h2>
-          </div>
-        </div>
-        <button
-          aria-label="关闭 Provider 配置"
-          className="icon-button"
-          onClick={onClose}
-          type="button"
-        >
-          <AppIcon name="close" />
-        </button>
-      </header>
+    <SmallDialog className="name-dialog" title="添加提供商" onClose={onClose}>
       <form
-        className="provider-editor"
+        className="setting-row"
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
       >
-        {writeUnavailableReason === undefined ? null : (
-          <div className="model-settings-reconnect-note" role="status">
-            <AppIcon name="activity" size={15} />
-            <span>{writeUnavailableReason}</span>
-          </div>
-        )}
-        <div className="settings-form-grid provider-form-grid no-top-rule single-field-grid">
-          <label>
-            <span>Provider 名称</span>
-            <input
-              autoComplete="off"
-              onChange={(event) => setDisplayName(event.target.value)}
-              type="text"
-              value={displayName}
-            />
-          </label>
-        </div>
-        <footer className="modal-actions">
-          <span className="modal-action-spacer" />
-          <button onClick={onClose} type="button">
-            取消
-          </button>
-          <span
-            className="disabled-action-wrapper"
-            tabIndex={!valid || writeUnavailableReason !== undefined ? 0 : -1}
-          >
-            <button
-              className="primary-button"
-              disabled={!valid || saving || writeUnavailableReason !== undefined}
-              type="submit"
-            >
-              {saving ? '保存中…' : '保存 Provider'}
-            </button>
-            {writeUnavailableReason === undefined ? null : (
-              <span role="tooltip">{writeUnavailableReason}</span>
-            )}
-          </span>
-        </footer>
+        <input
+          aria-label="提供商名称"
+          autoComplete="off"
+          className="line-field"
+          placeholder="名称"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <Stone
+          busy={saving}
+          disabled={blocked}
+          label="保存提供商"
+          submit
+          tip={writeUnavailableReason}
+          tone="ink"
+        >
+          <AppIcon name="check" />
+        </Stone>
       </form>
-    </ModalDialog>
+      {writeUnavailableReason === undefined ? null : <p role="status">{writeUnavailableReason}</p>}
+    </SmallDialog>
   );
 }

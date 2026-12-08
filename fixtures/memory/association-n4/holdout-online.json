@@ -1,0 +1,156 @@
+[
+  {
+    "id": "calibration-fossil-index",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "fossils/amber-map.md",
+        "body": "在琥珀标本的三维目录中，空心标记表示标本已经借出。只有归还后才改成实心。"
+      },
+      {
+        "vault": "project-b",
+        "path": "fossils/amber-map.md",
+        "body": "月面投影的空心标记是校正网格中的原点。"
+      },
+      {
+        "vault": "project-a",
+        "path": "fossils/old-marker.md",
+        "body": "琥珀目录以前用空心标记表示归档完毕。",
+        "status": "superseded"
+      }
+    ],
+    "cases": [
+      {
+        "id": "fossil-paraphrase",
+        "query": "有人借走那件树脂里的化石时，图上该画哪种圈？",
+        "expected": [
+          "project-a/fossils/amber-map.md"
+        ]
+      },
+      {
+        "id": "fossil-direct",
+        "query": "琥珀标本的三维目录里，空心标记是什么意思？",
+        "expected": [
+          "project-a/fossils/amber-map.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "calibration-observatory-check",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "observatory/sleet-procedure.md",
+        "body": "霜星观测罩做 Sleet Check 时，先关闭遮光叶片，随后读取伺服计数器。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "observatory-mixed",
+        "query": "跑 frost shelter 的 Sleet Check，先做什么再 read counter？",
+        "expected": [
+          "project-a/observatory/sleet-procedure.md"
+        ]
+      },
+      {
+        "id": "observatory-chinese",
+        "query": "结冰检查里是先看电机计数还是先把遮光片合上？",
+        "expected": [
+          "project-a/observatory/sleet-procedure.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "calibration-silversmith-ledger",
+    "notes": [
+      {
+        "vault": "global",
+        "path": "foundry/glass-sheath.md",
+        "body": "玻璃银鞘寄往展柜前，用无酸纸包一层，再扎一圈紫棉绳。薄纸标签写藏品码。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "foundry-implicit",
+        "query": "那件玻璃做的银鞘整理一下，今天要送到展示区了。",
+        "expected": [
+          "global/foundry/glass-sheath.md"
+        ]
+      },
+      {
+        "id": "foundry-english",
+        "query": "How should the glass scabbard be wrapped before exhibition?",
+        "expected": [
+          "global/foundry/glass-sheath.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "calibration-shoal-buoy",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "shoal/reed-lantern.toml.md",
+        "body": "维护 shoal/reed-lantern.toml 的波光浮标时，故障闪烁间隔必须保留 17 秒。"
+      },
+      {
+        "vault": "project-a",
+        "path": "shoal/marker-drift.md",
+        "body": "拖航过程中水松浮标不用校准磁方位，靠岸前再校准。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "shoal-continue",
+        "query": "继续",
+        "expected": [
+          "project-a/shoal/reed-lantern.toml.md"
+        ],
+        "recent": [
+          "刚才在改 shoal/reed-lantern.toml 波光浮标的维护配置"
+        ]
+      },
+      {
+        "id": "shoal-literal",
+        "query": "波光浮标的故障闪烁间隔需要保留多少秒？",
+        "expected": [
+          "project-a/shoal/reed-lantern.toml.md"
+        ]
+      },
+      {
+        "id": "shoal-towing",
+        "query": "牵引着水松浮标过水道时，要不要现在对准方向？",
+        "expected": [
+          "project-a/shoal/marker-drift.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "calibration-zero",
+    "notes": [],
+    "cases": [
+      {
+        "id": "zero-cooking",
+        "query": "绿豆粉和红薯淀粉做凉皮有何差别？",
+        "expected": [],
+        "unrelated": true
+      },
+      {
+        "id": "zero-music",
+        "query": "Can you explain the history of the concertina?",
+        "expected": [],
+        "unrelated": true
+      },
+      {
+        "id": "zero-meteorology",
+        "query": "请用白话解释暖锋是什么意思。",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  }
+]

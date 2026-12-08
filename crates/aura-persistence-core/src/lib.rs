@@ -6,6 +6,7 @@ pub mod import_report;
 pub mod operation;
 pub mod record;
 pub mod schema;
+pub mod storage_frame;
 
 /// Re-exported so a caller that must read an optional row does not need its own
 /// `rusqlite` dependency, which is optional in several crates.

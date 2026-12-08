@@ -1,0 +1,202 @@
+/* A kind keeps its colour whatever its size. Next to each other in this order the colours can be
+   told apart with any colour vision, on a light and on a dark surface. */
+.storage-uses [data-kind='sessions'] {
+  color: #2f5f9e;
+}
+.storage-uses [data-kind='execution'] {
+  color: #cf6a3c;
+}
+.storage-uses [data-kind='backups'] {
+  color: #0f9a8a;
+}
+.storage-uses [data-kind='memory'] {
+  color: #c08a1c;
+}
+.storage-uses [data-kind='window'] {
+  color: #a8559c;
+}
+.storage-uses [data-kind='worktrees'] {
+  color: #4f8a2c;
+}
+.storage-uses [data-kind='extensions'] {
+  color: #7a64c2;
+}
+.storage-uses [data-kind='other'] {
+  color: var(--idle-dot);
+}
+
+.storage-uses {
+  display: flex;
+  flex-direction: column;
+}
+.storage-uses-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(150px, 1fr) minmax(220px, 1fr);
+  align-items: center;
+  gap: clamp(16px, 2.4vw, 48px);
+}
+.storage-ring {
+  position: relative;
+  width: min(100%, 560px);
+  margin: 8px auto;
+}
+.storage-ring svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  transform: rotate(-90deg);
+}
+.storage-ring circle {
+  fill: none;
+  stroke-width: 28;
+}
+.storage-ring-bed {
+  stroke: var(--surface-selected);
+}
+.storage-ring-sweep {
+  stroke: #fff;
+  stroke-dasharray: 1;
+  animation: storage-sweep 1100ms cubic-bezier(0.5, 0.05, 0.15, 1) backwards;
+}
+.storage-ring circle.storage-ring-sweep {
+  stroke-width: 40;
+}
+@keyframes storage-sweep {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.storage-slice {
+  stroke: currentColor;
+  transition:
+    opacity 160ms ease,
+    stroke-width 160ms ease;
+}
+.storage-slice[data-pointed='false'] {
+  opacity: 0.28;
+}
+.storage-ring .storage-slice[data-pointed='true'] {
+  stroke-width: 34;
+}
+.storage-ring-words {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  margin: 0;
+  color: var(--ink);
+  text-align: center;
+  pointer-events: none;
+  animation: storage-words-in 500ms 350ms ease backwards;
+}
+.storage-ring-words strong {
+  font-family: var(--font-pixel);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 30px;
+  white-space: nowrap;
+}
+.storage-ring-words span {
+  color: var(--quiet);
+  font-size: var(--note-text, 12px);
+}
+@keyframes storage-words-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.storage-legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.storage-legend li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto 44px;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--row-h, 30px);
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--row-text, 12.5px);
+  transition: background 140ms ease;
+  animation: storage-row-in 420ms var(--ease-out) backwards;
+}
+.storage-legend li:last-child {
+  border-bottom: 0;
+}
+.storage-legend li[data-pointed='true'] {
+  background: color-mix(in srgb, var(--surface-hover) 60%, transparent);
+}
+.storage-legend i {
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+}
+.storage-legend span {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.storage-legend b {
+  color: var(--ink);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.storage-legend em {
+  color: var(--quiet);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.storage-legend li:nth-child(2) {
+  animation-delay: 60ms;
+}
+.storage-legend li:nth-child(3) {
+  animation-delay: 120ms;
+}
+.storage-legend li:nth-child(4) {
+  animation-delay: 180ms;
+}
+.storage-legend li:nth-child(5) {
+  animation-delay: 240ms;
+}
+.storage-legend li:nth-child(6) {
+  animation-delay: 300ms;
+}
+.storage-legend li:nth-child(7) {
+  animation-delay: 360ms;
+}
+.storage-legend li:nth-child(8) {
+  animation-delay: 420ms;
+}
+@keyframes storage-row-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+@media (min-width: 1560px) {
+  .storage-legend li {
+    min-height: 54px;
+  }
+}
+@media (max-width: 620px) {
+  .storage-uses-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .storage-ring {
+    width: 180px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .storage-ring-sweep,
+  .storage-ring-words,
+  .storage-legend li {
+    animation: none;
+  }
+}

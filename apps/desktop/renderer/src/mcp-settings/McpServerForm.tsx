@@ -1,5 +1,10 @@
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { McpPreview, McpRegistryView, McpServerConfig } from '@aura/contracts/generated';
+import { userMessage } from '../agent-session/user-message';
+import { AppIcon } from '../app-icons';
+import { FormRow, FormRows } from '../ui/FormRow';
+import { Segmented } from '../ui/Segmented';
+import { Stone } from '../ui/Stone';
 import { formatPairs, parsePairs } from './mcp-labels';
 import type { McpSecretInputHandle } from './McpSecretInput';
 import { HttpSignIn, SecretEnvironment } from './McpSignIn';
@@ -17,7 +22,6 @@ import {
   writeSecret,
 } from './mcp-sign-in-config';
 import { checkFailure, secretNotSaved } from './mcp-failure-words';
-import { userMessage } from '../agent-session/user-message';
 
 type Kind = 'stdio' | 'http';
 
@@ -40,7 +44,8 @@ export function McpServerForm({
   initial?: McpServerConfig | undefined;
   revision: number;
   onSaved: (registry: McpRegistryView, id: string) => void;
-  onCancel: () => void;
+  /** Back to the server that is being changed. */
+  onCancel?: (() => void) | undefined;
 }) {
   const stdio = initial?.transport.type === 'stdio' ? initial.transport : undefined;
   const http = initial?.transport.type === 'http' ? initial.transport : undefined;
@@ -67,7 +72,6 @@ export function McpServerForm({
   const [preview, setPreview] = useState<McpPreview>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const idHint = useId();
 
   const config = (authId = authSecretId, rows = secretRows): McpServerConfig => ({
     id: id.trim(),
@@ -154,173 +158,179 @@ export function McpServerForm({
 
   return (
     <form
-      className="mcp-form"
       aria-label={initial ? `编辑 ${initial.display_name}` : '添加 MCP 服务器'}
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <label>
-        服务器 ID
-        <input
-          value={id}
-          disabled={initial !== undefined}
-          placeholder="files"
-          aria-describedby={idHint}
-          onChange={(event) => setId(event.target.value)}
-        />
-      </label>
-      <small id={idHint}>小写字母、数字和 -，保存后不能修改。</small>
-      <label>
-        显示名
-        <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
-      </label>
-      <fieldset>
-        <legend>连接方式</legend>
-        <div className="mcp-choices">
-          <label>
-            <input
-              type="radio"
-              checked={kind === 'stdio'}
-              onChange={() => setKind('stdio')}
-              name="mcp-kind"
-            />
-            本机程序（stdio）
-          </label>
-          <label>
-            <input
-              type="radio"
-              checked={kind === 'http'}
-              onChange={() => setKind('http')}
-              name="mcp-kind"
-            />
-            HTTP 地址（Streamable HTTP）
-          </label>
-        </div>
-      </fieldset>
-      {kind === 'stdio' ? (
-        <>
-          <label>
-            命令
-            <input
-              value={command}
-              placeholder="C:\Tools\server.exe 或 npx"
-              onChange={(event) => setCommand(event.target.value)}
-            />
-          </label>
-          <label>
-            参数（每行一个）
-            <textarea rows={3} value={args} onChange={(event) => setArgs(event.target.value)} />
-          </label>
-          <label>
-            工作目录（可选）
-            <input value={directory} onChange={(event) => setDirectory(event.target.value)} />
-          </label>
-          <label>
-            环境变量（每行 名字=值，不要写密钥）
-            <textarea
-              rows={2}
-              value={environment}
-              onChange={(event) => setEnvironment(event.target.value)}
-            />
-          </label>
-          <SecretEnvironment
-            rows={secretRows}
-            onRows={setSecretRows}
-            inputs={secretInputs}
-            disabled={busy}
-          />
-        </>
-      ) : (
-        <>
-          <label>
-            地址
-            <input
-              value={url}
-              placeholder="https://example.com/mcp"
-              onChange={(event) => setUrl(event.target.value)}
-            />
-          </label>
-          <small>公网地址需要 https；本机或局域网的服务器写 IP 地址或 localhost。</small>
-          <label>
-            请求头（每行 名字: 值，不要写密钥）
-            <textarea
-              rows={2}
-              value={headers}
-              onChange={(event) => setHeaders(event.target.value)}
-            />
-          </label>
-          <HttpSignIn
-            mode={mode}
-            onMode={setMode}
-            header={authHeader}
-            onHeader={setAuthHeader}
-            clientId={clientId}
-            onClientId={setClientId}
-            scopes={scopes}
-            onScopes={setScopes}
-            saved={authSecretId !== undefined}
-            secret={authSecret}
-            disabled={busy}
-          />
-        </>
-      )}
-      <div className="mcp-form-row">
-        <label>
-          启动时限（秒）
+      <FormRows>
+        <FormRow hint="小写字母、数字和 -，保存后不能改" name="ID">
           <input
-            inputMode="numeric"
-            value={startup}
-            onChange={(event) => setStartup(event.target.value)}
+            className="small-field"
+            disabled={initial !== undefined}
+            placeholder="files"
+            title="小写字母、数字和 -，保存后不能改"
+            value={id}
+            onChange={(event) => setId(event.target.value)}
           />
-        </label>
-        <label>
-          调用时限（秒）
+        </FormRow>
+        <FormRow name="显示名">
           <input
-            inputMode="numeric"
-            value={call}
-            onChange={(event) => setCall(event.target.value)}
+            className="small-field"
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
           />
-        </label>
-      </div>
+        </FormRow>
+        <FormRow plain wide name="连接方式">
+          <Segmented<Kind>
+            label="连接方式"
+            options={[
+              ['stdio', '本机程序'],
+              ['http', 'HTTP'],
+            ]}
+            value={kind}
+            onChange={setKind}
+          />
+        </FormRow>
+        {kind === 'stdio' ? (
+          <>
+            <FormRow wide name="命令">
+              <input
+                className="small-field"
+                placeholder="C:\Tools\server.exe 或 npx"
+                value={command}
+                onChange={(event) => setCommand(event.target.value)}
+              />
+            </FormRow>
+            <FormRow wide name="参数">
+              <textarea
+                placeholder="每行一个"
+                rows={2}
+                value={args}
+                onChange={(event) => setArgs(event.target.value)}
+              />
+            </FormRow>
+            <FormRow wide name="工作目录">
+              <input
+                className="small-field"
+                placeholder="可选"
+                value={directory}
+                onChange={(event) => setDirectory(event.target.value)}
+              />
+            </FormRow>
+            <FormRow wide name="环境变量">
+              <textarea
+                placeholder="每行 名字=值，不要写密钥"
+                rows={2}
+                value={environment}
+                onChange={(event) => setEnvironment(event.target.value)}
+              />
+            </FormRow>
+            <SecretEnvironment
+              rows={secretRows}
+              onRows={setSecretRows}
+              inputs={secretInputs}
+              disabled={busy}
+            />
+          </>
+        ) : (
+          <>
+            <FormRow wide hint="公网地址要用 https；本机或局域网写 IP 或 localhost" name="地址">
+              <input
+                className="small-field"
+                placeholder="https://example.com/mcp"
+                title="公网地址要用 https；本机或局域网写 IP 或 localhost"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+              />
+            </FormRow>
+            <FormRow wide name="请求头">
+              <textarea
+                aria-label="请求头"
+                placeholder="每行 名字: 值，不要写密钥"
+                rows={2}
+                value={headers}
+                onChange={(event) => setHeaders(event.target.value)}
+              />
+            </FormRow>
+            <HttpSignIn
+              mode={mode}
+              onMode={setMode}
+              header={authHeader}
+              onHeader={setAuthHeader}
+              clientId={clientId}
+              onClientId={setClientId}
+              scopes={scopes}
+              onScopes={setScopes}
+              saved={authSecretId !== undefined}
+              secret={authSecret}
+              disabled={busy}
+            />
+          </>
+        )}
+      </FormRows>
       {preview ? (
-        <div className="mcp-preview" role="status" aria-label="检查结果">
+        <div aria-label="检查结果" className="mcp-check" role="status">
           {preview.problems.length ? (
-            <ul>
-              {preview.problems.map((problem) => (
-                <li key={problem}>{problem}</li>
-              ))}
-            </ul>
+            preview.problems.map((problem) => (
+              <p className="is-danger" key={problem}>
+                {problem}
+              </p>
+            ))
           ) : (
-            <p>配置可以使用。</p>
+            <p>可以使用</p>
           )}
           {preview.resolved_command ? (
             <p>
-              将运行：<code>{preview.resolved_command.path}</code>
+              将运行 <code>{preview.resolved_command.path}</code>
             </p>
           ) : preview.problems.length === 0 && kind === 'http' ? (
             <p>
-              将连接：<code>{url.trim()}</code>
+              将连接 <code>{url.trim()}</code>
             </p>
           ) : null}
         </div>
       ) : null}
       {error ? (
-        <p className="settings-inline-alert" role="alert">
+        <p className="field-validation-error" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="settings-card-actions">
-        <button type="submit" className="button is-primary" disabled={busy}>
-          保存
-        </button>
-        <button type="button" className="button" disabled={busy} onClick={() => void check()}>
-          检查
-        </button>
-        <button type="button" className="button is-ghost" disabled={busy} onClick={onCancel}>
-          取消
-        </button>
+      <div className="setting-row mcp-form-end">
+        <label>
+          启动时限
+          <input
+            className="small-field is-number"
+            aria-label="启动时限"
+            inputMode="numeric"
+            value={startup}
+            onChange={(event) => setStartup(event.target.value)}
+          />
+          秒
+        </label>
+        <label>
+          调用时限
+          <input
+            className="small-field is-number"
+            aria-label="调用时限"
+            inputMode="numeric"
+            value={call}
+            onChange={(event) => setCall(event.target.value)}
+          />
+          秒
+        </label>
+        <Stone busy={busy} disabled={busy} label="检查" onClick={() => void check()}>
+          <AppIcon name="bolt" />
+        </Stone>
+        {onCancel ? (
+          <Stone disabled={busy} label="取消" onClick={onCancel}>
+            <AppIcon name="arrow-left" />
+          </Stone>
+        ) : null}
+        <Stone submit disabled={busy} label="保存" tone="ink">
+          <AppIcon name="check" />
+        </Stone>
       </div>
     </form>
   );

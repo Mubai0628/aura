@@ -59,14 +59,26 @@ test('direct completion and nonzero exit are independent of background; read mor
     .mockResolvedValueOnce({ ok: true, value: { ...view, stdout: [99, 100], stdout_next: null } });
   render(<ShellExecutionDetails sessionId={session} callId={call} />);
   expect(await screen.findByText('调用已完成 · 退出码 7')).toBeTruthy();
-  expect(screen.getByText(/托管后台进程：仍在运行/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '读取更多已保存输出' }));
+  expect(screen.getByText(/^仍在运行，任务结束后可继续运行/u)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '读取更多输出' }));
   await screen.findByText('abcd');
   expect(readShellExecution.mock.calls[1]?.[0].input.stdout_offset).toBe(2);
   expect(readShellExecution.mock.calls[1]?.[0].input.tool_call_id).toBe(call);
   expect(stopShellExecution).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('实际提交的脚本快照'));
+  fireEvent.click(screen.getByText('实际提交的脚本'));
   expect(screen.getByText(/bootstrap/)).toBeTruthy();
+});
+test.each([
+  ['C:/work', 'C:/work'],
+  [String.raw`\\?\C:\ws\aura`, String.raw`C:\ws\aura`],
+  [String.raw`\\?\UNC\nas\share`, String.raw`\\nas\share`],
+])('the folder %s reads as Windows writes it', async (working_directory, shown) => {
+  readShellExecution.mockResolvedValue({
+    ok: true,
+    value: { ...view, command: { ...view.command, working_directory } },
+  });
+  render(<ShellExecutionDetails sessionId={session} callId={call} />);
+  expect(await screen.findByText(shown, { selector: 'code' })).toBeTruthy();
 });
 test('waiting and interruption never invent an exit code or keep showing execution', async () => {
   readShellExecution

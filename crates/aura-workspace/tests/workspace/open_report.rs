@@ -50,9 +50,7 @@ fn an_open_without_workspaces_reports_zero_installs() {
     assert_eq!(report.online_workspaces, 0);
     assert_eq!(report.catalog_entries, 0);
     assert_eq!(report.catalog_partitions, 0);
-    assert_eq!(report.repaired_paths, 0);
     assert_eq!(report.catalog_load_ms, 0);
-    assert_eq!(report.catalog_repair_ms, 0);
     assert_eq!(report.catalog_rebuild_ms, 0);
     assert_eq!(report.watcher_spawn_ms, 0);
     // The runtime itself was still opened: the total exists even when no stage ran.
@@ -89,12 +87,10 @@ fn a_cold_open_with_an_online_workspace_attributes_each_stage() {
         "the persisted catalog loaded at open: {} entries for {files} files",
         report.catalog_entries
     );
-    assert_eq!(report.repaired_paths, 0, "no unproven text exists in this store");
     // The stage spans are sequential inside the open, so their sum can never
     // exceed the total; a report that violates this is measuring wrong.
     let staged = report
         .catalog_load_ms
-        .saturating_add(report.catalog_repair_ms)
         .saturating_add(report.catalog_rebuild_ms)
         .saturating_add(report.watcher_spawn_ms);
     assert!(

@@ -4,6 +4,7 @@ use super::*;
 use aura_agent_domain::TurnTaskState;
 use aura_domain_common::*;
 use aura_model_domain::NormalizedModelOutput;
+use aura_persistence_core::event;
 use serde::{Deserialize, Serialize};
 
 const OPEN: &str = "model.memory_maintenance.opened";

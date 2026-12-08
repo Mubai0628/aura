@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile } from 'node:fs/promises';
@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { launch } from './s06/harness';
 import { expectSecureSurface } from './electron-shell/renderer-api';
+import { settingsPage } from './settings-page';
 
 /** The repository's HTTP test MCP server, requiring exactly `header` on every MCP request. */
 async function protectedServer(
@@ -39,15 +40,6 @@ function stored(secretId: string): boolean {
   return listed.toLowerCase().includes(`target=aura/mcp/secret/${secretId.toLowerCase()}`);
 }
 
-async function mcpSettings(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page
-    .locator('.settings-navigation')
-    .getByRole('button', { name: 'MCP', exact: true })
-    .click();
-  return page.getByRole('region', { name: 'MCP 设置' });
-}
-
 // eslint-disable-next-line no-empty-pattern -- real Electron/Core and the Windows Credential Manager (Aura's own record for a fresh secret, removed by the product at the end); the repo's HTTP MCP server on 127.0.0.1.
 test('L08 B5 Credential Manager: an HTTP server signs in with a secret that never leaves Aura', async ({}, info) => {
   test.skip(
@@ -64,25 +56,25 @@ test('L08 B5 Credential Manager: an HTTP server signs in with a secret that neve
   let secretId: string | undefined;
   try {
     await expectSecureSurface(page);
-    const settings = await mcpSettings(page);
+    const settings = await settingsPage(page, 'MCP');
     await settings.getByRole('button', { name: '添加服务器' }).click();
-    const form = settings.getByRole('form', { name: '添加 MCP 服务器' });
-    await form.getByLabel('服务器 ID').fill('web');
+    const form = page.getByRole('form', { name: '添加 MCP 服务器' });
+    await form.getByLabel('ID', { exact: true }).fill('web');
     await form.getByLabel('显示名').fill('测试密钥');
-    await form.getByLabel('HTTP 地址（Streamable HTTP）').check();
+    await form.getByRole('radio', { name: 'HTTP', exact: true }).click();
     await form.getByLabel('地址', { exact: true }).fill(url);
-    await form.getByLabel('密钥（Authorization: Bearer）').check();
+    await form.getByRole('radio', { name: 'Bearer', exact: true }).click();
     await form.getByLabel('密钥', { exact: true }).fill(secret);
     await form.getByRole('button', { name: '保存' }).click();
     const list = settings.getByRole('list', { name: 'MCP 服务器' });
     // The row's review opens the server's dialog with what trusting it covers.
-    await list.getByRole('button', { name: '查看并信任' }).click();
+    await list.getByRole('button', { name: '查看并信任 测试密钥' }).click();
     const server = page.getByRole('dialog', { name: '测试密钥' });
     await server
-      .getByRole('alertdialog', { name: '信任 测试密钥' })
+      .getByRole('region', { name: '信任 测试密钥' })
       .getByRole('button', { name: '信任并启用' })
       .click();
-    await expect(list).toContainText('可用 · 10 个工具', { timeout: 60_000 });
+    await expect(list).toContainText('10 个工具', { timeout: 60_000 });
     const registry = await page.evaluate(async () => window.aura.v1.listMcpServers({}));
     expect(JSON.stringify(registry)).not.toContain(secret);
     const transport = registry.ok ? registry.value.servers[0]?.config.transport : undefined;
@@ -94,10 +86,10 @@ test('L08 B5 Credential Manager: an HTTP server signs in with a secret that neve
     expect(stored(secretId as string)).toBe(true);
     expect((await readFile(marker, 'utf8')).includes('unauthorized')).toBe(false);
     // Removing the server removes its secret from the Credential Manager.
-    await server.getByRole('button', { name: '移除' }).click();
+    await server.getByRole('button', { name: '移除 测试密钥', exact: true }).click();
     await server
-      .getByRole('alertdialog', { name: '移除 测试密钥' })
-      .getByRole('button', { name: '移除' })
+      .getByRole('group', { name: /^移除 测试密钥？/u })
+      .getByRole('button', { name: '移除', exact: true })
       .click();
     await expect(settings.getByText('还没有 MCP 服务器', { exact: true })).toBeVisible();
     expect(stored(secretId as string)).toBe(false);

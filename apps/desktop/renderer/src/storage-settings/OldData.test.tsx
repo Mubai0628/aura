@@ -55,30 +55,21 @@ describe('设置 → 系统 → 存储 → 旧数据', () => {
     render(<OldData coreReady />);
     const region = await screen.findByRole('region', { name: '旧数据' });
     expect(boxes(region)).toEqual([true, true]);
-    const rows = within(region)
-      .getAllByRole('listitem')
-      .map((row) => row.textContent);
-    expect(rows[0]).toContain('早期版本的数据< 0.1 MB · 2026-09-01');
-    expect(rows[0]).toContain('C:\\Users\\me\\AppData\\Roaming\\Aura\\aura.toml');
-    expect(rows[1]).toContain('旧安装的数据 961d23db875 MB · 2026-09-24');
+    const rows = within(region).getAllByRole('listitem');
+    expect(rows[0]!.textContent).toContain('09-01< 0.1 MB');
+    expect(rows[0]!.textContent).toContain('C:\\Users\\me\\AppData\\Roaming\\Aura\\aura.toml');
+    expect(rows[1]!.textContent).toContain('旧安装的数据 961d23db');
+    expect(rows[1]!.textContent).toContain('09-24875 MB');
 
     await user.click(within(region).getByRole('checkbox', { name: /早期版本的数据/u }));
-    await user.click(within(region).getByRole('button', { name: '删除所选' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toContain('删除所选的旧数据？');
-    expect(dialog.textContent).toContain('共 875 MB');
-    expect(
-      within(dialog)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['旧安装的数据 961d23db875 MB']);
+    await user.click(within(region).getByRole('button', { name: '删除选中的旧数据' }));
+    expect(screen.getByText('删除 1 项旧数据（875 MB）？不能恢复')).toBeTruthy();
     expect(api.removeOldData).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole('button', { name: '删除' }));
+    await user.click(within(region).getByRole('button', { name: '删除' }));
     await waitFor(() => expect(api.removeOldData).toHaveBeenCalledWith({ ids: [NAMESPACE] }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(within(region).getAllByRole('listitem')).toHaveLength(1);
+    await waitFor(() => expect(within(region).getAllByRole('listitem')).toHaveLength(1));
     expect(boxes(region)).toEqual([false]);
-    expect(within(region).getByRole('button', { name: '删除所选' })).toHaveProperty(
+    expect(within(region).getByRole('button', { name: '删除选中的旧数据' })).toHaveProperty(
       'disabled',
       true,
     );
@@ -90,10 +81,8 @@ describe('设置 → 系统 → 存储 → 旧数据', () => {
     listed = [orphan];
     render(<OldData coreReady />);
     const region = await screen.findByRole('region', { name: '旧数据' });
-    await user.click(within(region).getByRole('button', { name: '删除所选' }));
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: '删除' }),
-    );
+    await user.click(within(region).getByRole('button', { name: '删除选中的旧数据' }));
+    await user.click(within(region).getByRole('button', { name: '删除' }));
     expect(await within(region).findByRole('status')).toHaveProperty(
       'textContent',
       '旧安装的数据 961d23db 正在使用，没有删',
@@ -120,10 +109,8 @@ describe('旧数据 that was not removed', () => {
     } as never);
     render(<OldData coreReady />);
     const region = await screen.findByRole('region', { name: '旧数据' });
-    await user.click(within(region).getByRole('button', { name: '删除所选' }));
-    await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: '删除' }),
-    );
+    await user.click(within(region).getByRole('button', { name: '删除选中的旧数据' }));
+    await user.click(within(region).getByRole('button', { name: '删除' }));
     expect((await within(region).findByRole('alert')).textContent).toBe(
       '旧数据没有删除（同时进行的操作太多），空间没有释放；请稍后重试。',
     );

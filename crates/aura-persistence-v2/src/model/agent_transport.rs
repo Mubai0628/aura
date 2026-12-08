@@ -5,7 +5,7 @@ use crate::agent::{history, turns};
 use aura_agent_domain::*;
 use aura_domain_common::*;
 use aura_model_domain::*;
-use aura_persistence_core::artifact;
+use aura_persistence_core::{artifact, event};
 
 pub fn owning_step(db: &Connection, id: ModelStepId) -> StoreResult<ModelStepId> {
     if super::memory_maintenance::authorize_model(db, id)? {
@@ -40,16 +40,7 @@ pub fn put_artifact(
     Ok(id)
 }
 pub fn attempt(db: &Connection, id: TransportAttemptId) -> StoreResult<TransportAttemptRecord> {
-    let raw: String = db.query_row(
-        "SELECT payload FROM transport_attempts WHERE id=?1",
-        [id.to_string()],
-        |r| r.get(0),
-    )?;
-    let value: TransportAttemptRecord = record::decode(&raw)?;
-    if value.id != id {
-        return Err(Error::Conflict);
-    }
-    Ok(value)
+    Ok(evidence::transport::read(db, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?.value)
 }
 pub fn record_attempt(
     tx: &Transaction<'_>,
@@ -81,16 +72,12 @@ pub fn record_attempt(
     {
         artifact::read(tx, id, &step.to_string())?;
     }
-    let previous: Option<String> = tx
-        .query_row(
-            "SELECT payload FROM transport_attempts WHERE id=?1",
-            [value.id.to_string()],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(raw) = previous {
-        let previous: TransportAttemptRecord = record::decode(&raw)?;
-        if previous == *value {
+    if let Some(stored) = evidence::transport::read(tx, value.id)? {
+        if stored.snapshot != frozen.id.to_string() {
+            return Err(Error::Conflict);
+        }
+        let previous = &stored.value;
+        if previous == value {
             return Ok(());
         }
         let mut immutable = value.clone();
@@ -101,7 +88,7 @@ pub fn record_attempt(
         immutable.finished_at = previous.finished_at;
         immutable.raw_stream_artifact_id = previous.raw_stream_artifact_id;
         immutable.failure_id = previous.failure_id;
-        if immutable != previous
+        if immutable != *previous
             || terminal(previous.state)
             || !transition(previous.state, value.state)
             || !monotonic(&previous.provider_request_id, &value.provider_request_id)
@@ -111,7 +98,7 @@ pub fn record_attempt(
         {
             return Err(Error::Conflict);
         }
-        record::changed(tx.execute("UPDATE transport_attempts SET state=?2,revision=revision+1,payload=?3 WHERE id=?1 AND payload=?4",params![value.id.to_string(),record::encode(&value.state)?,record::encode(value)?,raw])?)?;
+        evidence::transport::update(tx, &stored, value)?;
     } else {
         if value.state != TransportAttemptState::QueuedForEndpoint
             || value.first_byte_at.is_some()

@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { OldDataEntry, OldDataKind, OldDataRemoval } from '@aura/contracts/generated';
 
-import { ConfirmationDialog } from '../ConfirmationDialog';
+import { ToolIcon } from '../tool-icon';
+import { shortDay } from '../ui/dates';
+import { Item, Items } from '../ui/Items';
+import { GroupName, PageAlert } from '../ui/SettingsPage';
+import { Stone } from '../ui/Stone';
+import { Ask, Wipe } from '../ui/Wipe';
 import { oldDataNotRemoved } from './storage-words';
 import { storage } from './bridge';
 import { size } from './size';
@@ -18,13 +23,6 @@ function oldDataName(item: OldDataEntry): string {
   return short ? `${KIND_NAMES[item.kind]} ${short}` : KIND_NAMES[item.kind];
 }
 
-/** The day of the newest change, in this computer's time. */
-function day(timestamp: string): string {
-  const date = new Date(timestamp);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 /** What a removal did, one line each for what could not go. */
 function outcome(removal: OldDataRemoval, items: OldDataEntry[]): string[] {
   const name = (id: string) => {
@@ -38,7 +36,7 @@ function outcome(removal: OldDataRemoval, items: OldDataEntry[]): string[] {
 }
 
 /**
- * 设置 → 系统 → 存储 → 旧数据: what older versions and other installations left and nothing uses,
+ * 设置 → 存储 → 旧数据: what older versions and other installations left and nothing uses,
  * each with its size, the day it last changed and its folders; the ticked ones go after one
  * confirmation. Absent while there is none.
  */
@@ -49,7 +47,6 @@ export function OldData({ coreReady }: { coreReady: boolean }) {
   const [removing, setRemoving] = useState(false);
   const [notes, setNotes] = useState<string[]>([]);
   const [failure, setFailure] = useState<string>();
-  const titleId = useId();
 
   const show = useCallback((next: OldDataEntry[], ticked: boolean) => {
     setItems(next);
@@ -73,7 +70,7 @@ export function OldData({ coreReady }: { coreReady: boolean }) {
 
   if (!items || items.length === 0) {
     return notes.length > 0 ? (
-      <p className="settings-status-line" role="status">
+      <p className="page-note" role="status">
         {notes.join('；')}
       </p>
     ) : null;
@@ -110,75 +107,66 @@ export function OldData({ coreReady }: { coreReady: boolean }) {
   };
 
   return (
-    <section aria-label="旧数据" className="settings-card storage-old-data">
-      <div className="settings-card-heading">
-        <h3>旧数据</h3>
-      </div>
-      <ul className="storage-old-items">
+    <section aria-label="旧数据">
+      <Wipe
+        over={confirming}
+        other={
+          <Ask
+            busy={removing}
+            question={`删除 ${chosen.length} 项旧数据（${size(total)}）？不能恢复`}
+            yes="删除"
+            onNo={() => setConfirming(false)}
+            onYes={() => void remove()}
+          />
+        }
+      >
+        <GroupName name="旧数据" count={items.length}>
+          <Stone
+            disabled={removing || chosen.length === 0}
+            label="删除选中的旧数据"
+            tip="删除选中"
+            tone="danger"
+            onClick={() => setConfirming(true)}
+          >
+            <ToolIcon name="trash" size={16} />
+          </Stone>
+        </GroupName>
+      </Wipe>
+      <Items>
         {items.map((item) => (
-          <li key={item.id}>
-            <label>
+          <Item
+            code
+            key={item.id}
+            about={item.paths.join('\n')}
+            label={oldDataName(item)}
+            lead={
               <input
+                aria-label={oldDataName(item)}
                 checked={picked.has(item.id)}
                 disabled={removing}
                 onChange={(event) => toggle(item.id, event.target.checked)}
                 type="checkbox"
               />
-              <span>{oldDataName(item)}</span>
-              <span className="storage-old-meta">
-                {size(item.bytes)}
-                {item.modified_at ? ` · ${day(item.modified_at)}` : ''}
-              </span>
-            </label>
-            {item.paths.map((path) => (
-              <p className="storage-path" key={path}>
-                {path}
-              </p>
-            ))}
-          </li>
+            }
+            name={oldDataName(item)}
+            value={item.paths.join('；')}
+            tags={
+              <>
+                {item.modified_at ? (
+                  <span className="setting-value">{shortDay(item.modified_at)}</span>
+                ) : null}
+                <span className="tag">{size(item.bytes)}</span>
+              </>
+            }
+          />
         ))}
-      </ul>
+      </Items>
       {notes.length > 0 ? (
-        <p className="settings-status-line" role="status">
+        <p className="page-note" role="status">
           {notes.join('；')}
         </p>
       ) : null}
-      {failure === undefined ? null : (
-        <p className="settings-status-line" role="alert">
-          {failure}
-        </p>
-      )}
-      <div className="settings-card-actions">
-        <button
-          className="button is-small is-danger"
-          disabled={removing || chosen.length === 0}
-          onClick={() => setConfirming(true)}
-          type="button"
-        >
-          删除所选
-        </button>
-      </div>
-      {confirming ? (
-        <ConfirmationDialog
-          busy={removing}
-          confirmLabel="删除"
-          details={
-            <ul className="storage-move-parts">
-              {chosen.map((item) => (
-                <li key={item.id}>
-                  <span>{oldDataName(item)}</span>
-                  <span>{size(item.bytes)}</span>
-                </li>
-              ))}
-            </ul>
-          }
-          description={`共 ${size(total)}`}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => void remove()}
-          title="删除所选的旧数据？"
-          titleId={titleId}
-        />
-      ) : null}
+      {failure === undefined ? null : <PageAlert>{failure}</PageAlert>}
     </section>
   );
 }

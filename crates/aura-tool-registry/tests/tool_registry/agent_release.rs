@@ -8,7 +8,8 @@ fn closed_release_has_complete_unique_stable_identities() {
     assert_eq!(&generated, embedded.manifest());
     // The count is a completeness check on the closed release, so it moves when
     // the release legitimately gains or retires a tool and the entry is named below.
-    assert_eq!(generated.entries.len(), 135);
+    assert_eq!(generated.entries.len(), 134);
+    assert!(embedded.entry("memory.link").is_none());
     for (name, writes) in [
         ("peers.list", false),
         ("peers.dispatch", true),

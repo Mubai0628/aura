@@ -30,7 +30,7 @@ function Option({
 
 export function QueryQuestionBlock({
   disabled = false,
-  index,
+  titleId,
   question,
   query,
   sessionId,
@@ -38,7 +38,8 @@ export function QueryQuestionBlock({
   onDraft,
 }: {
   disabled?: boolean;
-  index: number;
+  /** The question itself, which stands above. */
+  titleId: string;
   question: QueryQuestion;
   query: UserQuery;
   sessionId: string;
@@ -53,13 +54,7 @@ export function QueryQuestionBlock({
   const choose = (value: QueryAnswerValue | undefined) =>
     onDraft({ ...draft, custom: false, value });
   return (
-    <fieldset className="agent-query-question" disabled={disabled}>
-      <legend>
-        <span className="agent-query-index" aria-hidden="true">
-          {index + 1}
-        </span>
-        <span className="agent-query-text">{question.text}</span>
-      </legend>
+    <fieldset aria-labelledby={titleId} className="agent-query-question" disabled={disabled}>
       {kind.type === 'text' ? (
         <textarea
           aria-label={`${question.text}（你的回答）`}
@@ -70,7 +65,7 @@ export function QueryQuestionBlock({
           value={draft.value?.answer === 'text' ? draft.value.text : ''}
         />
       ) : (
-        <div className="agent-query-options">
+        <>
           {kind.type === 'single_choice' || kind.type === 'multi_choice'
             ? kind.options.map((option) => (
                 <Option
@@ -132,7 +127,7 @@ export function QueryQuestionBlock({
               })
             }
           />
-        </div>
+        </>
       )}
       {draft.custom ? (
         <textarea

@@ -30,8 +30,14 @@ pub(super) async fn team(
     provider: &Provider,
 ) -> (crate::RuntimeState, SessionId, ModelProfileId) {
     let (runtime, session, model) = team_with_model(host, provider).await;
-    session_agent_controls::set_session_policy(&runtime, session, true).await;
+    allow_session_agents(&runtime, session).await;
     (runtime, session, model)
+}
+
+/// Lets the conversation's main agent start and message sub-agents of its own accord. The policy
+/// is off by default, and while it is off the main agent is offered neither tool.
+pub(super) async fn allow_session_agents(runtime: &crate::RuntimeState, session: SessionId) {
+    session_agent_controls::set_session_policy(runtime, session, true).await;
 }
 
 async fn team_with_model(

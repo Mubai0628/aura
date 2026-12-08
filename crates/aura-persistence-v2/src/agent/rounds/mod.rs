@@ -20,7 +20,7 @@ use aura_persistence_core::{PersistenceCoreError as Error, StoreResult};
 use rusqlite::Connection;
 
 pub use entries::Entry;
-pub use recall::{RecallHistoryHit, recall_user_sources};
+pub use recall::{RecallHistoryHit, recall_round_openings, recall_user_sources};
 pub use referred::recap_lines;
 pub use turns::Round;
 

@@ -8,7 +8,7 @@ import type {
   PackageToolSettingsV1,
   PackageVersionViewV1,
 } from '@aura/contracts/generated';
-import type { PackageCall } from './usePackages';
+import type { PackageAct, PackageCall } from './usePackages';
 import {
   CAPABILITY_TEXT,
   REASON_TEXT,
@@ -17,13 +17,14 @@ import {
   fingerprintPrefix,
   httpTarget,
 } from './package-text';
+import { GroupName } from '../ui/SettingsPage';
 import { SettingsForm } from './PackageSettingsForm';
 import { settingsNeeded } from './package-settings';
 
 interface Props {
   view: PackageVersionViewV1;
   call: PackageCall;
-  act: <T>(action: () => Promise<T | undefined>) => Promise<T | undefined>;
+  act: PackageAct;
   busy: boolean;
   onInstalled: () => void;
 }
@@ -101,55 +102,82 @@ export function PackageVersionReview({ view, call, act, busy, onInstalled }: Pro
     });
   return (
     <section aria-label="工具包版本" className="package-review">
-      <header className="tool-section-heading">
-        <div>
-          <h4>
-            {manifest.ui.display_name} <small>{manifest.package_version}</small>
-          </h4>
-          <p>
-            <code>{manifest.package_key}</code> · 指纹{' '}
-            <code>{fingerprintPrefix(preview.version.package_fingerprint.hex)}</code>
-          </p>
-        </div>
-        <span className="package-state">{STATE_TEXT[conformance.state]}</span>
-      </header>
+      <p className="page-note">
+        <code>{manifest.package_key}</code> {manifest.package_version} · 指纹{' '}
+        <code>{fingerprintPrefix(preview.version.package_fingerprint.hex)}</code>
+        <i
+          className="tag"
+          data-tone={
+            conformance.state === 'succeeded'
+              ? undefined
+              : conformance.state === 'failed'
+                ? 'danger'
+                : 'warning'
+          }
+        >
+          {STATE_TEXT[conformance.state]}
+        </i>
+      </p>
       {programs ? (
-        <div className="truth-notice" role="note">
+        <p className="package-warning" role="note">
           <AppIcon name="warning" />
-          <p>
-            这个包的代码会以你的 Windows
-            用户身份运行，与终端相同，不是沙箱。只安装你信任的作者提供的包。
-          </p>
-        </div>
+          这个包的代码会以你的 Windows
+          用户身份运行，与终端相同，不是沙箱。只安装你信任的作者提供的包。
+        </p>
       ) : null}
       {unsupported ? (
         <p role="alert">
           这个包有运行程序的工具声明了凭据。运行程序的工具不能使用 Aura 保存的凭据，因此不能安装。
         </p>
       ) : null}
-      <ul className="package-tools">
-        {manifest.tools.map((tool) => (
-          <ToolFacts
-            key={tool.tool_key}
-            tool={tool}
-            directory={preview.runtimes.find((runtime) => runtime.tool_key === tool.tool_key)}
-          />
-        ))}
-      </ul>
+      {manifest.tools.map((tool) => (
+        <ToolFacts
+          key={tool.tool_key}
+          directory={preview.runtimes.find((runtime) => runtime.tool_key === tool.tool_key)}
+          tool={tool}
+        />
+      ))}
       {settingsNeeded(manifest.tools) ? (
         <SettingsForm
           disabled={busy || running || prepared !== undefined}
+          settings={settings}
+          tools={manifest.tools}
           onChange={(next, valid) => {
             setSettings(next);
             setSettingsValid(valid);
           }}
-          settings={settings}
-          tools={manifest.tools}
         />
       ) : null}
       <ConformanceReport conformance={conformance} />
-      {prepared === undefined ? null : (
-        <div className="package-approval" role="dialog" aria-label="批准运行验证">
+      {prepared === undefined ? (
+        <div className="package-actions">
+          {running ? (
+            <button className="button" disabled={busy} type="button" onClick={cancel}>
+              取消验证
+            </button>
+          ) : (
+            <button
+              className={conformance.state === 'succeeded' ? 'button' : 'button is-primary'}
+              disabled={busy || unsupported || !settingsValid}
+              type="button"
+              onClick={prepare}
+            >
+              {conformance.state === 'not_run' ? '准备验证' : '重新验证'}
+            </button>
+          )}
+          {conformance.state === 'succeeded' && conformance.report_hash != null ? (
+            <button
+              className="button is-primary"
+              disabled={busy || unsupported}
+              type="button"
+              onClick={install}
+            >
+              安装：信任这个版本并启用
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <div aria-label="批准运行验证" className="package-approval" role="group">
           <p>
             验证会按包里声明的用例运行一次它的工具。运行程序的工具以你的身份在临时目录中运行；HTTP
             工具不会连接真实服务，由 Aura 在本机模拟回应。
@@ -161,38 +189,26 @@ export function PackageVersionReview({ view, call, act, busy, onInstalled }: Pro
               </li>
             ))}
           </ul>
-          <button disabled={busy} onClick={start} type="button">
-            批准并运行验证
-          </button>
-          <button disabled={busy} onClick={() => setPrepared(undefined)} type="button">
-            取消
-          </button>
+          <div className="package-actions">
+            <button
+              className="button"
+              disabled={busy}
+              type="button"
+              onClick={() => setPrepared(undefined)}
+            >
+              取消
+            </button>
+            <button className="button is-primary" disabled={busy} type="button" onClick={start}>
+              批准并运行验证
+            </button>
+          </div>
         </div>
       )}
-      <div className="package-actions">
-        {running ? (
-          <button disabled={busy} onClick={cancel} type="button">
-            取消验证
-          </button>
-        ) : (
-          <button
-            disabled={busy || unsupported || !settingsValid || prepared !== undefined}
-            onClick={prepare}
-            type="button"
-          >
-            {conformance.state === 'not_run' ? '准备验证' : '重新验证'}
-          </button>
-        )}
-        {conformance.state === 'succeeded' && conformance.report_hash != null ? (
-          <button disabled={busy || unsupported} onClick={install} type="button">
-            安装：信任这个版本并启用
-          </button>
-        ) : null}
-      </div>
     </section>
   );
 }
 
+/** What one tool of the package is for, where it runs and reaches, and what it may touch. */
 function ToolFacts({
   tool,
   directory,
@@ -206,25 +222,38 @@ function ToolFacts({
   const networked = tool.capability_requirements.some((capability) =>
     ['public_network_read', 'private_network_access', 'data_egress'].includes(capability),
   );
+  const facts: [string, string][] = [
+    [
+      '运行',
+      target === undefined
+        ? `以你的身份运行程序（${directory ? directoryText(directory.working_directory) : ''}）`
+        : `由 Aura 代发请求，只能访问 ${target}`,
+    ],
+    ...(target === undefined && networked
+      ? ([['联网', '由程序自行联网，Aura 不限定地址，按终端的联网规则询问']] as [string, string][])
+      : []),
+    ...(credential ? ([['凭据', '需要一个允许网站包含该地址的凭据']] as [string, string][]) : []),
+    [
+      '能力',
+      tool.capability_requirements.map((capability) => CAPABILITY_TEXT[capability]).join('、') ||
+        '无',
+    ],
+  ];
   return (
-    <li>
-      <strong>{tool.ui.display_name}</strong> <code>{tool.model.canonical_name}</code>
-      <p>{tool.model.description}</p>
-      <p>
-        {target === undefined
-          ? `运行方式：以你的身份运行程序（${directory ? directoryText(directory.working_directory) : ''}）`
-          : `运行方式：由 Aura 代发请求，只能访问 ${target}`}
-      </p>
-      {target === undefined && networked ? (
-        <p>联网：由程序自行联网，Aura 不限定地址，按终端的联网规则询问。</p>
-      ) : null}
-      {credential ? <p>凭据：需要绑定一个允许网站包含该地址的 Aura 工具凭据。</p> : null}
-      <p>
-        声明的能力：
-        {tool.capability_requirements.map((capability) => CAPABILITY_TEXT[capability]).join('、') ||
-          '无'}
-      </p>
-    </li>
+    <section aria-label={tool.ui.display_name}>
+      <GroupName name={tool.ui.display_name}>
+        <code>{tool.model.canonical_name}</code>
+      </GroupName>
+      <p className="page-note">{tool.model.description}</p>
+      <dl className="package-facts">
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

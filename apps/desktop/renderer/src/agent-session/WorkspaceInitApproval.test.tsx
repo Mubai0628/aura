@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { ApprovalPanel } from './ApprovalPanel';
+import { approvalDetails } from './approval-test';
 afterEach(cleanup);
 
 function install() {
@@ -54,7 +55,7 @@ function install() {
 test('the /init approval previews the exact files and offers one answer only', async () => {
   install();
   render(<ApprovalPanel sessionId="session" approvalId="approval" onChanged={() => {}} />);
-  expect(await screen.findByText(/一次写入以下 2 个文件/u)).toBeTruthy();
+  expect((await approvalDetails()).方式).toBe('全部写入或都不写；文件先被改动时不覆盖');
   expect(screen.getByText('新建 docs/agent-guides/style.md')).toBeTruthy();
   expect(screen.getByText('替换 AGENTS.md')).toBeTruthy();
   expect(screen.getByText(/# Repository Guidelines/u)).toBeTruthy();
@@ -63,7 +64,7 @@ test('the /init approval previews the exact files and offers one answer only', a
   expect(screen.getByRole('button', { name: '仅此一次' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '本会话允许' })).toBeNull();
   expect(screen.queryByRole('button', { name: '本工作区允许' })).toBeNull();
-  expect(screen.getByText(/不会成为本会话或工作区的后续写入授权/u)).toBeTruthy();
+  expect((await approvalDetails()).范围).toBe('只含列出的这一次改动，不会成为以后的写入授权');
 });
 
 test('a command save shows its two files, and a removal shows what goes, each answered once', async () => {
@@ -110,9 +111,12 @@ test('a command save shows its two files, and a removal shows what goes, each an
       { path: '.aura/commands/review/template.md', content: '请审查 $ARGUMENTS', previous: null },
     ],
   });
-  expect(await screen.findByText(/新建工作区命令 \/review/u)).toBeTruthy();
+  expect((await screen.findByText('/review')).tagName).toBe('CODE');
+  await approvalDetails();
   expect(screen.getByText('新建 .aura/commands/review/template.md')).toBeTruthy();
-  expect(screen.getByText(/以后每次保存或删除命令都会再询问/u)).toBeTruthy();
+  expect(screen.getByRole('button', { name: '仅此一次' }).getAttribute('aria-description')).toBe(
+    '只放行这一次，下次还会问',
+  );
   expect(screen.queryByRole('button', { name: '本会话允许' })).toBeNull();
   cleanup();
   await show('commands.delete', {
@@ -121,5 +125,8 @@ test('a command save shows its two files, and a removal shows what goes, each an
     manifest: 'name = "old"',
     template: '旧模板',
   });
-  expect(await screen.findByText(/删除工作区命令 \/old：移除 .aura\/commands\/old/u)).toBeTruthy();
+  expect(await approvalDetails()).toMatchObject({
+    删除: '整个文件夹 .aura/commands/old',
+    模板: '旧模板',
+  });
 });

@@ -10,8 +10,6 @@ import { fillBaseUrl, matchBaseUrl } from './base-url-template';
 /** The endpoint editor's draft: what it starts from and when it differs from what is saved. */
 export type EditorTarget = 'new' | string | undefined;
 export type DiscoveryModeChoice = ModelDiscoveryMode['type'];
-export type PendingDeletion =
-  { displayName: string; kind: 'endpoint' } | { displayName: string; kind: 'provider' };
 
 export const DEFAULT_TIMEOUTS: {
   connect_ms: number;

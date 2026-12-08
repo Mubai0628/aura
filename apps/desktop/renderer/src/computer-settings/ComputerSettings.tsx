@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type {
   ComputerControlSettings as Settings,
   ComputerControlSettingsSnapshot,
@@ -9,16 +9,18 @@ import type { ResultEnvelope } from '../../../shared/aura-api';
 import { userMessage } from '../agent-session/user-message';
 import { useDraftModelChoices } from '../agent-session/useDraftModelChoices';
 import { computerControl } from '../computer/bridge';
-import { ToggleSwitch } from '../ui/ToggleSwitch';
-import { AddedPrograms, AllowedPrograms } from './ProgramLists';
+import { AddTile } from '../ui/AddTile';
+import { Segmented } from '../ui/Segmented';
+import { SwitchRow, ValueRow } from '../ui/SettingRow';
+import { GroupName, PageAlert, Tile, TileGrid } from '../ui/SettingsPage';
 import { StopKeys } from './StopKeys';
 import './computer-settings.css';
 
 /** Where a new turn operates programs: on the user's desktop, or in a window of its own. */
-const MODES: readonly { value: ComputerMode; label: string }[] = [
-  { value: 'foreground', label: '前台' },
-  { value: 'child_session', label: '小窗' },
-];
+const MODES = [
+  ['foreground', '前台'],
+  ['child_session', '小窗'],
+] as const satisfies readonly (readonly [ComputerMode, string])[];
 
 /** The longest edges a screenshot may be given, in pixels; Core takes 640 to 3840. */
 const LONG_EDGES = [1024, 1568, 2048, 2560, 3840] as const;
@@ -26,16 +28,17 @@ const LONG_EDGES = [1024, 1568, 2048, 2560, 3840] as const;
 const UNREADABLE = '读不到电脑操控的设置，请重试。';
 const NOT_SAVED = '电脑操控的设置没有保存，请重试。';
 
-type Switch = 'enabled' | 'paint_others' | 'clipboard' | 'system_keys';
+const MODELS = [
+  ['all', '能看图的'],
+  ['named', '指定'],
+] as const;
 
-const SWITCHES: readonly { field: Exclude<Switch, 'enabled'>; label: string; group: string }[] = [
-  { field: 'paint_others', label: '截图时涂掉其他程序', group: '截图' },
-  { field: 'clipboard', label: '允许使用剪贴板', group: '输入' },
-  { field: 'system_keys', label: '允许系统组合键', group: '输入' },
-];
+/** The last part of a path, the way the list names a program added without a name. */
+const fileName = (path: string) =>
+  path.slice(Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1);
 
 /**
- * 设置 → 电脑操控: the switch, where new turns operate programs and the keys that take over,
+ * 设置 → 高级功能 → 电脑操控: the switch, where new turns operate programs and the keys that take over,
  * the programs every conversation operates without asking, the programs added by path, what a
  * screenshot shows, what input may use, and which models get the tools.
  */
@@ -43,11 +46,9 @@ export function ComputerSettings({ coreReady }: { coreReady: boolean }) {
   const [snapshot, setSnapshot] = useState<ComputerControlSettingsSnapshot>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
-  // 指定的模型 chosen before any model is ticked: nothing changes until one is.
+  // 指定 chosen before any model is ticked: nothing changes until one is.
   const [naming, setNaming] = useState(false);
   const models = useDraftModelChoices();
-  const sizeId = useId();
-  const modeId = useId();
 
   const show = useCallback((result: ResultEnvelope<ComputerControlSettingsSnapshot>) => {
     if (result.ok) {
@@ -115,161 +116,138 @@ export function ComputerSettings({ coreReady }: { coreReady: boolean }) {
     settings && !LONG_EDGES.some((edge) => edge === settings.screenshot_long_edge)
       ? [...LONG_EDGES, settings.screenshot_long_edge].sort((a, b) => a - b)
       : LONG_EDGES;
-  const toggle = (field: Switch, label: string) => (
-    <label className="computer-settings-toggle" key={field}>
-      <ToggleSwitch
-        checked={settings?.[field]}
-        disabled={!ready}
-        label={label}
-        onCheckedChange={(checked) => void save({ [field]: checked })}
-      />
-      <span>{label}</span>
-    </label>
+  const toggle = (
+    field: 'paint_others' | 'clipboard' | 'system_keys',
+    name: string,
+    hint?: string,
+  ) => (
+    <SwitchRow
+      checked={settings?.[field]}
+      disabled={!ready}
+      hint={hint}
+      name={name}
+      onChange={(checked) => void save({ [field]: checked })}
+    />
   );
+  const allowed = settings?.always_allowed ?? [];
+  const added = settings?.added ?? [];
   return (
-    <div className="settings-page computer-settings">
-      <div className="settings-content-heading">
-        <div>
-          <h2>电脑操控</h2>
-        </div>
-      </div>
-      {coreReady ? null : (
-        <p className="settings-status-line" role="status">
-          Core 尚未就绪，电脑操控设置暂不可用。
-        </p>
-      )}
-      <section aria-label="电脑操控开关" className="settings-surface">
-        {toggle('enabled', '电脑操控')}
-      </section>
-      <section aria-label="操控方式" className="settings-surface computer-settings-group">
-        <label className="computer-settings-size" htmlFor={modeId}>
-          <span>操控方式</span>
-          <select
+    <section aria-label="电脑操控">
+      <GroupName name="电脑操控" />
+      <TileGrid>
+        <Tile name="操控">
+          <SwitchRow
+            checked={settings?.enabled}
             disabled={!ready}
-            id={modeId}
-            onChange={(event) => void save({ mode: event.target.value as ComputerMode })}
-            value={settings?.mode ?? 'foreground'}
-          >
-            {MODES.map((mode) => (
-              <option key={mode.value} value={mode.value}>
-                {mode.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <StopKeys
-          key={settings?.pip_stop_keys ?? 'Ctrl+Alt+Q'}
-          value={settings?.pip_stop_keys ?? 'Ctrl+Alt+Q'}
-          disabled={!ready}
-          save={(keys) => save({ pip_stop_keys: keys })}
-        />
-      </section>
-      <section aria-label="程序" className="settings-surface computer-settings-programs">
-        <AllowedPrograms
-          apps={settings?.always_allowed ?? []}
-          disabled={!ready}
-          onChange={(apps) => save({ always_allowed: apps })}
-        />
-        <AddedPrograms
-          apps={settings?.added ?? []}
-          disabled={!ready}
-          onChange={(apps) => save({ added: apps })}
-        />
-      </section>
-      {(['截图', '输入'] as const).map((group) => (
-        <section
-          aria-label={group}
-          className="settings-surface computer-settings-group"
-          key={group}
-        >
-          <h4>{group}</h4>
-          {SWITCHES.filter((one) => one.group === group).map((one) => toggle(one.field, one.label))}
-          {group === '截图' ? (
-            <label className="computer-settings-size" htmlFor={sizeId}>
-              <span>截图长边</span>
-              <select
-                disabled={!ready}
-                id={sizeId}
-                onChange={(event) =>
-                  void save({ screenshot_long_edge: Number(event.target.value) })
-                }
-                value={settings?.screenshot_long_edge ?? 1568}
-              >
-                {sizes.map((edge) => (
-                  <option key={edge} value={edge}>
-                    {`${edge} 像素`}
-                  </option>
-                ))}
-              </select>
-            </label>
+            label="启用电脑操控"
+            name="启用"
+            onChange={(enabled) => void save({ enabled })}
+          />
+          <ValueRow name="操控方式" hint="在你的桌面上，或在单独的小窗里">
+            <Segmented
+              disabled={!ready}
+              label="操控方式"
+              options={MODES}
+              value={settings && (settings.mode ?? 'foreground')}
+              onChange={(mode) => void save({ mode })}
+            />
+          </ValueRow>
+          <StopKeys
+            disabled={!ready}
+            save={(keys) => save({ pip_stop_keys: keys })}
+            value={settings?.pip_stop_keys ?? 'Ctrl+Alt+Q'}
+          />
+          <ValueRow name="可用的模型">
+            <Segmented
+              disabled={!ready}
+              label="可用的模型"
+              options={MODELS}
+              value={settings && (named ? 'named' : 'all')}
+              onChange={(choice) => {
+                setNaming(choice === 'named');
+                if (choice === 'all' && settings?.models.length) void save({ models: [] });
+              }}
+            />
+          </ValueRow>
+          {named ? (
+            <ul aria-label="指定的模型" className="computer-models">
+              {models.choices.map((model) => {
+                const ticked = settings?.models.includes(model.id) ?? false;
+                return (
+                  <li key={model.id}>
+                    <label>
+                      <input
+                        checked={ticked}
+                        disabled={!ready}
+                        type="checkbox"
+                        onChange={() => {
+                          const current = settings?.models ?? [];
+                          const next = ticked
+                            ? current.filter((id) => id !== model.id)
+                            : [...current, model.id];
+                          // None ticked is what 能看图的 means, and the page says so.
+                          if (next.length === 0) setNaming(false);
+                          void save({ models: next });
+                        }}
+                      />
+                      <span className="setting-row-name">{model.label}</span>
+                      <span className="setting-value">{model.provider}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
           ) : null}
-        </section>
-      ))}
-      <section aria-label="可用的模型" className="settings-surface computer-settings-group">
-        <h4>可用的模型</h4>
-        <label className="computer-settings-choice">
-          <input
-            checked={!named}
-            disabled={!ready}
-            name="computer-models"
-            onChange={() => {
-              setNaming(false);
-              if ((settings?.models.length ?? 0) > 0) void save({ models: [] });
-            }}
-            type="radio"
-          />
-          <span>能看图的模型</span>
-        </label>
-        <label className="computer-settings-choice">
-          <input
-            checked={named}
-            disabled={!ready}
-            name="computer-models"
-            onChange={() => setNaming(true)}
-            type="radio"
-          />
-          <span>指定的模型</span>
-        </label>
-        {named ? (
-          <ul className="computer-settings-models">
-            {models.choices.map((model) => {
-              const ticked = settings?.models.includes(model.id) ?? false;
-              return (
-                <li key={model.id}>
-                  <label>
-                    <input
-                      checked={ticked}
-                      disabled={!ready}
-                      onChange={() => {
-                        const current = settings?.models ?? [];
-                        const next = ticked
-                          ? current.filter((id) => id !== model.id)
-                          : [...current, model.id];
-                        // None ticked is what 能看图的模型 means, and the page says so.
-                        if (next.length === 0) setNaming(false);
-                        void save({ models: next });
-                      }}
-                      type="checkbox"
-                    />
-                    <span>{model.label}</span>
-                    <small>{model.provider}</small>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-      </section>
+        </Tile>
+        <Tile name="截图与输入">
+          {toggle('paint_others', '涂掉其他程序', '截图里只留下正在操控的程序')}
+          <ValueRow name="截图长边" hint="单位是像素">
+            <select
+              aria-label="截图长边"
+              className="small-field"
+              disabled={!ready}
+              value={settings?.screenshot_long_edge ?? ''}
+              onChange={(event) => void save({ screenshot_long_edge: Number(event.target.value) })}
+            >
+              {sizes.map((edge) => (
+                <option key={edge} value={edge}>
+                  {edge}
+                </option>
+              ))}
+            </select>
+          </ValueRow>
+          {toggle('clipboard', '剪贴板', '模型可以读写剪贴板')}
+          {toggle('system_keys', '系统组合键', '例如 Alt+Tab 和 Win 键')}
+        </Tile>
+        <AddTile
+          disabled={!ready}
+          items={allowed.map((app) => ({ id: app.app_id, name: app.name }))}
+          name="总是允许的程序"
+          onRemove={(id) =>
+            void save({ always_allowed: allowed.filter((app) => app.app_id !== id) })
+          }
+        />
+        <AddTile
+          disabled={!ready}
+          field="程序路径"
+          items={added.map((app) => ({ id: app.path, name: app.name ?? fileName(app.path) }))}
+          name="手动添加的程序"
+          such={'C:\\Tools\\viewer.exe'}
+          onAdd={(text) => save({ added: [...added, { path: text.replace(/^"(.*)"$/u, '$1') }] })}
+          onRemove={(path) => void save({ added: added.filter((app) => app.path !== path) })}
+        />
+      </TileGrid>
+      {coreReady ? null : <p className="page-note">Core 尚未就绪，电脑操控设置暂不可用。</p>}
       {error !== undefined || snapshot?.issue ? (
-        <p className="settings-status-line" role="alert">
+        <PageAlert>
           {error ?? snapshot?.issue}
           {snapshot === undefined ? (
             <button className="button is-small" onClick={() => void read()} type="button">
               重试
             </button>
           ) : null}
-        </p>
+        </PageAlert>
       ) : null}
-    </div>
+    </section>
   );
 }

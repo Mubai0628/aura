@@ -76,26 +76,21 @@ impl Purger {
         archiving: bool,
     ) -> anyhow::Result<()> {
         self.summary(session).await?;
-        let busy = self
+        let (busy, copied) = self
             .store
             .read(StoreStep::operation("session.lifecycle.check"), move |db| {
-                session_purge::busy(db, session)
+                let busy = session_purge::busy(db, session)?;
+                let copied = !busy
+                    && !archiving
+                    && aura_persistence_v2::agent::branch::copying_from(db, session)?;
+                Ok((busy, copied))
             })
             .await?;
         anyhow::ensure!(!busy, "session.busy: 这个会话还有任务在运行，请先停止当前任务。");
-        if !archiving {
-            // A branch still copying this conversation's history reads it.
-            let copied = self
-                .store
-                .read(StoreStep::operation("session.lifecycle.branch_copy"), move |db| {
-                    aura_persistence_v2::agent::branch::copying_from(db, session)
-                })
-                .await?;
-            anyhow::ensure!(
-                !copied,
-                "session.branch_copying: 有一个分支还在从这个会话复制历史，复制完成后再删除。"
-            );
-        }
+        anyhow::ensure!(
+            !copied,
+            "session.branch_copying: 有一个分支还在从这个会话复制历史，复制完成后再删除。"
+        );
         if archiving && let Some(commands) = &self.commands {
             anyhow::ensure!(
                 commands.process_list(session).await?.processes.is_empty(),
@@ -110,7 +105,11 @@ impl Purger {
         session: SessionId,
         archived: bool,
     ) -> anyhow::Result<SessionSummary> {
-        self.registry(move |p| p.set_session_archived(session, archived)).await
+        let summary = self.registry(move |p| p.set_session_archived(session, archived)).await?;
+        if let Some(agent) = &self.agent {
+            agent.memory_source_archive_changed();
+        }
+        Ok(summary)
     }
 
     /// Hides the Session, then deletes everything Aura holds for it on its own task: the route

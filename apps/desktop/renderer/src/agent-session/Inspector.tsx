@@ -57,7 +57,36 @@ export function Inspector({
   const thisStep = hit ? share(hit.cached, hit.input) : input == null ? '未完成' : '未报告';
   // Without the conversation's figures (an older Core), the step's own.
   const shownCache = total ? { cached: total.cached_input_tokens, input: total.input_tokens } : hit;
-  const largestSection = Math.max(1, ...projection.sections.map((s) => s.estimated_tokens));
+  const sections = projection.sections.flatMap((section) => {
+    const personal = section.personal_instructions_tokens ?? 0;
+    const standing = section.standing_memory_tokens ?? 0;
+    const associated = section.association_tokens ?? 0;
+    return [
+      ...(personal > 0
+        ? [{ key: 'personal-instructions', label: '个人指令', tokens: personal, changed: false }]
+        : []),
+      {
+        key: String(section.physical_ordinal),
+        label: SECTION_LABELS[section.kind] ?? section.kind,
+        tokens: Math.max(0, section.estimated_tokens - personal - standing - associated),
+        changed: section.changed_from_previous_step,
+      },
+      ...(standing > 0
+        ? [{ key: 'standing-memory', label: '常驻记忆', tokens: standing, changed: false }]
+        : []),
+      ...(associated > 0
+        ? [
+            {
+              key: 'association',
+              label: '关联内容',
+              tokens: associated,
+              changed: section.changed_from_previous_step,
+            },
+          ]
+        : []),
+    ];
+  });
+  const largestSection = Math.max(1, ...sections.map((section) => section.tokens));
   const tools = [...projection.tools].sort((a, b) => b.estimated_tokens - a.estimated_tokens);
   const shownTools = tools.slice(0, TOP_TOOLS);
   const otherTools = tools.slice(TOP_TOOLS);
@@ -119,25 +148,19 @@ export function Inspector({
       {projection.sections.length ? (
         <PixelCard title="模块">
           <ol className="pixel-rows">
-            {projection.sections.map((section) => (
-              <li key={section.physical_ordinal}>
+            {sections.map((section) => (
+              <li key={section.key}>
                 <span className="pixel-row-name">
-                  {SECTION_LABELS[section.kind] ?? section.kind}
-                  {section.changed_from_previous_step ? (
+                  {section.label}
+                  {section.changed ? (
                     <span aria-label="与上一步不同" className="pixel-changed" role="img" />
                   ) : null}
                 </span>
                 <PixelBar
-                  cells={pixelCells(
-                    [{ key: 'part', value: section.estimated_tokens }],
-                    largestSection,
-                    16,
-                  )}
-                  label={`${SECTION_LABELS[section.kind] ?? section.kind} ${amount(
-                    section.estimated_tokens,
-                  )}`}
+                  cells={pixelCells([{ key: 'part', value: section.tokens }], largestSection, 16)}
+                  label={`${section.label} ${amount(section.tokens)}`}
                 />
-                <b>{amount(section.estimated_tokens)}</b>
+                <b>{amount(section.tokens)}</b>
               </li>
             ))}
           </ol>

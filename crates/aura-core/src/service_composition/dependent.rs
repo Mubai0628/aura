@@ -50,7 +50,7 @@ pub(crate) async fn open_dependent_services(
         options.runtime_instance_id,
         max_concurrent_tool_calls,
     )?);
-    agent_execution.control_resources.register_runtime(settings.paths(), release);
+    agent_execution.register_runtime(settings.paths(), release);
     // P04's security authority is its own capability. When the Security or
     // Aura domain is damaged it is refused with its real reason instead of
     // aborting Core.

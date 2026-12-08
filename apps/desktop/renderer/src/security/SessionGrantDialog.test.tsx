@@ -63,7 +63,7 @@ test.each(['close', 'backdrop', 'escape'])(
     await user.click(trigger);
     const dialog = screen.getByRole('dialog', { name: '会话授权管理' });
     expect(dialog).toBeTruthy();
-    if (method === 'close') await user.click(screen.getByRole('button', { name: '关闭授权管理' }));
+    if (method === 'close') await user.click(screen.getByRole('button', { name: '关闭' }));
     else if (method === 'backdrop') fireEvent.mouseDown(dialog.closest('.modal-backdrop')!);
     else await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -125,7 +125,7 @@ test('switching sessions does not keep the previous directory grants', async () 
   expect(screen.queryByText(/only-a/)).toBeNull();
   // Scoped to the directory list: the Native consent section has its own loading
   // status, and a switch has to clear both.
-  expect(screen.getByText('正在读取授权…')).toBeTruthy();
+  expect(screen.getByText('正在读取目录与工作区授权…')).toBeTruthy();
   release?.();
 });
 
@@ -145,10 +145,8 @@ test('a failed directory grant read is not shown as an empty list', async () => 
     grants: [],
   } as unknown as ReturnType<typeof useSecurityControl>;
   render(<SessionGrantDialog security={security} sessionId="session" onClose={() => undefined} />);
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    '目录授权没有读到，请点“重试”。 重试',
-  );
-  expect(screen.queryByText('当前没有可撤销的持久授权。')).toBeNull();
+  expect((await screen.findByRole('alert')).textContent).toBe('目录授权没有读到，请点“重试”。');
+  expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
 });
 
 test('an in-force Native session consent is listed and can be withdrawn', async () => {
@@ -204,12 +202,11 @@ test('an in-force Native session consent is listed and can be withdrawn', async 
   render(<SessionGrantDialog security={security} sessionId="session" onClose={() => undefined} />);
   const withdraw = await screen.findByRole('button', { name: '撤销 Shell 运行批准' });
   expect(screen.getByText(/PowerShell 与 CMD/)).toBeTruthy();
-  expect(screen.getByText(/首次批准：PowerShell/)).toBeTruthy();
-  // The dialog says only what a withdrawal reaches; no explanations.
+  expect(screen.getByText(/首次批准 PowerShell/)).toBeTruthy();
+  // No explanations.
   expect(
     screen.queryByText(/管理当前会话可使用的授权|按旧规则保留为历史记录|模式切换后仍有效/u),
   ).toBeNull();
-  expect(screen.getByText('撤销工作区授权也会影响该工作区的其他会话。')).toBeTruthy();
   fireEvent.click(withdraw);
   expect(revoked).toEqual(['grant-native']);
   expect(
@@ -265,7 +262,7 @@ test('a consent approved for one Shell names the whole covered range', async () 
   render(<SessionGrantDialog security={security} sessionId="session" onClose={() => undefined} />);
   expect(await screen.findByText(/PowerShell 与 CMD/)).toBeTruthy();
   // The tool the user confirmed is named separately from the range it covers.
-  expect(screen.getByText(/首次批准：CMD/)).toBeTruthy();
+  expect(screen.getByText(/首次批准 CMD/)).toBeTruthy();
 });
 
 test('a revoked Native session consent is shown without a withdrawal button', async () => {
@@ -357,7 +354,7 @@ test('a consent from an earlier Core run reads as superseded, never as pending',
     grants: [],
   } as unknown as ReturnType<typeof useSecurityControl>;
   render(<SessionGrantDialog security={security} sessionId="session" onClose={() => undefined} />);
-  expect(await screen.findByText(/已失效（Core 已重启）/)).toBeTruthy();
+  expect(await screen.findByText(/已失效，Core 已重启/)).toBeTruthy();
   expect(screen.queryByText('尚未生效')).toBeNull();
   expect(screen.queryByRole('button', { name: '撤销 Shell 运行批准' })).toBeNull();
 });
@@ -398,10 +395,9 @@ test('a directory grant says what it allows and until when, in words', async () 
   } as unknown as ReturnType<typeof useSecurityControl>;
   render(<SessionGrantDialog security={security} sessionId="session" onClose={() => undefined} />);
   expect(
-    await screen.findByText(
-      'D:\\Docs · 该目录及其下内容 · 本会话，至 16:00 · 读取、写入、发给模型',
-    ),
+    await screen.findByText('目录及其下内容 · 本会话，至 16:00 · 读取、写入、发给模型'),
   ).toBeTruthy();
+  expect(screen.getByText('D:\\Docs')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '撤销目录授权' }));
   expect(
     await screen.findByText('目录授权没有撤销，这个目录仍可访问；列表已重新读取，请核对后再撤销。'),
@@ -474,4 +470,18 @@ test('a Shell approval row reads in words, and a withdrawal without an answer ca
   fireEvent.click(screen.getByRole('button', { name: '撤销 Shell 运行批准' }));
   await waitFor(() => expect(commands).toHaveLength(2));
   expect(commands[1]).toBe(commands[0]);
+});
+
+test('a withdrawal that reaches the workspace says so on its button', async () => {
+  const grants = [{ id: 'grant', revoked_at: null, capabilities: ['git_write'] }];
+  const security = {
+    permission: { session_id: 'session' },
+    loading: false,
+    grants,
+  } as unknown as ReturnType<typeof useSecurityControl>;
+  render(<SessionGrantDialog security={security} sessionId="session" onClose={() => undefined} />);
+  expect(await screen.findByText('修改 Git 仓库')).toBeTruthy();
+  const withdraw = screen.getByRole('button', { name: '撤销' });
+  expect(withdraw.getAttribute('aria-description')).toBe('也影响这个工作区的其他会话');
+  expect(withdraw.dataset.tip).toBe('撤销，也影响这个工作区的其他会话');
 });

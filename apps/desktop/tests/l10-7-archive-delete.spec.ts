@@ -65,10 +65,7 @@ async function archivePage(page: Page) {
   if (!(await navigation.isVisible()))
     await page.getByRole('button', { name: '设置', exact: true }).click();
   await navigation.getByRole('button', { name: '归档', exact: true }).click();
-  return {
-    workspaces: page.getByRole('region', { name: '已归档的工作区' }),
-    sessions: page.getByRole('region', { name: '已归档的会话' }),
-  };
+  return page.getByRole('region', { name: '归档' });
 }
 
 // eslint-disable-next-line no-empty-pattern -- real Electron/Core, isolated data root, scripted loopback model only.
@@ -113,9 +110,9 @@ test('L10.7 a conversation is archived, restored and deleted; a removed Workspac
     await page.getByRole('menuitem', { name: '归档会话' }).click();
     await expect(menu(title)).toHaveCount(0);
     const archive = await archivePage(page);
-    await expect(archive.sessions).toContainText(title);
-    await archive.sessions.getByRole('button', { name: '恢复' }).click();
-    await expect(archive.sessions).toContainText('没有归档的会话。');
+    await archive.getByRole('checkbox', { name: `会话 ${title}` }).check();
+    await archive.getByRole('button', { name: '恢复选中的归档' }).click();
+    await expect(archive).toContainText('没有归档');
     await page.getByRole('button', { name: '返回会话' }).click();
     await expect(menu(title)).toBeVisible();
     expect(traces(v2, MARKER).length).toBeGreaterThan(0);
@@ -134,12 +131,14 @@ test('L10.7 a conversation is archived, restored and deleted; a removed Workspac
     await expect(menu(title)).toHaveCount(0);
     // In 设置 → 归档 it is asked first, then nothing of the conversation is left in either store.
     const shelved = await archivePage(page);
-    await shelved.sessions.getByRole('button', { name: '删除' }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toContainText('无法恢复');
-    await dialog.getByRole('button', { name: '删除会话' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(shelved.sessions).toContainText('没有归档的会话。');
+    await shelved.getByRole('checkbox', { name: `会话 ${title}` }).check();
+    // The answer comes up under the pointer: a double click asks, it does not answer.
+    await shelved.getByRole('button', { name: '永久删除选中的归档' }).dblclick();
+    await expect(shelved.getByRole('group', { name: '永久删除 1 个会话？不能恢复' })).toBeVisible();
+    await page.waitForTimeout(700);
+    expect((await projection(page)).sessions.map((s) => s.session_id)).toContain(session);
+    await shelved.getByRole('button', { name: '确认永久删除' }).click();
+    await expect(shelved).toContainText('没有归档');
     await page.getByRole('button', { name: '返回会话' }).click();
     await expect(menu(title)).toHaveCount(0);
     expect((await projection(page)).sessions.map((s) => s.session_id)).toEqual([kept]);
@@ -156,12 +155,11 @@ test('L10.7 a conversation is archived, restored and deleted; a removed Workspac
     await page.getByRole('menuitem', { name: '归档工作区' }).click();
     await expect(menu('L10.7 归档')).toHaveCount(0);
     const shelf = await archivePage(page);
-    await expect(shelf.workspaces).toContainText('L10.7 归档');
-    await shelf.workspaces.getByRole('button', { name: '删除' }).click();
-    await expect(dialog).toContainText('.memories');
-    await dialog.getByRole('button', { name: '删除工作区' }).click();
-    await expect(dialog).toHaveCount(0, { timeout: 60_000 });
-    await expect(shelf.workspaces).toContainText('没有归档的工作区。');
+    await shelf.getByRole('checkbox', { name: '工作区 L10.7 归档' }).check();
+    await shelf.getByRole('button', { name: '永久删除选中的归档' }).click();
+    await expect(shelf.getByTitle(/\.memories/u)).toBeVisible();
+    await shelf.getByRole('button', { name: '确认永久删除' }).click();
+    await expect(shelf).toContainText('没有归档', { timeout: 60_000 });
     const after = await projection(page);
     expect(after.workspaces.map((w) => w.workspace_id)).not.toContain(workspaceId);
     expect(after.sessions).toEqual([]);

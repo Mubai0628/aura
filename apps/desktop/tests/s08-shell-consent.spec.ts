@@ -64,6 +64,7 @@ test('S08 run and network Session answers survive Core restart, both mode direct
     expect(initial.requested_capabilities).toEqual(['process_execute']);
     expect(await attemptCount(root, initial.operation.operation_id)).toBe(0);
     const panel = current.page.locator('section[aria-label="当前任务审批"]');
+    await panel.getByRole('button', { name: '详情', exact: true }).click();
     await expect(panel).toContainText('不受系统级只读或目录限制');
     await panel.getByRole('button', { name: '本会话允许' }).click();
     await finished(current.page, session);
@@ -115,11 +116,11 @@ test('S08 run and network Session answers survive Core restart, both mode direct
     await current.page.getByRole('button', { name: '只读', exact: true }).click();
     await current.page.getByRole('menuitem', { name: '会话授权管理' }).click();
     const dialog = current.page.getByRole('dialog', { name: '会话授权管理' });
-    await expect(dialog).toContainText('Shell 运行批准');
-    await expect(dialog).toContainText('Shell 联网批准');
+    await expect(dialog).toContainText('Shell 运行');
+    await expect(dialog).toContainText('Shell 联网');
     await dialog.getByRole('button', { name: '撤销联网批准' }).click();
     await expect(dialog).toContainText('已撤销');
-    await dialog.getByRole('button', { name: '关闭授权管理' }).click();
+    await dialog.getByRole('button', { name: '关闭' }).click();
     const hitsBeforeRefusal = networkHits;
     await submit(current.page, session, '撤销联网后再调用');
     const withdrawn = await pending(current.page, session);
@@ -145,7 +146,7 @@ test('S08 run and network Session answers survive Core restart, both mode direct
           )?.availability,
       )
       .toBe('revoked');
-    await dialog.getByRole('button', { name: '关闭授权管理' }).click();
+    await dialog.getByRole('button', { name: '关闭' }).click();
     await submit(current.page, session, '撤销运行后再调用');
     const runQuestion = await pending(current.page, session);
     expect(runQuestion.requested_capabilities).toEqual(['process_execute']);

@@ -20,18 +20,22 @@ pub use user_protection::{protect_for_current_user, unprotect_for_current_user};
 #[cfg(feature = "restricted-user-runtime")]
 mod account_network;
 mod background_work;
-pub use background_work::{enter_background_mode, lower_cpu_priority};
+pub use background_work::{enter_background_mode, leave_background_mode, lower_cpu_priority};
 mod bootstrap;
 mod capability;
 mod child_environment;
 mod child_run_once;
 mod child_session;
 pub use child_run_once::ChildRunOnce;
+pub mod authenticode;
 mod credential;
 mod credential_lock;
 #[cfg(test)]
 mod credential_lock_tests;
 mod dialog;
+mod directory_chain;
+mod recovery_file;
+pub use recovery_file::open_held_for_recovery;
 mod directory_create;
 mod disk_load;
 mod disk_space;
@@ -114,6 +118,7 @@ pub use credential::{
     WindowsCredentialStore,
 };
 pub use dialog::choose_diagnostic_export_path;
+pub use directory_chain::hold_directory_chain;
 pub use directory_create::{
     handle_bound_create_directory, handle_bound_open_child_directory,
     handle_bound_remove_created_directory,

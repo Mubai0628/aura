@@ -3615,7 +3615,7 @@
       },
       {
         "function": {
-          "description": "Search this session's project or the global Memory Vault. scope is required: project or global. Search each separately when both matter. Chinese short queries are supported. Optional category and limit (1..100); inactive notes are excluded unless include_inactive=true. Memory may be stale: verify against current workspace facts. Incomplete indexing is disclosed. No absolute path or other workspace can be supplied.",
+          "description": "Search one Vault by content, keywords or a Vault-relative path. Use tag:<label> for an exact tag. Choose project or global. Each result has a short conversation number for reading, updating, forgetting or deleting it. Optional category, limit (1–100) and include_inactive. You may also see associated notes with shared words. Verify old facts against the current workspace.",
           "name": "memory_search__01m2dg020980080021an94201d",
           "parameters": {
             "additionalProperties": false,
@@ -3666,7 +3666,7 @@
       },
       {
         "function": {
-          "description": "Read target={kind:id,id} or {kind:path,scope:project|global,path:<Vault-relative Markdown path>}. IDs survive renames. Returns note, BLAKE3 hash and metadata-only history. If an ID exists in both Vaults use scope and path. Never accepts absolute paths or another workspace.",
+          "description": "Read target={reference:\"n1\"}, {kind:path,scope:project|global,path:<Vault path>} or {kind:id,id}. Returns the current memory and its short number. Use the number for follow-up edits in this conversation. Memory can be out of date.",
           "name": "memory_read__01m2dg020980080021an94201e",
           "parameters": {
             "additionalProperties": false,
@@ -3678,48 +3678,63 @@
                 "type": "string"
               },
               "target": {
-                "oneOf": [
+                "anyOf": [
                   {
-                    "additionalProperties": false,
                     "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "kind": {
-                        "const": "id",
+                      "reference": {
                         "type": "string"
                       }
                     },
                     "required": [
-                      "kind",
-                      "id"
+                      "reference"
                     ],
                     "type": "object"
                   },
                   {
-                    "additionalProperties": false,
-                    "properties": {
-                      "kind": {
-                        "const": "path",
-                        "type": "string"
-                      },
-                      "path": {
-                        "type": "string"
-                      },
-                      "scope": {
-                        "enum": [
-                          "global",
-                          "project"
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "const": "id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id"
                         ],
-                        "type": "string"
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "path",
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "scope": {
+                            "enum": [
+                              "global",
+                              "project"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "scope",
+                          "path"
+                        ],
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "kind",
-                      "scope",
-                      "path"
-                    ],
-                    "type": "object"
+                    ]
                   }
                 ]
               }
@@ -3735,7 +3750,7 @@
       },
       {
         "function": {
-          "description": "List recallable memories in one scope (project or global), ordered by recall and recency. limit is 1..100. Archived, forgotten, superseded and invalid notes are not returned by default. Search/read results enter the current turn; there is no fixed Memory context section.",
+          "description": "List eligible recent memories in the selected project or global Vault. Each result has a short conversation number. Limit 1–100.",
           "name": "memory_list_recent__01m2dg020980080021an94201f",
           "parameters": {
             "additionalProperties": false,
@@ -3773,7 +3788,7 @@
       },
       {
         "function": {
-          "description": "Create 1..100 notes in one scope. Each item supplies a Vault-relative .md path, category and Markdown body; stable IDs and provenance are generated by Core. Never store secrets. Leave out transient details and unverified claims unless the user asks to keep them. Entire batch is validated before writing; conflicts or unsafe paths reject it. Returns IDs, paths and new BLAKE3 hashes. WorkspaceReadWrite and FullAccess allow writes in both Vaults; ReadOnly asks once or for the session.",
+          "description": "Write durable Markdown body text with an optional confidence from 0 to 1. Start the body with a short `# ` title that sums up the whole note. Aura chooses the path, category, and identity. Use project or global scope. Never store secrets. Leave out transient details and unverified claims unless the user asks to keep them. For a similar note, update the old number if it is the same thing. To keep both statements set changes to that number. For a different matter use confirm_new=true. A long-term preference can be set to always include by the user in Memory settings or put in personal instructions.",
           "name": "memory_create__01m2dg020980080021an94201g",
           "parameters": {
             "additionalProperties": false,
@@ -3791,84 +3806,30 @@
                     "body": {
                       "type": "string"
                     },
-                    "category": {
-                      "description": "1 to 64 lowercase ASCII letters, digits or '-', such as rules or project-notes.",
-                      "type": "string"
-                    },
-                    "confidence": {
-                      "description": "0 to 1: how sure the note is.",
-                      "maximum": 1,
-                      "minimum": 0,
+                    "changes": {
                       "type": [
-                        "number",
+                        "string",
                         "null"
                       ]
                     },
-                    "conflicts_with_ids": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "importance": {
-                      "description": "1 to 5: 3 is ordinary, 5 is critical.",
-                      "maximum": 5,
-                      "minimum": 1,
-                      "type": [
-                        "integer",
-                        "null"
-                      ]
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "recall_weight": {
-                      "description": "0 or more: how strongly recall prefers the note (1 is ordinary).",
-                      "minimum": 0,
-                      "type": [
-                        "number",
-                        "null"
-                      ]
-                    },
-                    "related_ids": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "supersedes_ids": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "tags": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
+                    "confidence": true,
+                    "confirm_new": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "path",
-                    "category",
                     "body"
                   ],
                   "type": "object"
                 },
+                "maxItems": 100,
+                "minItems": 1,
                 "type": "array"
               },
-              "scope": {
-                "enum": [
-                  "global",
-                  "project"
-                ],
-                "type": "string"
-              }
+              "scope": true
             },
             "required": [
               "aura_purpose",
-              "scope",
               "items"
             ],
             "type": "object"
@@ -3878,7 +3839,7 @@
       },
       {
         "function": {
-          "description": "Update 1..100 notes atomically in one scope. Each target is {kind:id,id} or {kind:path,path}; expected_hash is the current lowercase BLAKE3 hash from memory.read. Omitted patch fields are unchanged. A stale hash rejects the batch and reports the current hash. supersedes_ids also marks the old notes superseded atomically. Stable IDs and creation time are retained. Prefer update, supersede, forget or archive over deletion. Never store secrets.",
+          "description": "Use each note's short conversation number as reference. Supply new body text, optional confidence from 0 to 1, or status active, archived or forgotten. Start new body text with a short `# ` title that sums up the whole note as it now reads. Aura checks the last shown version. On conflict, use the returned current version before retrying. A similar note may be reported after the write. Never store secrets.",
           "name": "memory_update__01m2dg020980080021an94201h",
           "parameters": {
             "additionalProperties": false,
@@ -3899,69 +3860,17 @@
                         "null"
                       ]
                     },
-                    "category": {
-                      "description": "1 to 64 lowercase ASCII letters, digits or '-', such as rules or project-notes.",
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "confidence": {
-                      "description": "0 to 1: how sure the note is.",
-                      "maximum": 1,
-                      "minimum": 0,
-                      "type": [
-                        "number",
-                        "null"
-                      ]
-                    },
-                    "conflicts_with_ids": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
-                    },
-                    "expected_hash": {
+                    "confidence": true,
+                    "reference": {
                       "type": "string"
-                    },
-                    "importance": {
-                      "description": "1 to 5: 3 is ordinary, 5 is critical.",
-                      "maximum": 5,
-                      "minimum": 1,
-                      "type": [
-                        "integer",
-                        "null"
-                      ]
-                    },
-                    "recall_weight": {
-                      "description": "0 or more: how strongly recall prefers the note (1 is ordinary).",
-                      "minimum": 0,
-                      "type": [
-                        "number",
-                        "null"
-                      ]
-                    },
-                    "related_ids": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
                     },
                     "status": {
                       "anyOf": [
                         {
                           "enum": [
                             "active",
-                            "superseded",
-                            "forgotten",
-                            "conflicted",
-                            "archived"
+                            "archived",
+                            "forgotten"
                           ],
                           "type": "string"
                         },
@@ -3969,83 +3878,21 @@
                           "type": "null"
                         }
                       ]
-                    },
-                    "supersedes_ids": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
-                    },
-                    "tags": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
-                    },
-                    "target": {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "id",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "id"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "kind": {
-                              "const": "path",
-                              "type": "string"
-                            },
-                            "path": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "path"
-                          ],
-                          "type": "object"
-                        }
-                      ]
                     }
                   },
                   "required": [
-                    "target",
-                    "expected_hash"
+                    "reference"
                   ],
                   "type": "object"
                 },
+                "maxItems": 100,
+                "minItems": 1,
                 "type": "array"
               },
-              "scope": {
-                "enum": [
-                  "global",
-                  "project"
-                ],
-                "type": "string"
-              }
+              "scope": true
             },
             "required": [
               "aura_purpose",
-              "scope",
               "items"
             ],
             "type": "object"
@@ -4055,54 +3902,7 @@
       },
       {
         "function": {
-          "description": "Link source and target stable IDs in this scope using related, supersedes or conflicts. Cross-Vault and missing targets are rejected. Conflict links mark both notes conflicted and expose the relationship; supersedes marks the old note superseded. No external path or cross-project lookup.",
-          "name": "memory_link__01m2dg020980080021an94201j",
-          "parameters": {
-            "additionalProperties": false,
-            "properties": {
-              "aura_purpose": {
-                "description": "Why you are making this call, in one short sentence. The user sees it in approvals and the activity log.",
-                "maxLength": 4096,
-                "minLength": 1,
-                "type": "string"
-              },
-              "relation": {
-                "enum": [
-                  "related",
-                  "supersedes",
-                  "conflicts"
-                ],
-                "type": "string"
-              },
-              "scope": {
-                "enum": [
-                  "global",
-                  "project"
-                ],
-                "type": "string"
-              },
-              "source": {
-                "type": "string"
-              },
-              "target": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "aura_purpose",
-              "scope",
-              "source",
-              "target",
-              "relation"
-            ],
-            "type": "object"
-          }
-        },
-        "type": "function"
-      },
-      {
-        "function": {
-          "description": "Mark targets forgotten in one Vault. Files and metadata-only history remain. Targets are stable IDs or Vault-relative paths. Uses current hashes under the single writer and never overwrites a concurrent external edit. This is a normal Memory write, with ReadOnly approval.",
+          "description": "Supply short conversation numbers for memories in the chosen Vault. Aura checks the last shown version. Forgotten memories are excluded from recall.",
           "name": "memory_forget__01m2dg020980080021an94201k",
           "parameters": {
             "additionalProperties": false,
@@ -4113,58 +3913,18 @@
                 "minLength": 1,
                 "type": "string"
               },
-              "scope": {
-                "enum": [
-                  "global",
-                  "project"
-                ],
-                "type": "string"
-              },
+              "scope": true,
               "targets": {
                 "items": {
-                  "oneOf": [
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "kind": {
-                          "const": "id",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "id"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "kind": {
-                          "const": "path",
-                          "type": "string"
-                        },
-                        "path": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "path"
-                      ],
-                      "type": "object"
-                    }
-                  ]
+                  "type": "string"
                 },
+                "maxItems": 100,
+                "minItems": 1,
                 "type": "array"
               }
             },
             "required": [
               "aura_purpose",
-              "scope",
               "targets"
             ],
             "type": "object"
@@ -4174,7 +3934,7 @@
       },
       {
         "function": {
-          "description": "Mark targets archived in one Vault. Files and metadata-only history remain; default recall excludes them. Prefer this over permanent deletion. Targets cannot name another Vault or workspace.",
+          "description": "Supply short conversation numbers from one Vault. Aura checks the last shown version and retains the Markdown and history.",
           "name": "memory_archive__01m2dg020980080021an94201m",
           "parameters": {
             "additionalProperties": false,
@@ -4185,58 +3945,18 @@
                 "minLength": 1,
                 "type": "string"
               },
-              "scope": {
-                "enum": [
-                  "global",
-                  "project"
-                ],
-                "type": "string"
-              },
+              "scope": true,
               "targets": {
                 "items": {
-                  "oneOf": [
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "kind": {
-                          "const": "id",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "id"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "kind": {
-                          "const": "path",
-                          "type": "string"
-                        },
-                        "path": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "path"
-                      ],
-                      "type": "object"
-                    }
-                  ]
+                  "type": "string"
                 },
+                "maxItems": 100,
+                "minItems": 1,
                 "type": "array"
               }
             },
             "required": [
               "aura_purpose",
-              "scope",
               "targets"
             ],
             "type": "object"
@@ -4246,7 +3966,7 @@
       },
       {
         "function": {
-          "description": "Permanently delete 1..100 notes in one Vault after a single approval for the entire batch. Every item requires expected_hash from memory.read. ALWAYS asks in every mode, with Allow once or Deny only. A stale hash rejects the whole batch. Metadata-only history retains hashes and titles, never bodies. Prefer update, supersede, forget or archive.",
+          "description": "Supply short conversation numbers from one Vault. Every permanent deletion asks for Allow once or Deny. Aura checks the last shown version for each note. Prefer updating, archiving or forgetting.",
           "name": "memory_delete__01m2dg020980080021an94201n",
           "parameters": {
             "additionalProperties": false,
@@ -4257,72 +3977,19 @@
                 "minLength": 1,
                 "type": "string"
               },
-              "items": {
+              "scope": true,
+              "targets": {
                 "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "expected_hash": {
-                      "type": "string"
-                    },
-                    "target": {
-                      "oneOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "kind": {
-                              "const": "id",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "id"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "kind": {
-                              "const": "path",
-                              "type": "string"
-                            },
-                            "path": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "path"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "target",
-                    "expected_hash"
-                  ],
-                  "type": "object"
+                  "type": "string"
                 },
+                "maxItems": 100,
+                "minItems": 1,
                 "type": "array"
-              },
-              "scope": {
-                "enum": [
-                  "global",
-                  "project"
-                ],
-                "type": "string"
               }
             },
             "required": [
               "aura_purpose",
-              "scope",
-              "items"
+              "targets"
             ],
             "type": "object"
           }

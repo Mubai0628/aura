@@ -309,7 +309,7 @@ fn settings_directory_and_cli_use_the_isolated_production_store() {
         .expect("settings directory and cli use the isolated production store");
     std::fs::write(
         configs.join("settings/ui.toml"),
-        b"schema_version=1\nrevision=5\ntheme='dark'\n",
+        b"schema_version=1\nrevision=5\ntheme='dark'\ndefault_terminal='cmd'\n",
     )
     .expect("settings directory and cli use the isolated production store");
     std::fs::write(configs.join("settings/security.toml"), b"legacy-authority-not-imported")
@@ -341,6 +341,16 @@ fn settings_directory_and_cli_use_the_isolated_production_store() {
         .status()
         .expect("settings directory and cli use the isolated production store");
     assert!(status.success());
+    let imported = aura_config::SettingsFacade::open(aura_config::AuraPaths::from_roots(
+        target.clone(),
+        t.path().join("imported-data"),
+    ))
+    .expect("open the imported UI settings")
+    .ui_settings();
+    assert_eq!(imported.revision, Some(1));
+    assert!(imported.issue.is_none());
+    assert_eq!(imported.settings.default_terminal, aura_config::DefaultTerminal::Cmd);
+    assert!(imported.settings.high_frame_rate && imported.settings.memory_entrance);
     let new = t.path().join("cli-v2");
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_aura-v2-importer"))
         .arg("init")

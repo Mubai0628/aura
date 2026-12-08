@@ -6,6 +6,7 @@ mod published_browser;
 mod published_handover;
 mod published_later;
 mod published_media;
+mod published_memory;
 mod published_peers;
 mod published_shared;
 mod published_team;
@@ -32,6 +33,7 @@ pub fn all() -> impl Iterator<Item = &'static PublishedRevision> {
         .chain(published_browser::PUBLISHED_BROWSER_RECEIPTS)
         .chain(published_arguments::PUBLISHED_ARGUMENTS)
         .chain(published_peers::PUBLISHED_PEERS)
+        .chain(published_memory::PUBLISHED_MEMORY)
 }
 #[cfg(test)]
 mod tests;

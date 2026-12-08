@@ -16,7 +16,9 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use aura_domain_common::{CorrelationId, Revision, RuntimeInstanceId, WorkspaceId, WorkspacePath};
+use aura_domain_common::{
+    ContentHash, CorrelationId, Revision, RuntimeInstanceId, WorkspaceId, WorkspacePath,
+};
 use aura_persistence::{
     CatalogDeltaRecord, CatalogEntryRecord, CatalogPartitionRecord, PersistenceArtifactCounters,
     PersistenceCoordinator, PersistenceOptions, PersistenceStartup,
@@ -110,13 +112,12 @@ fn entry(path: &str, index: usize) -> CatalogEntryRecord {
         partition_path: WorkspacePath::parse(".").expect("root"),
         byte_length: Some(64),
         modified_at: Some(format!("{}", 1_700_000_000_000_u64 + index as u64)),
-        content_hash: None,
+        content_hash: Some(ContentHash::blake3(format!("{index:05}/0").as_bytes())),
         text_encoding: Some(TextEncoding::Utf8),
         ignored: false,
         generated: false,
         hidden_from_search: false,
         reparse_tag: None,
-        content: Some(format!("synthetic body {index:05} with enough words to tokenize")),
         // This suite measures writer work, not index reuse: the entries carry no
         // change generation, exactly like rows written before that column existed.
         change_usn: None,
@@ -156,9 +157,8 @@ fn rewrite_generation(
                     .map(|index| {
                         let mut record = entry(&format!("file{index:05}.txt"), index);
                         if generation > 0 {
-                            record.content = Some(format!(
-                                "synthetic body {index:05} generation {generation:03} with enough \
-                                 words to tokenize"
+                            record.content_hash = Some(ContentHash::blake3(
+                                format!("{index:05}/{generation}").as_bytes(),
                             ));
                         }
                         record
@@ -167,7 +167,6 @@ fn rewrite_generation(
                 removed_paths: Vec::new(),
                 removed_partitions: Vec::new(),
                 partitions: Vec::new(),
-                repaired_paths: Vec::new(),
                 reason: "workload regression".to_owned(),
             },
             CorrelationId::new(),
@@ -175,43 +174,30 @@ fn rewrite_generation(
         .expect("delta");
     let work = settled_counters(persistence).since(before);
     if generation > 0 {
-        let workspace = workspace_id.to_string();
-        let pattern = format!("%generation {generation:03}%");
-        let applied: i64 = persistence
-            .read(move |connection| {
-                Ok(connection.query_row(
-                    "SELECT COUNT(*) FROM workspace_content_fts
-                     WHERE workspace_id=?1 AND content LIKE ?2",
-                    rusqlite::params![workspace, pattern],
-                    |row| row.get(0),
-                )?)
-            })
-            .expect("read back the committed text generation");
-        assert_eq!(
-            usize::try_from(applied).expect("nonnegative row count"),
-            updates,
-            "the text index must contain every update from generation {generation}"
-        );
+        let (stored, _, _) = persistence.load_workspace_catalog(workspace_id).expect("catalog");
+        for (index, record) in stored.iter().take(updates).enumerate() {
+            assert_eq!(
+                record.content_hash,
+                Some(ContentHash::blake3(format!("{index:05}/{generation}").as_bytes())),
+                "catalog digest for {} in generation {generation}",
+                record.path
+            );
+        }
+        assert!(stored.len() >= updates);
     }
     Work { vm_steps: work.vm_steps, changed_rows: work.changed_rows }
 }
 
-/// The quadratic delete, measured on the real entry point.
-///
-/// The old statement deleted from the text index by two `UNINDEXED` columns, so the
-/// plan was a full scan per path and the total grew with the square of the number of
-/// paths the batch touched. The counts below are absolute, so the growth between them
-/// — not a machine-dependent millisecond budget — is what the assertion is about.
+/// Catalog updates use addressed writes. SQLite's instruction count catches growth in
+/// the work per path without depending on the machine's speed.
 #[test]
-fn incremental_text_updates_do_not_scan_the_whole_index_once_per_path() {
+fn incremental_catalog_updates_do_not_scan_the_whole_index_once_per_path() {
     let directory = tempfile::tempdir().expect("data root");
     let persistence = start(directory.path());
     let workspace_id = workspace_with_text(&persistence, 4_000);
 
     let mut measured = BTreeMap::new();
-    // Each batch writes content the index does not hold yet, so every measurement is of a
-    // real rewrite. Re-committing identical text is a no-op that changes no row, and a
-    // workload that measured that would be measuring the no-op path instead.
+    // Each batch changes the content digest of every affected row.
     for (generation, batch) in [1_000_usize, 2_000, 4_000].into_iter().enumerate() {
         let work = rewrite_generation(&persistence, workspace_id, batch, generation + 1);
         measured.insert(batch, work);
@@ -240,7 +226,7 @@ fn incremental_text_updates_do_not_scan_the_whole_index_once_per_path() {
     );
 }
 
-/// The cost of rewriting a path that already has a text row, on its own.
+/// The cost of updating a path that already has a catalog row.
 ///
 /// One update of one path must not depend on how many other paths the index holds.
 /// Both runs rewrite the same hundred paths and change the same hundred rows, so the
@@ -264,11 +250,7 @@ fn one_path_update_does_not_depend_on_the_size_of_the_index() {
         small_work.vm_steps, small_work.changed_rows, large_work.vm_steps, large_work.changed_rows
     );
     assert!(small_work.vm_steps > 0 && large_work.vm_steps > 0);
-    // The changed-row counts are reported but deliberately not compared: FTS5 does its
-    // own internal maintenance, so the same hundred updates touch a different number of
-    // internal rows depending on how much of the index is already merged. That is
-    // exactly why the assertion is about instructions — the cost of the statements
-    // SQLite chose — and not about how many rows they happened to write.
+    assert_eq!(small_work.changed_rows, large_work.changed_rows);
     assert!(
         large_work.vm_steps <= small_work.vm_steps.saturating_mul(4),
         "the same hundred paths cost {} steps on a ten-times larger index against {} on the \
@@ -278,10 +260,9 @@ fn one_path_update_does_not_depend_on_the_size_of_the_index() {
     );
 }
 
-/// The text index and its rowid map agree after a mixed batch: removals, upserts and
-/// a partition summary change in one transaction.
+/// Catalog entries and partition summaries are committed together.
 #[test]
-fn a_mixed_delta_keeps_the_map_and_the_text_index_in_step() {
+fn a_mixed_delta_commits_entries_and_partition_together() {
     let directory = tempfile::tempdir().expect("data root");
     let persistence = start(directory.path());
     let workspace_id = workspace_with_text(&persistence, 40);
@@ -302,50 +283,23 @@ fn a_mixed_delta_keeps_the_map_and_the_text_index_in_step() {
                     indexable_text_bytes: 2_560,
                     index_mode: CatalogIndexMode::FullText,
                 }],
-                repaired_paths: Vec::new(),
                 reason: "mixed delta".to_owned(),
             },
             CorrelationId::new(),
         )
         .expect("delta");
 
-    let database = rusqlite::Connection::open_with_flags(
-        directory.path().join("aura.sqlite3"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .expect("read-only database");
-    let mapped = database
-        .query_row("SELECT COUNT(*) FROM workspace_content_index", [], |row| row.get::<_, i64>(0))
-        .expect("map count");
-    let addressable = database
-        .query_row(
-            "SELECT COUNT(*) FROM workspace_content_index AS map
-             JOIN workspace_content_fts AS text ON text.rowid = map.fts_rowid",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .expect("join count");
-    assert_eq!(mapped, addressable, "every map row must address a text row that exists");
-    let orphaned = database
-        .query_row(
-            "SELECT COUNT(*) FROM workspace_content_fts AS text
-             WHERE NOT EXISTS (
-                SELECT 1 FROM workspace_content_index AS map WHERE map.fts_rowid = text.rowid
-             )",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .expect("orphan count");
-    assert_eq!(orphaned, 0, "no text row may be unreachable from the map");
-    let removed = database
-        .query_row(
-            "SELECT COUNT(*) FROM workspace_content_fts
-             WHERE content LIKE '%00002%' OR content LIKE '%00003%'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .expect("removed content count");
-    assert_eq!(removed, 0, "a removed path must not keep its text");
+    let (entries, partitions, _) =
+        persistence.load_workspace_catalog(workspace_id).expect("catalog");
+    assert_eq!(entries.len(), 39);
+    assert!(entries.iter().any(|entry| entry.path.as_str() == "brand-new.txt"));
+    assert!(
+        entries
+            .iter()
+            .all(|entry| !matches!(entry.path.as_str(), "file00002.txt" | "file00003.txt"))
+    );
+    assert_eq!(partitions.len(), 1);
+    assert_eq!(partitions[0].file_count, 40);
 }
 
 /// A real write held open on the writer thread, while a real read is attempted.
@@ -372,7 +326,6 @@ fn a_read_is_not_blocked_by_a_write_that_is_still_running() {
                     removed_paths: Vec::new(),
                     removed_partitions: Vec::new(),
                     partitions: Vec::new(),
-                    repaired_paths: Vec::new(),
                     reason: "held write".to_owned(),
                 },
                 CorrelationId::new(),
@@ -400,7 +353,6 @@ fn a_read_is_not_blocked_by_a_write_that_is_still_running() {
                 removed_paths: Vec::new(),
                 removed_partitions: Vec::new(),
                 partitions: Vec::new(),
-                repaired_paths: Vec::new(),
                 reason: "queued write".to_owned(),
             },
             CorrelationId::new(),

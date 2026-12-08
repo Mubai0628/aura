@@ -1,299 +1,108 @@
-/* The question card, a sibling of the approval card — a header, questions
-   that scroll, and actions that stay in view. Each reply is a full-width row; the user's own words
-   are one of them. */
-.agent-query {
-  display: flex;
-  flex-direction: column;
-  max-height: min(56vh, 520px);
-  margin-bottom: 8px;
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-md);
-  overflow-wrap: anywhere;
-  animation: approval-in var(--dur-base) var(--ease-out) both;
-}
-
-.agent-query-header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-muted);
-}
-
-.agent-query-mark {
-  display: grid;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-md);
-  place-items: center;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-}
-
-.agent-query-header strong {
-  font-size: 13px;
-}
-
-.agent-query-kind {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.agent-query-countdown {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-left: auto;
-  padding: 3px 10px 3px 4px;
-  border: 1px solid var(--warning-line);
-  border-radius: var(--radius-pill);
-  color: var(--warning);
-  background: var(--warning-soft);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  animation: approval-in var(--dur-base) var(--ease-out) both;
-}
-
-.agent-query-countdown[data-ending] {
-  border-color: var(--danger-line);
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
-/* The ring of squares empties as the countdown goes. */
-.agent-query-countdown-ring {
-  flex: none;
-}
-.agent-query-countdown-ring .pixel-ring-lit {
-  fill: currentColor;
-}
-.agent-query-countdown-ring .pixel-ring-rest {
-  fill: var(--focus-ring);
-}
-
-.agent-query-body {
-  display: grid;
-  flex: 1 1 auto;
-  gap: 4px;
-  min-height: 0;
-  margin: 0;
-  padding: 6px 14px 10px;
+/* The question card: the question is its first line; under it the replies, one line each, the
+   user's own words one of them. */
+.agent-query > header > .agent-query-text {
+  flex: 1 1 0;
+  min-width: 0;
+  max-height: 126px;
   overflow-y: auto;
-  border: 0;
+  white-space: pre-wrap;
 }
 
-/* Before, a dot per question (filled once answered, ringed where the card is), after. */
+/* Before, a square per question (filled once answered, ringed where the card is), after. */
 .agent-query-pager {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 2px;
-  margin-right: auto;
+  gap: 4px;
 }
-
 .agent-query-dots {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 0 4px;
 }
-
+/* The square is small; what takes the pointer around it is not. */
 .agent-query-dot {
-  width: 9px;
-  height: 9px;
+  display: grid;
+  width: 14px;
+  height: 24px;
   padding: 0;
-  border: 1.5px solid var(--line-strong);
-  border-radius: var(--radius-round);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
+  border: 0;
+  background: none;
+  place-items: center;
 }
-
-.agent-query-dot[data-answered] {
+.agent-query-dot::before {
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--line-strong);
+  content: '';
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+.agent-query-dot[data-answered]::before {
   border-color: var(--accent);
   background: var(--accent);
 }
-
-.agent-query-dot[aria-current='step'] {
-  box-shadow: 0 0 0 3px var(--accent-soft);
-  border-color: var(--accent-strong);
-}
-
-.agent-query-dot:focus-visible {
-  outline: 0;
-  box-shadow: var(--focus-shadow);
+.agent-query-dot[aria-current='step']::before {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--pixel-shadow);
 }
 
 .agent-query-question {
-  display: grid;
-  gap: 8px;
+  flex: 0 1 auto;
   min-width: 0;
+  min-height: 0;
   margin: 0;
-  padding: 8px 0 6px;
+  padding: 0 14px 6px 30px;
+  overflow-y: auto;
   border: 0;
 }
-
-.agent-query-question + .agent-query-question {
-  border-top: 1px dashed var(--line);
-}
-
-.agent-query-question legend {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  float: left;
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 0;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.55;
-}
-
-.agent-query-question legend + * {
-  clear: both;
-}
-
-.agent-query-index {
-  display: grid;
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-  border-radius: var(--radius-round);
-  place-items: center;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.agent-query-options {
-  display: grid;
-  gap: 6px;
-}
-
 .agent-query-option {
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  padding: 8px 11px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  font-size: 13px;
-  line-height: 1.5;
+  padding: 5px 8px;
   cursor: pointer;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
+  transition: background 160ms ease;
 }
-
-.agent-query-option:hover {
-  border-color: var(--line-strong);
+.agent-query-option:is(:hover, [data-checked]) {
   background: var(--surface-muted);
 }
-
-.agent-query-option[data-checked] {
-  border-color: var(--ink);
-  background: var(--surface-muted);
+.agent-query-option > input {
+  margin: 2px 0;
 }
-
-.agent-query-option input {
-  flex: none;
-  margin: 3px 0 0;
-  accent-color: var(--accent);
-}
-
 .agent-query-textarea {
-  width: 100%;
-  min-height: 64px;
-  min-width: 0;
-  padding: 8px 10px;
+  display: block;
+  width: calc(100% - 8px);
+  min-height: 30px;
+  max-height: 180px;
+  margin: 4px 0 2px 8px;
+  padding: 5px 8px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
   background: var(--surface);
   font: inherit;
-  font-size: 13px;
-  line-height: 1.55;
-  resize: vertical;
+  field-sizing: content;
+  resize: none;
 }
-
-.agent-query-textarea:focus-visible {
-  border-color: var(--focus);
-  outline: 0;
-  box-shadow: var(--focus-shadow);
+.agent-query-option + .agent-query-textarea {
+  width: calc(100% - 31px);
+  margin-left: 31px;
 }
 
 .agent-query-file {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 8px 11px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  align-items: center;
+  gap: 2px 8px;
+  padding: 1px 0 3px 8px;
 }
-
-.agent-query-field {
-  display: grid;
-  flex: 1 1 220px;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.agent-query-field input {
-  min-height: 30px;
-  padding: 0 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-}
-
-.agent-query-file-status:empty {
-  display: none;
-}
-
 .agent-query-file-status {
   flex-basis: 100%;
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
 }
-
-.agent-query-error {
-  flex: none;
-  margin: 0;
-  padding: 8px 14px;
-  color: var(--danger);
-  background: var(--danger-soft);
-  font-size: 12px;
-}
-
-.agent-query-actions {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
+.agent-query-file-status:empty {
+  display: none;
 }
 
 /* The answer in the conversation: the questions and what was replied, never raw JSON. */
@@ -301,7 +110,6 @@
   display: grid;
   gap: 6px;
 }
-
 .agent-query-reply ol {
   display: grid;
   gap: 6px;
@@ -309,32 +117,22 @@
   padding: 0;
   list-style: none;
 }
-
 .agent-query-reply li {
   display: grid;
   gap: 2px;
 }
-
-.agent-query-reply-question {
+.agent-query-reply-question,
+.agent-query-reply-note {
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
 }
-
 .agent-query-reply-answer {
   font-size: 13px;
 }
-
 .agent-query-reply-custom {
   margin-right: 6px;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  font-size: 11px;
-}
-
-.agent-query-reply-note {
-  margin: 2px 0 0;
-  color: var(--muted);
+  color: var(--quiet);
+  font-family: var(--font-pixel);
   font-size: 12px;
 }

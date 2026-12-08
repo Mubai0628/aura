@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { finished, launch, pending } from './s06/harness';
 import { writeProvider, type ProviderRequest } from './s06-file-write-provider.mjs';
 import { throughEntry } from './tool-entry';
 import { expectSecureSurface } from './electron-shell/renderer-api';
+import { settingsPage } from './settings-page';
 
 const ECHO = 'mcp.kit-files.echo';
 const HEADER =
@@ -113,15 +114,6 @@ async function pluginProvider() {
   return { provider, facts };
 }
 
-async function settingsPage(page: Page, entry: string, region: string) {
-  // From a session, open Settings; already in Settings, just switch pages.
-  const navigation = page.locator('.settings-navigation');
-  if (!(await navigation.isVisible()))
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-  await navigation.getByRole('button', { name: entry, exact: true }).click();
-  return page.getByRole('region', { name: region });
-}
-
 // eslint-disable-next-line no-empty-pattern -- real Electron/Core, a TEMP plugin with the repo's MCP server and isolated settings; scripted loopback model only.
 test('L10 a plugin is imported, reviewed, trusted, used, switched off and uninstalled', async ({}, info) => {
   test.setTimeout(300_000);
@@ -138,16 +130,16 @@ test('L10 a plugin is imported, reviewed, trusted, used, switched off and uninst
 
     // Settings → 插件: import the folder through Main's dialog, review it, trust exactly that.
     // The page carries no explanation; the one safety sentence is in the review.
-    const plugins = await settingsPage(page, '插件', '插件设置');
+    const plugins = await settingsPage(page, '插件');
     await expect(plugins.getByRole('note')).toHaveCount(0);
     await app.evaluate(({ dialog }, path) => {
       Reflect.set(dialog, 'showOpenDialog', async () => ({ canceled: false, filePaths: [path] }));
     }, source);
-    await plugins.getByRole('button', { name: '导入文件夹…' }).click();
+    await plugins.getByRole('button', { name: '导入文件夹' }).click();
     const list = plugins.getByRole('list', { name: '插件' });
-    await expect(list).toContainText('未信任，内容都不提供');
+    await expect(list).toContainText('未信任');
     // The row's review opens the plugin's dialog, with what it brings and the review.
-    await list.getByRole('button', { name: '查看并信任' }).click();
+    await list.getByRole('button', { name: '查看并信任 kit' }).click();
     const kit = page.getByRole('dialog', { name: 'kit' });
     await expect(kit).toContainText('Skill 1 · 命令 1 · MCP 1');
     const review = kit.getByRole('region', { name: /的内容$/u });
@@ -155,10 +147,10 @@ test('L10 a plugin is imported, reviewed, trusted, used, switched off and uninst
     await expect(review).toContainText('notes');
     await expect(review).toContainText('插件文件');
     await expect(review).toContainText('server.exe');
-    await expect(review).toContainText('512 MB');
+    await expect(kit).toContainText('512 MB');
     await expect(review).toContainText('插件里的程序以你的身份运行');
     await review.getByRole('button', { name: '信任并启用' }).click();
-    await expect(list).toContainText('可用');
+    await expect(list.getByRole('switch', { name: '启用 kit' })).toBeChecked();
     await kit.getByRole('button', { name: '关闭' }).click();
     const path = await page.evaluate(async () => {
       const listed = await window.aura.v1.listPlugins({});
@@ -169,21 +161,24 @@ test('L10 a plugin is imported, reviewed, trusted, used, switched off and uninst
 
     // What it brings appears on each page as the plugin's: switched and edited there, removed and
     // untrusted only with the plugin.
-    const mcp = await settingsPage(page, 'MCP', 'MCP 设置');
+    const mcp = await settingsPage(page, 'MCP');
     const servers = mcp.getByRole('list', { name: 'MCP 服务器' });
     await expect(servers).toContainText('插件 kit');
-    await expect(servers).toContainText('可用 · 5 个工具', { timeout: 60_000 });
+    await expect(servers).toContainText('5 个工具', { timeout: 60_000 });
     await servers.getByRole('button', { name: '配置 插件文件' }).click();
     const server = page.getByRole('dialog', { name: '插件文件' });
     await expect(server.getByRole('button', { name: '编辑' })).toHaveCount(1);
-    await expect(server.getByRole('button', { name: '移除' })).toHaveCount(0);
+    await expect(server.getByRole('button', { name: /^移除/u })).toHaveCount(0);
     await expect(server.getByRole('button', { name: '撤销信任' })).toHaveCount(0);
     await server.getByRole('button', { name: '关闭' }).click();
-    await servers.getByRole('button', { name: '停用' }).click();
-    await expect(servers).toContainText('已停用');
-    await servers.getByRole('button', { name: '启用' }).click();
-    await expect(servers).toContainText('可用 · 5 个工具', { timeout: 60_000 });
-    const skills = await settingsPage(page, 'Skill', 'Skill 设置');
+    const use = servers.getByRole('switch', { name: '启用 插件文件' });
+    await use.click();
+    await expect(use).not.toBeChecked();
+    await expect(servers).not.toContainText('个工具');
+    await use.click();
+    await expect(use).toBeChecked();
+    await expect(servers).toContainText('5 个工具', { timeout: 60_000 });
+    const skills = await settingsPage(page, 'Skill');
     await expect(skills.getByRole('list', { name: 'Skill', exact: true })).toContainText(
       '插件 kit',
     );
@@ -216,24 +211,24 @@ test('L10 a plugin is imported, reviewed, trusted, used, switched off and uninst
     await page.keyboard.press('Escape');
 
     // Switched off: its server is gone from the MCP list; uninstalled: its folder is gone.
-    const again = await settingsPage(page, '插件', '插件设置');
+    const again = await settingsPage(page, '插件');
     const rows = again.getByRole('list', { name: '插件' });
-    await rows.getByRole('button', { name: '停用' }).click();
-    await expect(rows).toContainText('已停用');
-    const off = await settingsPage(page, 'MCP', 'MCP 设置');
+    await rows.getByRole('switch', { name: '启用 kit' }).click();
+    await expect(rows.getByRole('switch', { name: '启用 kit' })).not.toBeChecked();
+    const off = await settingsPage(page, 'MCP');
     // Wait for the list to load (no other server here), then the plugin's row must be gone.
     await expect(off).toContainText('还没有 MCP 服务器');
     await expect(off).not.toContainText('插件 kit');
-    const last = await settingsPage(page, '插件', '插件设置');
+    const last = await settingsPage(page, '插件');
     await last
       .getByRole('list', { name: '插件' })
       .getByRole('button', { name: '配置 kit' })
       .click();
     const uninstall = page.getByRole('dialog', { name: 'kit' });
-    await uninstall.getByRole('button', { name: '卸载' }).click();
+    await uninstall.getByRole('button', { name: '卸载 kit', exact: true }).click();
     await uninstall
-      .getByRole('alertdialog', { name: '卸载 kit' })
-      .getByRole('button', { name: '卸载' })
+      .getByRole('group', { name: /^卸载 kit？/u })
+      .getByRole('button', { name: '卸载', exact: true })
       .click();
     await expect(last.getByText(/还没有插件/u)).toBeVisible();
     expect(existsSync(path as string)).toBe(false);

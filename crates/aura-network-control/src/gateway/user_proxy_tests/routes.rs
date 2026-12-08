@@ -139,6 +139,16 @@ async fn registered_target_and_proxy_control_endpoints_are_refused_before_connec
 
 #[tokio::test]
 async fn disabled_proxy_and_localhost_ipv6_alias_use_the_expected_transport() {
+    // A TUN proxy can make Windows refuse connections to ::1; the listener here could never be
+    // reached then, whatever the gateway does.
+    let ipv6_loopback = std::net::TcpListener::bind("[::1]:0").and_then(|listener| {
+        let patience = std::time::Duration::from_secs(5);
+        std::net::TcpStream::connect_timeout(&listener.local_addr()?, patience)
+    });
+    if let Err(error) = ipv6_loopback {
+        eprintln!("skipped: this system refuses connections to [::1] ({error})");
+        return;
+    }
     let target = target(true, vec![Reply::ok()]).await;
     let proxy = super::proxy::proxy_on_loopback(
         ToolNetworkProxyProtocolV1::Socks5,

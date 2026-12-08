@@ -1,21 +1,24 @@
 import { useEffect, useState } from 'react';
 import type { McpRegistryView, McpServerView } from '@aura/contracts/generated';
 import type { ResultEnvelope } from '../../../shared/aura-api';
-import { McpAlerts, McpDetails, McpHeading, type McpChange } from './McpDetails';
-import { McpServerForm } from './McpServerForm';
-import { AppIcon } from '../app-icons';
-import { mcpNeedsTrust, mcpStateTone, mcpSwitchable, mcpTransport } from './mcp-labels';
-import { SettingsItemDialog, SettingsRow, SettingsRowOpen } from '../ui/SettingsItem';
-import { ListSentinel, SkeletonRows } from '../ui/SkeletonRows';
-import { useIncrementalList } from '../ui/useIncrementalList';
-import './mcp-settings.css';
 import { userMessage } from '../agent-session/user-message';
+import { AppIcon } from '../app-icons';
+import { Item } from '../ui/Items';
+import { ListArea } from '../ui/ListArea';
+import { Mark } from '../ui/Mark';
+import { PagedList } from '../ui/PagedList';
+import { SettingsPage, type Notice } from '../ui/SettingsPage';
+import { SmallDialog } from '../ui/SmallDialog';
+import { Stone } from '../ui/Stone';
+import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { McpDialog, Problems, type McpChange } from './McpDialog';
+import { McpServerForm } from './McpServerForm';
+import { mcpMark, mcpNeedsTrust, mcpSwitchable, transportSummary } from './mcp-labels';
+import './mcp-settings.css';
 
 const NONE: readonly never[] = [];
 
-type Notice = { alert: boolean; text: string };
-
-/** Settings → MCP: add servers, trust what they run, switch them and see their tools. */
+/** 设置 → MCP: add servers, trust what they run, switch them and see their tools. */
 export function McpSettings({ coreReady }: { coreReady: boolean }) {
   const [registry, setRegistry] = useState<McpRegistryView>();
   const [loadError, setLoadError] = useState<string>();
@@ -25,9 +28,6 @@ export function McpSettings({ coreReady }: { coreReady: boolean }) {
   const [adding, setAdding] = useState(false);
   const [opened, setOpened] = useState<string>();
   const [editing, setEditing] = useState<string>();
-  const [trusting, setTrusting] = useState<string>();
-  const [removing, setRemoving] = useState<string>();
-  const [tools, setTools] = useState<string>();
   const [refreshed, setRefreshed] = useState(0);
   const [signInLink, setSignInLink] = useState<{ id: string; url: string }>();
   useEffect(() => {
@@ -84,7 +84,6 @@ export function McpSettings({ coreReady }: { coreReady: boolean }) {
   };
   const revision = registry?.revision ?? 0;
   const servers = registry?.servers ?? NONE;
-  const pages = useIncrementalList(servers);
   // A server that leaves the list, removed here or no longer found, takes its dialog with it.
   const shown =
     opened === undefined ? undefined : servers.find((server) => server.config.id === opened);
@@ -96,9 +95,6 @@ export function McpSettings({ coreReady }: { coreReady: boolean }) {
   const close = () => {
     setOpened(undefined);
     setEditing(undefined);
-    setTrusting(undefined);
-    setRemoving(undefined);
-    setTools(undefined);
   };
   const saved = (next: McpRegistryView, id: string) => {
     setRegistry(next);
@@ -109,14 +105,13 @@ export function McpSettings({ coreReady }: { coreReady: boolean }) {
 
   const trust = (server: McpServerView) =>
     run(`trust:${server.config.id}`, async () => {
-      setTrusting(undefined);
       return applied(
         await window.aura.v1.trustMcpServer({
           id: server.config.id,
           expected_fingerprint: server.fingerprint ?? '',
           expected_revision: revision,
         }),
-        `已信任并启用 ${server.config.display_name}，正在列出工具`,
+        `已信任并启用 ${server.config.display_name}`,
       );
     });
   const change = (server: McpServerView, action: McpChange) =>
@@ -129,12 +124,11 @@ export function McpSettings({ coreReady }: { coreReady: boolean }) {
         case 'disable':
           return applied(
             await api.setMcpServerEnabled({ ...request, enabled: action === 'enable' }),
-            action === 'enable' ? `已启用 ${name}` : `已停用 ${name}，正在运行的实例已停止`,
+            action === 'enable' ? `已启用 ${name}` : `已停用 ${name}`,
           );
         case 'untrust':
           return applied(await api.untrustMcpServer(request), `已撤销对 ${name} 的信任`);
         case 'remove': {
-          setRemoving(undefined);
           const done = applied(await api.removeMcpServer(request), `已移除 ${name}`);
           // A server added again later under the same ID does not reopen this dialog.
           if (!done.alert) close();
@@ -173,7 +167,6 @@ export function McpSettings({ coreReady }: { coreReady: boolean }) {
       const result = await window.aura.v1.refreshMcpServer({ id: server.config.id });
       setReload((value) => value + 1);
       setRefreshed((value) => value + 1);
-      setTools(server.config.id);
       if (!result.ok)
         return { alert: true, text: userMessage(result.error, '这次检测没有完成；请刷新后重试。') };
       return result.value.server.state === 'ready'
@@ -187,178 +180,154 @@ export function McpSettings({ coreReady }: { coreReady: boolean }) {
           };
     });
 
-  const row = (server: McpServerView, index: number) => {
+  const locked = busy !== undefined;
+  const dialog = shown !== undefined || adding;
+  const row = (server: McpServerView) => {
     const { config } = server;
-    const tone = mcpStateTone(server.state);
+    const name = config.display_name;
+    const review =
+      mcpNeedsTrust(server) && server.fingerprint
+        ? server.state === 'config_changed'
+          ? '查看并重新信任'
+          : '查看并信任'
+        : undefined;
+    const switchable = mcpSwitchable(server);
+    const stopped = server.problems.length > 0 || (server.state === 'failed' && server.last_error);
     return (
-      <SettingsRow
+      <Item
+        code
         key={config.id}
+        about={config.id}
+        lead={
+          <ToggleSwitch
+            checked={switchable && config.enabled}
+            disabled={locked || !switchable}
+            label={`启用 ${name}`}
+            onCheckedChange={(on) => void change(server, on ? 'enable' : 'disable')}
+          />
+        }
+        name={name}
         state={server.state}
-        tone={tone === 'success' || tone === 'active' ? undefined : tone}
-        index={index}
-        headingClassName="mcp-row-heading"
-        heading={<McpHeading server={server} />}
-        summary={mcpTransport(server)}
-        alerts={<McpAlerts server={server} />}
-        actions={
+        tags={
           <>
-            {mcpNeedsTrust(server) && server.fingerprint ? (
-              <button
-                type="button"
-                className="button is-primary is-small"
-                disabled={busy !== undefined}
-                onClick={() => {
-                  openItem(config.id);
-                  setTrusting(config.id);
-                }}
-              >
-                {server.state === 'config_changed' ? '查看并重新信任' : '查看并信任'}
-              </button>
-            ) : null}
-            {mcpSwitchable(server) ? (
-              <button
-                type="button"
-                className="button is-small"
-                disabled={busy !== undefined}
-                onClick={() => void change(server, config.enabled ? 'disable' : 'enable')}
-              >
-                {config.enabled ? '停用' : '启用'}
-              </button>
-            ) : null}
-            <SettingsRowOpen name={config.display_name} onOpen={() => openItem(config.id)} />
+            {server.plugin ? <span className="tag">插件 {server.plugin}</span> : null}
+            {server.plugin_changed ? <span className="tag">已修改</span> : null}
+            <Mark mark={mcpMark(server)} />
           </>
         }
-      />
+        value={transportSummary(config)}
+        facts={[
+          ['连接', config.transport.type === 'stdio' ? '本机程序' : 'HTTP'],
+          ['运行中', server.running_instances],
+          ['版本', server.server_version],
+          ['协议', server.protocol_version],
+        ]}
+        actions={
+          <>
+            {review ? (
+              <Stone
+                disabled={locked}
+                label={`${review} ${name}`}
+                tip={review}
+                tone="ink"
+                onClick={() => openItem(config.id)}
+              >
+                <AppIcon name="shield" />
+              </Stone>
+            ) : null}
+            <Stone label={`配置 ${name}`} tip="配置" onClick={() => openItem(config.id)}>
+              <AppIcon name="settings" />
+            </Stone>
+          </>
+        }
+      >
+        {stopped ? <Problems server={server} /> : null}
+      </Item>
     );
   };
 
   return (
-    <section className="mcp-settings settings-page" aria-label="MCP 设置">
-      <header className="settings-content-heading">
-        <div>
-          <h2>MCP</h2>
-        </div>
-        <div className="settings-page-actions">
-          <button
-            type="button"
-            className="button is-primary"
-            disabled={!coreReady || busy !== undefined}
-            onClick={() => setAdding(true)}
+    <SettingsPage
+      title="MCP"
+      said={dialog ? undefined : notice}
+      actions={
+        <>
+          <Stone label="刷新" onClick={() => setReload((value) => value + 1)}>
+            <AppIcon name="refresh" />
+          </Stone>
+          <Stone
+            disabled={!coreReady || locked}
+            label="添加服务器"
+            tone="ink"
+            onClick={() => {
+              setNotice(undefined);
+              setAdding(true);
+            }}
           >
-            <AppIcon name="plus" size={15} />
-            添加服务器
-          </button>
-          <button
-            type="button"
-            className="button is-ghost"
-            aria-label="刷新"
-            title="刷新"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            <AppIcon name="refresh" size={15} />
-          </button>
-        </div>
-      </header>
-      {notice ? (
-        <p
-          className={notice.alert ? 'settings-status-line' : 'settings-status-line is-done'}
-          role={notice.alert ? 'alert' : 'status'}
-        >
-          {notice.text}
-        </p>
-      ) : null}
+            <AppIcon name="plus" />
+          </Stone>
+        </>
+      }
+    >
+      <ListArea
+        icon="plug"
+        coreReady={coreReady}
+        empty={servers.length === 0}
+        error={loadError}
+        noun=" MCP 服务器"
+        read={registry !== undefined}
+        onRetry={() => setReload((value) => value + 1)}
+      >
+        <PagedList className="items" items={servers} label="MCP 服务器" row={row} />
+      </ListArea>
       {adding ? (
-        <McpServerForm
-          revision={revision}
-          onCancel={() => setAdding(false)}
-          onSaved={(next, id) => {
-            setAdding(false);
-            saved(next, id);
+        <SmallDialog className="mcp-dialog" title="添加服务器" onClose={() => setAdding(false)}>
+          <McpServerForm
+            revision={revision}
+            onSaved={(next, id) => {
+              setAdding(false);
+              saved(next, id);
+            }}
+          />
+        </SmallDialog>
+      ) : null}
+      {shown ? (
+        <McpDialog
+          key={shown.config.id}
+          busy={busy}
+          form={
+            editing === shown.config.id ? (
+              <McpServerForm
+                initial={shown.config}
+                revision={revision}
+                onCancel={() => setEditing(undefined)}
+                onSaved={(next, id) => {
+                  setEditing(undefined);
+                  saved(next, id);
+                }}
+              />
+            ) : undefined
+          }
+          link={signInLink?.id === shown.config.id ? signInLink.url : undefined}
+          refreshed={refreshed}
+          said={notice}
+          server={shown}
+          onChange={(action) => void change(shown, action)}
+          onClose={close}
+          onEdit={() => {
+            setNotice(undefined);
+            setEditing(shown.config.id);
           }}
+          onSecretSaved={(text, alert) => {
+            setNotice({ alert, text });
+            setReload((value) => value + 1);
+          }}
+          onSignIn={() => void signIn(shown)}
+          onSignOut={() => void signOut(shown)}
+          onTest={() => void test(shown)}
+          onTrust={() => void trust(shown)}
         />
       ) : null}
-      {!coreReady ? (
-        <p className="settings-status-line" role="status">
-          Core 尚未就绪，MCP 管理暂不可用。
-        </p>
-      ) : loadError ? (
-        <p className="settings-status-line" role="alert">
-          {loadError}{' '}
-          <button
-            type="button"
-            className="button is-small"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            重试
-          </button>
-        </p>
-      ) : !registry ? (
-        <SkeletonRows label="正在读取 MCP 服务器" />
-      ) : servers.length ? (
-        <ul className="mcp-list settings-card-list" aria-label="MCP 服务器">
-          {pages.shown.map(row)}
-          {pages.more ? <ListSentinel sentinel={pages.sentinel} /> : null}
-        </ul>
-      ) : (
-        <div className="settings-empty">
-          <span className="settings-empty-icon" aria-hidden="true">
-            <AppIcon name="code" size={22} />
-          </span>
-          <strong>还没有 MCP 服务器</strong>
-          <p>点“添加服务器”填写命令或地址。</p>
-        </div>
-      )}
-      {shown ? (
-        <SettingsItemDialog
-          title={shown.config.display_name}
-          heading={<McpHeading server={shown} named={false} />}
-          headingClassName="mcp-row-heading"
-          notice={notice}
-          onClose={close}
-        >
-          {editing === shown.config.id ? (
-            <McpServerForm
-              initial={shown.config}
-              revision={revision}
-              onCancel={() => setEditing(undefined)}
-              onSaved={(next, id) => {
-                setEditing(undefined);
-                saved(next, id);
-              }}
-            />
-          ) : (
-            <McpDetails
-              server={shown}
-              busy={busy}
-              link={signInLink?.id === shown.config.id ? signInLink.url : undefined}
-              trusting={trusting === shown.config.id}
-              removing={removing === shown.config.id}
-              toolsOpen={tools === shown.config.id}
-              refreshed={refreshed}
-              onAskTrust={() => setTrusting(shown.config.id)}
-              onCancelTrust={() => setTrusting(undefined)}
-              onTrust={() => void trust(shown)}
-              onChange={(action) => void change(shown, action)}
-              onTest={() => void test(shown)}
-              onToggleTools={() =>
-                setTools(tools === shown.config.id ? undefined : shown.config.id)
-              }
-              onEdit={() => {
-                setNotice(undefined);
-                setEditing(shown.config.id);
-              }}
-              onAskRemove={() => setRemoving(shown.config.id)}
-              onCancelRemove={() => setRemoving(undefined)}
-              onSignIn={() => void signIn(shown)}
-              onSignOut={() => void signOut(shown)}
-              onSecretSaved={(text, alert) => {
-                setNotice({ alert, text });
-                setReload((value) => value + 1);
-              }}
-            />
-          )}
-        </SettingsItemDialog>
-      ) : null}
-    </section>
+    </SettingsPage>
   );
 }

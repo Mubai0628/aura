@@ -7,7 +7,7 @@ use crate::r03_tests::{request, success};
 const TOOLS: &[&str] = &["memory.create"];
 
 fn create(name: &str) -> serde_json::Value {
-    json!({"scope":"global","items":[{"path":format!("rules/{name}.md"),"category":"rules","body":format!("# {name}\n")}]})
+    json!({"scope":"global","items":[{"body":format!("# {name}\n")}]})
 }
 
 /// Records "本会话允许" for the call the way the approval route does.
@@ -129,6 +129,6 @@ async fn a_memory_answer_is_listed_per_session_and_withdrawn_by_exact_revision()
     let next = f.admit(&[("memory.create", create("second"))]);
     assert!(matches!(f.execute_rejecting(next).await, Some(BatchOutcome::AwaitingApproval { .. })));
     let vault = f.service().broker.memory().roots().global.clone();
-    assert!(vault.join("rules/first.md").is_file(), "the approved write happened");
-    assert!(!vault.join("rules/second.md").exists(), "a withdrawn answer covers nothing");
+    assert!(vault.join("experience/first.md").is_file(), "the approved write happened");
+    assert!(!vault.join("experience/second.md").exists(), "a withdrawn answer covers nothing");
 }

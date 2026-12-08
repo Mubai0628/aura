@@ -117,7 +117,7 @@ test('a list read with computer control off, and a call stopped before it starte
     'computer.apps',
     { type: 'succeeded' },
     {},
-    '电脑操控没有打开，没有读取程序列表；需要时在 设置 → 电脑操控 打开。',
+    '电脑操控没有打开，没有读取程序列表；需要时在 设置 → 高级功能 打开。',
   );
   expect(stateOf(off)).toEqual({ outcome: 'ended', text: '未读取' });
   const notStarted = (error_class: string) =>

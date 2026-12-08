@@ -6,7 +6,7 @@
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 
 use windows_sys::Win32::Foundation::{E_ABORT, E_NOINTERFACE, S_OK};
 use windows_sys::Win32::System::Com::{
@@ -116,6 +116,45 @@ struct Sink {
     refused: AtomicBool,
     /// An item went to the Recycle Bin.
     recycled: AtomicBool,
+    /// The shell can return success for the batch while its item callback reports an error.
+    item_error: AtomicI32,
+    finish_error: AtomicI32,
+}
+
+impl Sink {
+    fn new() -> Self {
+        Self {
+            vtbl: &SINK_VTBL,
+            references: AtomicU32::new(1),
+            refused: AtomicBool::new(false),
+            recycled: AtomicBool::new(false),
+            item_error: AtomicI32::new(S_OK),
+            finish_error: AtomicI32::new(S_OK),
+        }
+    }
+
+    fn outcome(&self, aborted: bool, performed: HRESULT) -> std::io::Result<RecycleOutcome> {
+        if self.refused.load(Ordering::Acquire) {
+            return Ok(RecycleOutcome::NotRecyclable);
+        }
+        for (step, result) in [
+            ("IFileOperationProgressSink::PostDeleteItem", self.item_error.load(Ordering::Acquire)),
+            (
+                "IFileOperationProgressSink::FinishOperations",
+                self.finish_error.load(Ordering::Acquire),
+            ),
+            ("IFileOperation::PerformOperations", performed),
+        ] {
+            if result < 0 {
+                return Err(failed(step, result));
+            }
+        }
+        if self.recycled.load(Ordering::Acquire) && !aborted {
+            Ok(RecycleOutcome::Recycled)
+        } else {
+            Err(std::io::Error::other("the Recycle Bin did not take the item"))
+        }
+    }
 }
 
 unsafe extern "system" fn sink_query(this: Raw, iid: *const GUID, out: *mut Raw) -> HRESULT {
@@ -159,7 +198,9 @@ unsafe extern "system" fn sink_release(this: Raw) -> u32 {
 unsafe extern "system" fn accept(_: Raw) -> HRESULT {
     S_OK
 }
-unsafe extern "system" fn accept_finish(_: Raw, _: HRESULT) -> HRESULT {
+unsafe extern "system" fn finish(this: Raw, result: HRESULT) -> HRESULT {
+    // SAFETY: `this` is the sink Aura created.
+    unsafe { &*(this as *const Sink) }.finish_error.store(result, Ordering::Release);
     S_OK
 }
 unsafe extern "system" fn accept_rename(_: Raw, _: u32, _: Raw, _: *const u16) -> HRESULT {
@@ -237,6 +278,9 @@ unsafe extern "system" fn post_delete(
     let sink = unsafe { &*(this as *const Sink) };
     if result >= 0 {
         sink.recycled.store(true, Ordering::Release);
+    } else {
+        let _ =
+            sink.item_error.compare_exchange(S_OK, result, Ordering::Release, Ordering::Relaxed);
     }
     S_OK
 }
@@ -255,7 +299,7 @@ static SINK_VTBL: SinkVtbl = SinkVtbl {
     add_ref: sink_add_ref,
     release: sink_release,
     start_operations: accept,
-    finish_operations: accept_finish,
+    finish_operations: finish,
     pre_rename_item: accept_rename,
     post_rename_item: accept_post_rename,
     pre_move_item: accept_transfer,
@@ -273,6 +317,11 @@ static SINK_VTBL: SinkVtbl = SinkVtbl {
 };
 
 fn failed(step: &str, result: HRESULT) -> std::io::Error {
+    let bits = result as u32;
+    if bits & 0xffff_0000 == 0x8007_0000 {
+        // HRESULT_FROM_WIN32 carries the native reason in the low word.
+        return std::io::Error::from_raw_os_error((bits & 0xffff) as i32);
+    }
     std::io::Error::other(format!("{step} failed: 0x{:08x}", result as u32))
 }
 
@@ -334,34 +383,26 @@ fn recycle_in_apartment(wide: &[u16]) -> std::io::Result<RecycleOutcome> {
     };
     if parsed < 0 || item.is_null() {
         release(operation);
-        return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+        return Err(if parsed < 0 {
+            failed("SHCreateItemFromParsingName", parsed)
+        } else {
+            std::io::Error::from(std::io::ErrorKind::NotFound)
+        });
     }
-    let sink = Box::into_raw(Box::new(Sink {
-        vtbl: &SINK_VTBL,
-        references: AtomicU32::new(1),
-        refused: AtomicBool::new(false),
-        recycled: AtomicBool::new(false),
-    }));
+    let sink = Box::into_raw(Box::new(Sink::new()));
     let outcome = run(operation, item, sink as Raw);
     release(item);
     release(operation);
     // SAFETY: Aura's own reference to the sink, after Windows released its own.
-    let refused = unsafe { &*sink }.refused.load(Ordering::Acquire);
-    let recycled = unsafe { &*sink }.recycled.load(Ordering::Acquire);
+    let outcome =
+        outcome.and_then(|(aborted, performed)| unsafe { &*sink }.outcome(aborted, performed));
     // SAFETY: drops Aura's reference; the sink frees itself when it is the last.
     unsafe { sink_release(sink as Raw) };
-    let aborted = outcome?;
-    if refused {
-        Ok(RecycleOutcome::NotRecyclable)
-    } else if recycled && !aborted {
-        Ok(RecycleOutcome::Recycled)
-    } else {
-        Err(std::io::Error::other("the Recycle Bin did not take the item"))
-    }
+    outcome
 }
 
-/// Advise, flag, delete, perform; whether anything was aborted.
-fn run(operation: Raw, item: Raw, sink: Raw) -> std::io::Result<bool> {
+/// Advise, flag, delete, perform; return the abort flag and the batch's operation result.
+fn run(operation: Raw, item: Raw, sink: Raw) -> std::io::Result<(bool, HRESULT)> {
     // SAFETY: `operation` is a live IFileOperation; its table is ShObjIdl's.
     let table = unsafe { &**(operation as *mut *const FileOperationVtbl) };
     let mut cookie = 0_u32;
@@ -377,10 +418,7 @@ fn run(operation: Raw, item: Raw, sink: Raw) -> std::io::Result<bool> {
         if result >= 0 {
             result = (table.delete_item)(operation, item, std::ptr::null_mut());
         }
-        if result >= 0 {
-            // A cancelled item makes the whole operation report a failure: that is expected.
-            let _ = (table.perform_operations)(operation);
-        }
+        let performed = if result >= 0 { (table.perform_operations)(operation) } else { S_OK };
         let mut aborted = 0_i32;
         let _ = (table.get_any_operations_aborted)(operation, &mut aborted);
         let _ = (table.unadvise)(operation, cookie);
@@ -391,13 +429,44 @@ fn run(operation: Raw, item: Raw, sink: Raw) -> std::io::Result<bool> {
         if result < 0 {
             return Err(failed("IFileOperation::DeleteItem", result));
         }
-        Ok(aborted != 0)
+        Ok((aborted != 0, performed))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recycle_reports_the_windows_cause_of_a_failed_item() {
+        for code in [5, 32, 33, 145] {
+            let result = (0x8007_0000_u32 | code as u32) as HRESULT;
+            assert_eq!(failed("IFileOperation::PostDeleteItem", result).raw_os_error(), Some(code));
+        }
+    }
+
+    #[test]
+    fn the_item_callback_preserves_the_cause_when_the_shell_batch_succeeds() {
+        let sink = Box::into_raw(Box::new(Sink::new()));
+        let access_denied = 0x8007_0005_u32 as HRESULT;
+        // SAFETY: the callbacks borrow the live sink and do not dereference the item pointers.
+        unsafe {
+            assert_eq!(
+                post_delete(
+                    sink as Raw,
+                    0,
+                    std::ptr::null_mut(),
+                    access_denied,
+                    std::ptr::null_mut()
+                ),
+                S_OK
+            );
+            assert_eq!(finish(sink as Raw, S_OK), S_OK);
+            let result = (&*sink).outcome(true, S_OK).expect_err("the item failed");
+            assert_eq!(sink_release(sink as Raw), 0);
+            assert_eq!(result.kind(), std::io::ErrorKind::PermissionDenied);
+        }
+    }
 
     /// The callback's one decision: an item Windows would recycle goes; one it would delete for
     /// good is cancelled and stays.
@@ -406,12 +475,7 @@ mod tests {
         assert_eq!(decide(TSF_DELETE_RECYCLE_IF_POSSIBLE as u32), RecycleOutcome::Recycled);
         assert_eq!(decide(TSF_DELETE_RECYCLE_IF_POSSIBLE as u32 | 0x1), RecycleOutcome::Recycled);
         assert_eq!(decide(0), RecycleOutcome::NotRecyclable);
-        let sink = Box::into_raw(Box::new(Sink {
-            vtbl: &SINK_VTBL,
-            references: AtomicU32::new(1),
-            refused: AtomicBool::new(false),
-            recycled: AtomicBool::new(false),
-        }));
+        let sink = Box::into_raw(Box::new(Sink::new()));
         // SAFETY: the sink is live until its last reference is released below.
         unsafe {
             assert_eq!(pre_delete(sink as Raw, 0, std::ptr::null_mut()), E_ABORT);

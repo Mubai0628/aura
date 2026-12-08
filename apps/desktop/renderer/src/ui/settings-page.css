@@ -1,0 +1,391 @@
+/* The shape of every settings page: its title, cards side by side and one-line rows. How large they
+   are drawn follows the window (density.css). */
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  margin: 0 0 12px;
+}
+.page-title h2 {
+  margin: 0;
+  font-family: var(--font-pixel);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 30px;
+}
+.settings-page > .wipe:first-child {
+  margin-bottom: 12px;
+}
+.wipe .page-title {
+  margin: 0;
+}
+/* What an action came to, on the title's own line. */
+.title-said {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: title-said-in 240ms ease;
+}
+@keyframes title-said-in {
+  from {
+    opacity: 0;
+  }
+}
+.page-title + .page-alert,
+.wipe + .page-alert {
+  margin: 0 0 10px;
+}
+.page-actions,
+.tile-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+/* The last button stands at the edge, so its name opens inwards. */
+:is(.page-actions, .tile-actions, .item, .setting-row, .ask) > .stone:last-child {
+  --tip-at: 0%;
+}
+/* Cards in columns that end on one line: the last card of a column takes the room left in it. */
+.tiles,
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tile-gap, 12px);
+}
+.tiles > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tile-gap, 12px);
+  min-width: 0;
+}
+.tiles > div > .tile:last-child {
+  flex: 1;
+}
+/* Where a third column does not fit, its cards lie side by side under the other two. */
+.tiles > div:nth-child(3) {
+  flex-direction: row;
+  grid-column: 1 / -1;
+}
+.tiles > div:nth-child(3) > .tile {
+  flex: 1;
+}
+.tile {
+  min-width: 0;
+  padding: var(--tile-pad, 7px 12px 9px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.tile-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--head-h, 28px);
+  margin: 0 0 2px;
+}
+.group-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--head-h, 28px);
+  margin: var(--tile-gap, 12px) 0 5px;
+}
+.tile-name h3,
+.group-name h3 {
+  margin: 0;
+  font-size: var(--head-text, 13px);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.tile-name > b,
+.group-name > b {
+  color: var(--faint);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.tile > p,
+.page-note {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: var(--note-text, 12px);
+  line-height: var(--line-note, 18px);
+}
+.tile > p[role='alert'],
+.page-alert {
+  color: var(--danger);
+}
+.page-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: var(--row-text, 12.5px);
+}
+.page-empty {
+  display: grid;
+  min-height: 120px;
+  margin: 0;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  border: 1px dashed var(--line-strong);
+  color: var(--faint);
+  font-size: var(--row-text, 12.5px);
+}
+
+/* A list of things, one line each. */
+.items {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  list-style: none;
+}
+.items > li {
+  transition: background 140ms ease;
+}
+.items > li + li {
+  border-top: 1px solid var(--line-soft);
+}
+.items > li:hover {
+  background: color-mix(in srgb, var(--surface-hover) 40%, var(--surface));
+}
+.item,
+.items .ask {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: var(--item-h, 38px);
+  padding: var(--item-pad, 0 10px 0 12px);
+  font-size: var(--row-text, 12.5px);
+}
+.item-words {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.item-words > strong {
+  flex: none;
+  max-width: 46%;
+  overflow: hidden;
+  font-size: var(--name-text, 13px);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Inside a card the list has no frame of its own. */
+.tile .items {
+  border: 0;
+}
+.tile .item,
+.tile .items .ask {
+  min-height: var(--row-h, 30px);
+  padding: 0;
+}
+/* What an item still has to say stands under its line. */
+.item-more {
+  padding: 0 12px 8px;
+  color: var(--muted);
+  font-size: var(--note-text, 12px);
+  line-height: var(--line-note, 18px);
+}
+.item-more > p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.item-more > p > .button,
+.item-more [role='alert'] > .button {
+  margin-left: 8px;
+}
+.item-more ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.item-more [role='alert'],
+.item-more .is-danger {
+  color: var(--danger);
+}
+.item-facts {
+  display: none;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin: 0;
+  padding: 0 15px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--quiet);
+  font-size: var(--note-text, 12px);
+  line-height: var(--row-dense, 27px);
+}
+.item-facts > div {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.item-facts dd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item-facts dt {
+  flex: none;
+}
+.tag {
+  flex: none;
+  padding: 0 6px;
+  background: var(--surface-selected);
+  color: var(--ink);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  font-style: normal;
+  line-height: 18px;
+}
+.tag[data-tone='warning'] {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.tag[data-tone='danger'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* Facts, each with its name. */
+.facts {
+  margin: 4px 0;
+  font-size: var(--note-text, 12px);
+  line-height: var(--line-note, 18px);
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 10px;
+  padding: 3px 0;
+}
+.facts dt {
+  color: var(--quiet);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.facts code {
+  padding: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: var(--code-text, 11.5px);
+}
+
+/* One-line rows in as many columns as fit. */
+.row-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--row-column, 320px)), 1fr));
+  gap: 0 26px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row-columns .setting-row {
+  min-height: var(--row-dense, 27px);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.add-tile ul {
+  max-height: calc(var(--row-dense, 27px) * 7);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.add-tile li.setting-row {
+  min-height: var(--row-dense, 27px);
+}
+.add-tile > p {
+  color: var(--faint);
+}
+
+@media (max-width: 920px) {
+  .tiles,
+  .tile-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tiles > div:nth-child(3) {
+    flex-direction: column;
+  }
+}
+/* A wide window shows a list of things as cards: the name, and what there is to say about it on a
+   line of its own. */
+@media (min-width: 1180px) {
+  .settings-page .items:not(.tile *) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--item-w, 400px)), 1fr));
+    align-items: start;
+    gap: var(--tile-gap);
+    border: 0;
+    background: none;
+  }
+  .settings-page .items:not(.tile *) > li {
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .settings-page .item-words:not(.tile *) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+  }
+  .settings-page .item-words:not(.tile *) > strong {
+    max-width: none;
+  }
+  .settings-page .item-words:not(.tile *) > .is-wide {
+    flex: none;
+  }
+  .settings-page .item-words:not(.tile *) > .is-wide:empty {
+    display: none;
+  }
+}
+@media (min-width: 1180px) {
+  .settings-page .item-facts:not(.tile *) {
+    display: flex;
+  }
+}
+@media (min-height: 760px) {
+  .page-empty:has(svg) {
+    min-height: 42vh;
+  }
+}
+@media (min-width: 1560px) {
+  .item-facts,
+  .settings-page .item-more:not(.tile *) {
+    padding-inline: 20px;
+  }
+}
+@media (min-width: 1340px) {
+  .tiles:has(> div:nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tiles > div:nth-child(3) {
+    flex-direction: column;
+    grid-column: auto;
+  }
+  .tiles > div:nth-child(3) > .tile:not(:last-child) {
+    flex: none;
+  }
+}
+@media (min-width: 1780px) {
+  .tile-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

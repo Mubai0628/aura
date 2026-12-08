@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test';
+import { settingsPage } from '../settings-page';
 
 /**
- * A terminal tab opens the terminal chosen in 设置 → 环境 → 默认终端 at once;
+ * A terminal tab opens the terminal chosen in 设置 → 通用 → 默认终端 at once;
  * the sidebar has no shell to pick. The model's terminal becomes a tab when the user asks to see
  * it. These are the steps a person takes.
  */
@@ -19,11 +20,7 @@ export async function openTerminalTab(page: Page) {
 }
 
 export async function chooseDefaultTerminal(page: Page, name: 'PowerShell 7' | 'CMD') {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page
-    .locator('.settings-navigation')
-    .getByRole('button', { name: '环境', exact: true })
-    .click();
+  await settingsPage(page, '通用');
   const choice = page
     .getByRole('radiogroup', { name: '默认终端' })
     .getByRole('radio', { name, exact: true });
@@ -41,8 +38,7 @@ export async function viewModelTerminal(page: Page) {
   await page.getByRole('menuitem', { name: /^进程/u }).click();
   await page
     .getByRole('region', { name: '会话后台进程' })
-    .locator('li')
-    .filter({ hasText: 'Agent 终端' })
+    .getByRole('listitem', { name: 'Agent 终端' })
     .getByRole('button', { name: '查看终端', exact: true })
     .click();
 }

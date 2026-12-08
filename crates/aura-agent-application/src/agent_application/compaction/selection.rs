@@ -1,4 +1,31 @@
 use super::*;
+
+/// Start early only when history can save space. Additions arrive mid-turn, before another
+/// exchange can add to the history. Keep room to summarize that history after the exchange.
+pub(in crate::agent_application) fn should_compact_before_growth(
+    context: &ContextProjectionSnapshot,
+    output_limit: u64,
+    summary_target: u64,
+    has_addition: bool,
+) -> bool {
+    let history_tokens = context
+        .sections
+        .iter()
+        .find(|section| section.kind == ContextSectionKind::RecentHistory)
+        .map_or(0, |section| section.estimated_tokens);
+    let summary = summary_target.min(output_limit);
+    let budget = &context.budget;
+    let window = budget.runtime_effective_window_tokens;
+    let growth =
+        context_growth_reserve(window).saturating_add(if has_addition { summary } else { 0 });
+    history_tokens > summary
+        && budget
+            .estimated_input_tokens
+            .saturating_add(budget.safety_reserve_tokens)
+            .saturating_add(trigger_output_reserve(output_limit))
+            .saturating_add(growth)
+            >= window
+}
 use std::collections::BTreeSet;
 pub(super) struct Sources {
     pub record: store::Compaction,

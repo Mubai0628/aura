@@ -37,7 +37,7 @@ pub(super) fn link(
             expected_hash: Some(target.hash),
         });
     }
-    committed(&vault, &writes, actor)
+    committed(&vault, &writes, actor, vec![])
 }
 pub(super) fn state(
     vault: Arc<Vault>,
@@ -53,15 +53,22 @@ pub(super) fn state(
         } else {
             MemoryStatus::Archived
         };
-        read.note.metadata.updated_at = aura_domain_common::UtcTimestamp::now();
-        origin(&mut read.note, actor);
+        if action != "memory.forget" {
+            read.note.metadata.updated_at = aura_domain_common::UtcTimestamp::now();
+            origin(&mut read.note, actor);
+        }
         writes.push(MemoryWrite {
             path: read.path,
             note: read.note,
             expected_hash: Some(read.hash),
         });
     }
-    committed(&vault, &writes, actor)
+    if action == "memory.forget" {
+        let hashes = vault.write_visibility(&writes, actor)?;
+        written(&vault, &writes, hashes, vec![])
+    } else {
+        committed(&vault, &writes, actor, vec![])
+    }
 }
 pub(super) fn delete(
     vault: Arc<Vault>,

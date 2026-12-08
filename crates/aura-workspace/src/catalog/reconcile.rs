@@ -45,7 +45,7 @@ use aura_workspace_domain::{CatalogIndexMode, CatalogPartitionSummary};
 use super::delta::CatalogView;
 use super::scan::{
     CatalogEntry, CatalogOptions, PartitionStats, PathCatalog, PendingEntry, adopt_text,
-    hydrate_entry, scan_directory, text_holding_paths, wants_text,
+    hydrate_entry, scan_directory, wants_text,
 };
 use crate::{SecurePathResolver, WorkspaceError};
 
@@ -204,10 +204,6 @@ impl PathCatalog {
         } else {
             observed
         };
-        // Which paths hold text after this pass, derived from the same values the write
-        // uses rather than read back afterwards — a read back could observe another
-        // instance's commit and publish facts this pass never wrote.
-        let indexed_paths = (!unchanged).then(|| text_holding_paths(&scan.persisted_entries));
         let revision = if unchanged {
             stored_revision
         } else {
@@ -251,14 +247,12 @@ impl PathCatalog {
             self.restore_committed_view()?;
             return Err(WorkspaceError::CatalogPlanSuperseded { replans });
         }
-        if let Some(indexed_paths) = indexed_paths {
+        if !unchanged {
             state.entries = scan.entries;
             state.partitions = scan.partitions;
-            state.indexed_paths = indexed_paths;
         }
         state.revision = revision;
         state.watch_directories = scan.watch_directories;
-        state.text_rows_known = true;
         drop(state);
         Ok((revision, scan.report))
     }

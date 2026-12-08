@@ -11,6 +11,8 @@ pub enum ReleaseChannel {
     Nightly,
 }
 
+// No kind is added: the installed version's setup program and launcher read an update's manifest
+// and refuse one they do not know. A new component takes a kind nothing else uses.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BuildComponentKind {

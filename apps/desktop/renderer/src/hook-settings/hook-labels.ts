@@ -7,6 +7,7 @@ import type {
   HookFailureKind,
   HookOutcome,
 } from '@aura/contracts/generated';
+import type { StateMark } from '../ui/Mark';
 
 const EVENTS: Record<HookEvent, string> = {
   'session.started': '会话开始',
@@ -42,15 +43,21 @@ export const hookStateLabel = (state: HookEntryState): string => {
   }
 };
 
-/** The colour a Hook's state is shown in. */
-export const hookStateTone = (state: HookEntryState): 'success' | 'warning' | 'danger' | 'muted' =>
-  state === 'ready'
-    ? 'success'
-    : state === 'disabled'
-      ? 'muted'
-      : state === 'invalid'
-        ? 'danger'
-        : 'warning';
+/** A Hook's state in its line, when its switch does not say it. */
+export const hookMark = (state: HookEntryState): StateMark | undefined => {
+  const about = hookStateLabel(state);
+  switch (state) {
+    case 'ready':
+    case 'disabled':
+      return undefined;
+    case 'not_trusted':
+      return { label: '未信任', tone: 'warning', about };
+    case 'content_changed':
+      return { label: '有变化', tone: 'warning', about };
+    case 'invalid':
+      return { label: '读不到', tone: 'danger', about };
+  }
+};
 
 export const hookKindLabel = (definition: HookDefinition) =>
   `${definition.kind === 'security' ? '安全 Hook' : '用户 Hook'} · ${

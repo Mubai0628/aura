@@ -1,0 +1,146 @@
+.modal-dialog.small-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(calc(var(--dialog-width, 520px) * var(--dialog-scale, 1)), calc(100vw - 48px));
+  border-radius: 0;
+  box-shadow: 5px 5px 0 var(--pixel-shadow);
+  animation: small-dialog-in 320ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+@keyframes small-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+.small-dialog > .wipe {
+  flex: none;
+  padding: var(--dialog-head, 9px 14px 3px);
+}
+.small-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+.small-dialog-head > h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-pixel);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.small-dialog-head > h2.is-name {
+  font-family: var(--font-ui);
+  font-size: var(--dialog-name, 15px);
+  font-weight: 600;
+}
+/* A name that is typed into where the title stands. */
+.small-dialog-head > input.line-field {
+  height: 30px;
+  font-size: var(--dialog-name, 15px);
+  font-weight: 600;
+}
+/* The last button stands at the edge, so its name opens inwards. */
+.small-dialog .tile-actions > .stone:last-child {
+  --tip-at: 0%;
+}
+.small-dialog-body {
+  min-height: 0;
+  padding: var(--dialog-body, 0 14px 13px);
+  overflow-y: auto;
+}
+.small-dialog-body > .group-name:first-child {
+  margin-top: 0;
+}
+.small-dialog-body > p {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: var(--note-text, 12px);
+  line-height: var(--line-note, 18px);
+  overflow-wrap: anywhere;
+}
+.small-dialog-body > p.is-warning {
+  color: var(--warning);
+}
+.small-dialog-body > p[role='alert'] {
+  color: var(--danger);
+}
+/* A file's text, a command line or an answer, as it is. */
+.code-block {
+  max-height: max(260px, 36vh);
+  margin: 6px 0;
+  padding: 8px 10px;
+  overflow: auto;
+  background: var(--surface-muted);
+  font-family: var(--font-mono);
+  font-size: var(--note-text, 12px);
+  line-height: var(--line-note, 18px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.small-dialog-body > .is-path {
+  color: var(--quiet);
+  font-family: var(--font-mono);
+  font-size: var(--code-text, 11.5px);
+}
+/* The files of a package, folded away. */
+.file-list {
+  font-size: var(--note-text, 12px);
+  line-height: var(--line-note, 18px);
+}
+.file-list summary {
+  width: fit-content;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 24px;
+}
+.file-list ul {
+  max-height: max(200px, 28vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.file-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.file-list code {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: var(--code-text, 11.5px);
+  overflow-wrap: anywhere;
+}
+.file-list li > span {
+  flex: none;
+  color: var(--quiet);
+}
+/* What trusting means, and the button that does it. */
+.trust-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--warning-soft);
+  font-size: var(--note-text, 12px);
+  line-height: var(--line-note, 18px);
+}
+.trust-line > p {
+  flex: 1;
+  margin: 0;
+}
+.trust-line > .button {
+  flex: none;
+}
+/* A dialog that asks for a name only. */
+.name-dialog {
+  --dialog-width: 380px;
+}

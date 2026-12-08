@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { forbiddenNetworkDependencies } from './embedding-worker.mjs';
 import { compareBaseline, dependencyGraph } from './graph.mjs';
 import { capture } from './capture.mjs';
 import { PRODUCT_FEATURE_SETS, testOnlyFeatureViolations, treeArguments } from './features.mjs';
@@ -46,6 +47,22 @@ for (const features of PRODUCT_FEATURE_SETS) {
       `test-only features in the ${features.join(',') || 'default'} build of aura-core: ${found.join(', ')}`,
     );
 }
+const workerDependencies = capture(root, 'cargo', [
+  'tree',
+  '-p',
+  'aura-memory-embedding-worker',
+  '--locked',
+  '--offline',
+  '--edges',
+  'normal,build,features',
+  '--prefix',
+  'none',
+  '--target',
+  'x86_64-pc-windows-msvc',
+]).toString('utf8');
+const workerNetworkDependencies = forbiddenNetworkDependencies(workerDependencies);
+if (workerNetworkDependencies.length)
+  throw new Error(`embedding worker network dependencies: ${workerNetworkDependencies.join(', ')}`);
 console.log(
   JSON.stringify(
     {

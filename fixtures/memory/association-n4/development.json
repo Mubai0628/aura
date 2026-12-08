@@ -1,0 +1,213 @@
+[
+  {
+    "id": "clockwork_stage",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "rules/stage-shifts.md",
+        "body": "# 舞台值守交接\n演出换班时，接手人须当面复核调光台急停按钮，再签交接表。晨场也按同一流程。"
+      },
+      {
+        "vault": "project-b",
+        "path": "rules/stage-shifts.md",
+        "body": "# 舞台值守交接\n乙场地换班无需复核调光台。只在电话里确认。"
+      },
+      {
+        "vault": "project-a",
+        "path": "archive/stage-shifts.md",
+        "body": "# 旧舞台值守交接\n过去从不检查急停按钮。此页随上一版流程归档。",
+        "status": "superseded"
+      }
+    ],
+    "cases": [
+      {
+        "id": "stage_zh_paraphrase",
+        "query": "上一班演出技术员要离开，让下一位管灯光。人员怎么交棒？",
+        "expected": [
+          "project-a/rules/stage-shifts.md"
+        ]
+      },
+      {
+        "id": "stage_current",
+        "query": "舞台值守交接时，调光台怎么处理？",
+        "expected": [
+          "project-a/rules/stage-shifts.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "lantern_gallery",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "rules/freight.md",
+        "body": "# Preparing the gallery crates\nBefore transporting the collection objects, use acid-free tissue between each fragile piece and the foam. Mark the outside with the inventory number."
+      },
+      {
+        "vault": "project-a",
+        "path": "facts/gallery-bikes.md",
+        "body": "# Gallery bicycle parking\nVisitors arrive by bicycle through the south entrance. Outdoor storage racks are beside the gallery entrance."
+      }
+    ],
+    "cases": [
+      {
+        "id": "freight_code_switch",
+        "query": "搬运馆藏的时候，fragile object 要用什么材料垫在泡沫和器物之间？",
+        "expected": [
+          "project-a/rules/freight.md"
+        ]
+      },
+      {
+        "id": "freight_zh_only",
+        "query": "寄送易碎展品前，文物与缓冲层接触处需要隔一层什么？",
+        "expected": [
+          "project-a/rules/freight.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "winter_folio",
+    "notes": [
+      {
+        "vault": "global",
+        "path": "user/audit-delivery.md",
+        "body": "# 审计成果的交付格式\n财务审计结果一律导成不可编辑的 PDF。页眉注明杉茶档案室，发出前检查页码完整。"
+      },
+      {
+        "vault": "project-a",
+        "path": "facts/audit-room.md",
+        "body": "# 财务审计会议室\n财务审计会议定在四楼小室，审计期间前台不会占用会议室。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "audit_implicit",
+        "query": "请把刚做好的审计汇总生成一份可以交付的文件。",
+        "expected": [
+          "global/user/audit-delivery.md"
+        ]
+      },
+      {
+        "id": "audit_en",
+        "query": "Prepare the financial audit findings for external delivery. What document format and header do we use?",
+        "expected": [
+          "global/user/audit-delivery.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "boreal_meter",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "rules/meter-import.md",
+        "body": "# 温度日志导入\nboreal-meter.csv 导入前保留原始采样日期，第四列缺值留空。"
+      },
+      {
+        "vault": "project-a",
+        "path": "facts/bench-tools.md",
+        "body": "# 试验台设备\n气泵应关闭后断电，收纳时留出两格用于备用夹具。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "meter_continue",
+        "query": "继续",
+        "expected": [
+          "project-a/rules/meter-import.md"
+        ],
+        "task": [
+          "boreal-meter.csv",
+          "室外巡检的数据整理"
+        ],
+        "recent": [
+          "把室外测温记录导入数据表。先处理缺值和测量日期。",
+          "上次校过气泵的用电标记。"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "glass_venue",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "rules/soundcheck.md",
+        "body": "# 音乐厅活动记录\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n舞台箱通过北侧门搬运。强电和弱电各走一条线槽。候场时清点谱架并关掉闲置的监听。线路图放进器材袋。\n\n拾音器对比测试保留两组无压缩音轨。先录空场底噪，再从相同的麦克风距离录一次讲话。记录两套话筒的差值。"
+      },
+      {
+        "vault": "project-a",
+        "path": "facts/live-recording.md",
+        "body": "# 相机录像\n摄影人员拍摄舞台全景。宣传片不用记录现场环境声。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "soundcheck_implicit",
+        "query": "我打算核验两只话筒的录音结果，应该怎么留对比的原始材料？",
+        "expected": [
+          "project-a/rules/soundcheck.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "river_timetable",
+    "notes": [
+      {
+        "vault": "project-b",
+        "path": "rules/shuttle-timing.md",
+        "body": "# Closed river platform\nThe shuttle's evening boarding point is Gate Birch. The old ferry steps are closed to passengers."
+      },
+      {
+        "vault": "project-b",
+        "path": "facts/shuttle-fare.md",
+        "body": "# Shuttle fare\nThe shuttle fare is two tokens. Tickets are sold before the morning departure."
+      },
+      {
+        "vault": "project-b",
+        "path": "archive/shuttle-old.md",
+        "body": "# Superseded shuttle boarding point\nThe evening shuttle boards from the old ferry steps.",
+        "status": "forgotten"
+      }
+    ],
+    "cases": [
+      {
+        "id": "shuttle_paraphrase",
+        "query": "晚班接驳车从哪里上？之前河边那个台阶还能候车吗？",
+        "expected": [
+          "project-b/rules/shuttle-timing.md"
+        ],
+        "workspace": "project-b"
+      }
+    ]
+  },
+  {
+    "id": "unrelated_science_and_lunch",
+    "notes": [],
+    "cases": [
+      {
+        "id": "lunar_phase",
+        "query": "月球由什么原因产生盈亏变化？",
+        "expected": [],
+        "unrelated": true
+      },
+      {
+        "id": "bake_rye",
+        "query": "Rye sourdough oven humidity",
+        "expected": [],
+        "unrelated": true,
+        "workspace": "project-b"
+      },
+      {
+        "id": "cello_tuning",
+        "query": "Cello concert-pitch tuning",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  }
+]

@@ -1,0 +1,75 @@
+[
+  {
+    "clean": "联系周岚。",
+    "excluded": []
+  },
+  {
+    "clean": "联系周岚。",
+    "excluded": [
+      {
+        "end": 30,
+        "start": 16
+      }
+    ]
+  },
+  {
+    "clean": "正文",
+    "excluded": [
+      {
+        "end": 37,
+        "start": 8
+      }
+    ]
+  },
+  {
+    "clean": "相关：正常叙述也应保留。",
+    "excluded": []
+  },
+  {
+    "clean": "相关：[[ ]]",
+    "excluded": []
+  },
+  {
+    "clean": "相关：[[x]] 后面有事实",
+    "excluded": []
+  },
+  {
+    "clean": "```\n相关：[[code]]\n```",
+    "excluded": [
+      {
+        "end": 44,
+        "start": 26
+      }
+    ]
+  },
+  {
+    "clean": "````rust\n```\n相关：[[still-code]]\n````",
+    "excluded": [
+      {
+        "end": 60,
+        "start": 42
+      }
+    ]
+  },
+  {
+    "clean": "    相关：[[indented-code]]",
+    "excluded": []
+  },
+  {
+    "clean": "\t相关：[[tab-code]]",
+    "excluded": []
+  },
+  {
+    "clean": "~~~text\n相关：[[literal]]\n~~~",
+    "excluded": []
+  },
+  {
+    "clean": "",
+    "excluded": [
+      {
+        "end": 21,
+        "start": 0
+      }
+    ]
+  }
+]

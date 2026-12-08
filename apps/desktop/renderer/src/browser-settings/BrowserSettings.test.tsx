@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserSettingsSnapshot } from '@aura/contracts/generated';
 
-import { BrowserSettings } from './BrowserSettings';
+import { BrowserSettings, DEBUGGING_RISK } from './BrowserSettings';
 
 const shown = (
   over: Partial<BrowserSettingsSnapshot['settings']> = {},
@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('设置 → 网络与浏览器', () => {
+describe('设置 → 高级功能', () => {
   it('shows a switch as on or off only once its value is read', async () => {
     let answer!: (reply: unknown) => void;
     getSettings.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
@@ -47,9 +47,7 @@ describe('设置 → 网络与浏览器', () => {
     expect(browser.dataset.state).toBeUndefined();
     answer({ ok: true, value: shown() });
     await waitFor(() => expect(browser.dataset.state).toBe('checked'));
-    expect(
-      (screen.getByRole('combobox', { name: '模型网页调试' }) as HTMLSelectElement).value,
-    ).toBe('ask');
+    expect(screen.getByRole('radio', { name: '逐次审批', checked: true })).toBeTruthy();
   });
 
   it('saves the switch and the site lists at the revision shown', async () => {
@@ -61,7 +59,10 @@ describe('设置 → 网络与浏览器', () => {
       expected_revision: 3,
       settings: { enabled: false, allowed_sites: ['docs.rs'], blocked_sites: [], debugging: false },
     });
-    await user.type(screen.getByLabelText('添加到阻止的网站'), '*.tracker.example{Enter}');
+    await user.type(
+      screen.getByRole('textbox', { name: '添加到阻止的网站' }),
+      '*.tracker.example{Enter}',
+    );
     expect(updateSettings).toHaveBeenLastCalledWith({
       expected_revision: 4,
       settings: {
@@ -87,11 +88,11 @@ describe('设置 → 网络与浏览器', () => {
     });
     render(<BrowserSettings coreReady />);
     await screen.findByText('docs.rs');
-    const input = screen.getByLabelText('添加到只读会话直接打开的网站') as HTMLInputElement;
+    const input = screen.getByRole('textbox', {
+      name: '添加到只读会话可直接打开',
+    }) as HTMLInputElement;
     await user.type(input, 'a b{Enter}');
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      '只读会话直接打开的网站：“a b”',
-    );
+    expect((await screen.findByRole('alert')).textContent).toContain('只读会话可直接打开：“a b”');
     expect(input.value).toBe('a b');
   });
 
@@ -99,11 +100,10 @@ describe('设置 → 网络与浏览器', () => {
     const user = userEvent.setup();
     render(<BrowserSettings coreReady />);
     await screen.findByText('docs.rs');
-    expect(screen.getByText(/运行它写的脚本/u)).toBeTruthy();
-    await user.selectOptions(screen.getByRole('combobox', { name: '模型网页调试' }), 'allowed');
+    await user.click(screen.getByRole('radio', { name: '长期允许' }));
     expect(updateSettings).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toContain('登录状态');
+    const question = screen.getByText('脚本能读写网站数据和登录状态，允许？');
+    expect(question.title).toBe(DEBUGGING_RISK);
     await user.click(screen.getByRole('button', { name: '允许' }));
     await waitFor(() => expect(updateSettings.mock.lastCall?.[0].settings.debugging).toBe(true));
   });
@@ -116,7 +116,7 @@ describe('设置 → 网络与浏览器', () => {
     expect(command).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: '清除' }));
     expect(command).toHaveBeenCalledWith({ kind: 'clear-data' });
-    expect(await screen.findByText('已清除内置浏览器的登录状态和缓存。')).toBeTruthy();
+    expect(await screen.findByText('已清除')).toBeTruthy();
   });
 
   it('browsing data that was not cleared says why and that it is kept', async () => {
@@ -166,7 +166,7 @@ describe('设置 → 网络与浏览器', () => {
   });
 });
 
-describe('设置 → 网络与浏览器 after Core comes back', () => {
+describe('设置 → 高级功能 after Core comes back', () => {
   it('drops the read failure once the read made after reconnecting succeeds', async () => {
     getSettings.mockResolvedValueOnce({
       ok: false,

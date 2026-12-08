@@ -3,11 +3,11 @@ import type { ChromeSessionShares, ChromeSharedTab } from '@aura/contracts/gener
 
 import type { ResultEnvelope } from '../../../shared/aura-api';
 import { AppIcon } from '../app-icons';
+import { DockCard } from '../agent-session/DockCard';
 import { failedAction } from '../agent-session/failure-text';
 import { usePolling } from '../ui/usePolling';
 import { useReadOrder } from '../ui/useReadOrder';
 import { chromeControl } from './bridge';
-import '../browser/browser-assist.css';
 import './chrome-strip.css';
 
 /** How often the conversation reads its shared tabs while it is open. */
@@ -79,6 +79,7 @@ export function ChromeSessionStrip({ sessionId }: { sessionId: string }) {
         {awaiting ? <span className="chrome-strip-badge">等待确认网站</span> : null}
         {shares.connected ? null : <span className="chrome-strip-badge">已断开</span>}
         <button
+          aria-busy={pending === 'stop' || undefined}
           className="button is-small chrome-strip-stop"
           disabled={pending !== undefined}
           onClick={() =>
@@ -95,7 +96,7 @@ export function ChromeSessionStrip({ sessionId }: { sessionId: string }) {
           }
           type="button"
         >
-          {pending === 'stop' ? '正在停止…' : '停止'}
+          停止
         </button>
       </div>
       {failure === undefined ? null : (
@@ -117,25 +118,24 @@ function HandedOver({
   onDone: () => void;
 }) {
   return (
-    <section aria-label="Chrome 等待你的操作" className="browser-assist chrome-assist">
-      <header className="browser-assist-header">
-        <span aria-hidden="true" className="browser-assist-mark">
-          <AppIcon name="browser" size={14} />
-        </span>
-        <strong>Chrome 等待你的操作</strong>
-        <span className="chrome-assist-tab">{tab.title || tab.url}</span>
-      </header>
-      <p className="browser-assist-reason">{tab.assist_reason}</p>
-      <footer className="browser-assist-actions">
+    <DockCard
+      about={<span className="chrome-assist-tab">{tab.title || tab.url}</span>}
+      answers={
         <button
+          aria-busy={pending === 'finish' || undefined}
           className="button is-primary"
           disabled={pending !== undefined}
           onClick={onDone}
           type="button"
         >
-          {pending === 'finish' ? '正在交还…' : '完成'}
+          完成
         </button>
-      </footer>
-    </section>
+      }
+      icon="browser"
+      label="Chrome 等待你的操作"
+      title="Chrome 等待你的操作"
+    >
+      <p>{tab.assist_reason}</p>
+    </DockCard>
   );
 }

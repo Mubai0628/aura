@@ -182,3 +182,114 @@ fn the_time_a_restore_writes_into_the_name_is_the_time_the_expiry_reads() {
     assert!(remove_expired_copies(data.path(), thirty_days(29)).removed.is_empty());
     assert_eq!(remove_expired_copies(data.path(), thirty_days(31)).removed, [name]);
 }
+
+#[test]
+#[ignore = "requires isolated old and converted execution stores and both Core binaries"]
+fn shipped_core_refuses_the_converted_store_until_launcher_restores_the_backup() {
+    use aura_domain_common::{ContentHash, ReleaseBundleId};
+    use aura_runtime_contract::{ActiveInstallState, ReleaseDescriptor, ReleaseIdentity};
+
+    let canonical = |key: &str| {
+        PathBuf::from(std::env::var_os(key).expect("fixture path"))
+            .canonicalize()
+            .expect("resolved fixture")
+    };
+    let temp = std::env::temp_dir().canonicalize().expect("TEMP");
+    let temp = if temp.file_name().expect("TEMP name").to_string_lossy().starts_with("aura-tests-")
+    {
+        temp.parent().expect("original TEMP")
+    } else {
+        &temp
+    };
+    let fixture = canonical("AURA_RETENTION_ROLLBACK_FIXTURE");
+    assert_eq!(fixture.parent(), Some(temp));
+    assert!(
+        fixture.file_name().expect("fixture").to_string_lossy().starts_with("aura-retention3-")
+    );
+    let data = fixture.join("rollback");
+    let old_core = fixture.join("release-0.4.0/aura-core.exe");
+    let new_core = canonical("AURA_RETENTION_CURRENT_CORE");
+    assert!(new_core.ends_with("target/debug/aura-core.exe"));
+    let converted = canonical("AURA_RETENTION_CONVERTED_DB");
+    assert!(converted.strip_prefix(temp).is_ok_and(|path| {
+        path.components()
+            .next()
+            .is_some_and(|part| part.as_os_str().to_string_lossy().starts_with("aura-dev-peer-"))
+    }));
+    assert!(converted.ends_with(V2));
+    assert_eq!(data.canonicalize().expect("resolved data"), data);
+    let database = data.join(V2);
+    assert_eq!(database.canonicalize().expect("staged database"), database);
+    let digest = |file: &Path| {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update_reader(fs::File::open(file).expect("read only")).expect("hash bytes");
+        hasher.finalize()
+    };
+    let launch = |exe: &Path, mode: &str| {
+        Command::new(exe)
+            .arg(mode)
+            .arg(&data)
+            .env("TEMP", &fixture)
+            .env("TMP", &fixture)
+            .stdin(Stdio::null())
+            .output()
+            .expect("isolated Core maintenance")
+    };
+    let probe = Instant::now();
+    let pending = pending_stores(&new_core, &data, "0.4.0").expect("new Core preflight");
+    assert_eq!(pending, BTreeSet::from([V2]));
+    let preflight_ms = probe.elapsed().as_millis();
+    let capture = Instant::now();
+    let backup = take(&data, "0.4.1", Some(&pending)).expect("production backup");
+    assert!(matches!(backup, Taken::Copied { bytes, .. } if bytes >= 3_000_000_000), "{backup:?}");
+    println!("preflight_ms={preflight_ms} backup_ms={} {backup:?}", capture.elapsed().as_millis());
+    let original = digest(&database);
+    assert_eq!(digest(&backup_folder(&data, "0.4.1").join(V2)), original);
+
+    fs::copy(&converted, &database).expect("stage the converted snapshot");
+    let packed = digest(&database);
+    assert_ne!(packed, original);
+    let rejected = launch(&old_core, "--store-slim");
+    let reply = String::from_utf8_lossy(&rejected.stdout);
+    assert_eq!(rejected.status.code(), Some(1), "{reply}");
+    assert!(reply.contains("unsupported schema digest"), "{reply}");
+    assert_eq!(digest(&database), packed, "0.4.0 must leave the file byte-for-byte intact");
+    println!(
+        "old_core_refused_exit=1 database_unchanged=true old_schema_error=unsupported_schema_digest"
+    );
+
+    let restore_request = data.join(RESTORE_FILE);
+    fs::create_dir_all(restore_request.parent().expect("launcher folder")).expect("folder");
+    fs::write(&restore_request, r#"{"before_version":"0.4.1"}"#).expect("local rollback request");
+    let state = ActiveInstallState {
+        active: "0.4.1".into(),
+        release_descriptor: ReleaseDescriptor {
+            bundle_namespace: "aura.desktop.test.retention-rollback".parse().expect("namespace"),
+            identity: ReleaseIdentity {
+                release_bundle_id: ReleaseBundleId::new(),
+                component_manifest_hash: ContentHash::sha256(b"local rollback test"),
+            },
+        },
+        previous: Some("0.4.0".into()),
+        pending: None,
+        last_known_good: Some("0.4.0".into()),
+        data_location: None,
+    };
+    let begun = Instant::now();
+    let log = data.join("launcher.log");
+    crate::restore_data(&data, &state, "0.4.0", &log).expect("launcher restores prior version");
+    let restore_ms = begun.elapsed().as_millis();
+    assert!(!restore_request.exists());
+    assert!(fs::read_to_string(log).expect("launcher log").contains("data_restored"));
+    assert_eq!(digest(&database), original, "restored original bytes");
+    let replaced = backup_names(&data)
+        .into_iter()
+        .find(|name| name.starts_with("replaced-"))
+        .expect("converted store preserved");
+    assert_eq!(digest(&data.join("backups").join(replaced).join(V2)), packed);
+    let old = launch(&old_core, "--store-slim");
+    let reply = String::from_utf8_lossy(&old.stdout);
+    assert_eq!(old.status.code(), Some(0), "{reply}");
+    assert!(reply.contains("\"execution\":{"), "{reply}");
+    println!("launcher_restore_ms={restore_ms} old_core_reopened_exit=0");
+}

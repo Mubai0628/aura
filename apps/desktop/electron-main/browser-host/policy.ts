@@ -114,9 +114,9 @@ export function closedText(policy: BrowserPolicy, what: string): string {
     case 'unread':
       return `浏览器设置还没从 Aura Core 读到（Core 可能正在启动），${what}；稍后再试。`;
     case 'issue':
-      return `浏览器设置需要恢复，内置浏览器暂不能用，${what}；请到 设置 → 网络与浏览器 查看。`;
+      return `浏览器设置需要恢复，内置浏览器暂不能用，${what}；请到 设置 → 高级功能 查看。`;
     case 'off':
-      return `内置浏览器已在设置中关闭，${what}。到 设置 → 网络与浏览器 打开“启用内置浏览器”后再试。`;
+      return `内置浏览器已在设置中关闭，${what}。到 设置 → 高级功能 打开“启用内置浏览器”后再试。`;
   }
 }
 

@@ -3,7 +3,7 @@
 //! Workspace) belongs to the user and is never touched.
 use std::{io::ErrorKind, path::Path};
 
-use crate::{MemoryResult, MemoryService, VaultRoots};
+use crate::{MemoryResult, MemoryService, Vault, VaultRoots};
 
 impl MemoryService {
     /// Closes the project Vault of `workspace_root` if it is open, then deletes its index and
@@ -13,7 +13,10 @@ impl MemoryService {
         let root = crate::roots::normalize_root(&root).unwrap_or(root);
         let key = crate::service::cache_key(&root);
         // The watcher and the index connection hold the files open.
-        drop(self.live.lock().unwrap_or_else(|e| e.into_inner()).remove(&key));
+        let registration = Vault::registration(&root);
+        let _root = registration.lock().unwrap_or_else(|e| e.into_inner());
+        let removed_vault = self.live.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+        drop(removed_vault);
         let cache = &self.roots().cache;
         let mut removed = false;
         for name in [format!("{key}.db"), format!("{key}.db-wal"), format!("{key}.db-shm")] {

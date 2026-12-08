@@ -114,8 +114,11 @@ describe('the conversation’s Chrome tabs above the message box', () => {
     );
     render(<ChromeSessionStrip sessionId={S} />);
     await userEvent.click(await screen.findByRole('button', { name: '完成' }));
-    const waiting = await screen.findByRole('button', { name: '正在交还…' });
-    expect((waiting as HTMLButtonElement).disabled).toBe(true);
+    const waiting = await screen.findByRole<HTMLButtonElement>('button', {
+      name: '完成',
+      busy: true,
+    });
+    expect(waiting.disabled).toBe(true);
     expect((screen.getByRole('button', { name: '停止' }) as HTMLButtonElement).disabled).toBe(true);
     settle();
     expect((await screen.findByRole('alert')).textContent).toBe(

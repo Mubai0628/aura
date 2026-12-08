@@ -11,8 +11,8 @@ export interface PixelFinding {
  * Every laid-out element of the page, scrolled out of view or not, and its `::before` and
  * `::after`: words in the pixel face are 12px or 24px at weight 400 without tracking, corners are
  * square, shadows have no blur, and a pixel icon is drawn at 12, 16 or 32px. A row with a field in
- * it, a select or a text box, is one strip: the buttons and fields beside it have its height. A
- * switch keeps its own 34 by 18 wherever it is put, never a size a row gives its buttons.
+ * it, a select or a text box, is one strip: the buttons and fields beside it have its height; a
+ * stone and an underlined field have no frame to line up. A switch keeps its own 34 by 18 wherever it is put, never a size a row gives its buttons.
  */
 export function pixelAudit(page: Page): Promise<PixelFinding[]> {
   return page.evaluate(() => {
@@ -100,6 +100,7 @@ export function pixelAudit(page: Page): Promise<PixelFinding[]> {
     const controls = [...document.body.querySelectorAll('button, select, input')]
       .filter((element) => isField(element) || element.getAttribute('role') !== 'switch')
       .filter((element) => !(element instanceof HTMLInputElement) || isField(element))
+      .filter((element) => !element.matches('.stone, .line-field'))
       .map((element) => ({ element, box: element.getBoundingClientRect() }))
       .filter(
         ({ element, box }) =>

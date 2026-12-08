@@ -10,6 +10,7 @@ pub(crate) use fixture::Fixture;
 mod restart;
 // A normal exit, announced by Main, and the Store check after it.
 mod clean_exit;
+mod retired_runtime_projections;
 pub(crate) mod workspace_moves;
 // A failed Workspace lifecycle operation in Core's own log.
 mod workspace_failure_log;
@@ -103,12 +104,26 @@ async fn r03_real_sidecar_exit_is_local_and_is_not_restarted() {
 }
 
 pub(crate) async fn request(state: &RuntimeState, method_name: &str, params: Value) -> Value {
+    request_with_invocation(
+        state,
+        method_name,
+        params,
+        is_side_effecting_main_method(method_name).then(CommandInvocationId::new),
+    )
+    .await
+}
+
+async fn request_with_invocation(
+    state: &RuntimeState,
+    method_name: &str,
+    params: Value,
+    command_invocation_id: Option<CommandInvocationId>,
+) -> Value {
     let queue = AsyncPriorityQueue::new();
     let request = JsonRpcRequest {
         jsonrpc: JSON_RPC_VERSION.into(),
         id: CorrelationId::new(),
-        command_invocation_id: is_side_effecting_main_method(method_name)
-            .then(CommandInvocationId::new),
+        command_invocation_id,
         method: method_name.into(),
         params,
     };

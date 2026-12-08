@@ -1,4 +1,8 @@
-import type { AgentPromptInspection, PromptInspectorProjection } from '@aura/contracts/generated';
+import type {
+  AgentPromptInspection,
+  PromptInspectorProjection,
+  PromptInspectorSectionView,
+} from '@aura/contracts/generated';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
@@ -43,17 +47,22 @@ const projection = {
   tools: [],
 } satisfies PromptInspectorProjection;
 
-const section = (kind: string, tokens: number, changed: boolean, ordinal: number) => ({
+const section = (
+  kind: PromptInspectorSectionView['kind'],
+  tokens: number,
+  changed: boolean,
+  ordinal: number,
+): PromptInspectorSectionView => ({
   byte_count: tokens * 4,
   changed_from_previous_step: changed,
   character_count: tokens * 3,
-  compressibility: 'fixed',
+  compressibility: 'never_compress',
   content_hash: { algorithm: 'sha256', hex: 'ab'.repeat(32) },
   estimated_tokens: tokens,
   is_empty_marker: false,
   kind,
   physical_ordinal: ordinal,
-  placement: 'prefix',
+  placement: 'instruction_envelope',
   privacy_class: 'model_visible',
   source_kinds: ['aura_core'],
 });
@@ -85,6 +94,31 @@ function inspection(
 }
 
 describe('Inspector', () => {
+  test('shows separate token counts for personal instructions, workspace rules, standing memory and association', () => {
+    const workspace = {
+      ...section('workspace_agents_instructions', 100, false, 4),
+      personal_instructions_tokens: 22,
+      standing_memory_tokens: 31,
+    };
+    const task = { ...section('current_task_state', 180, true, 8), association_tokens: 84 };
+    const view = inspection(
+      { stable_prefix_estimate_tokens: 100 },
+      { sections: [workspace, task] },
+    );
+    render(<Inspector view={view} error={undefined} />);
+    const rows = within(screen.getByRole('region', { name: '模块' })).getAllByRole('listitem');
+    expect(rows.map((row) => row.querySelector('b')?.textContent)).toEqual([
+      '22',
+      '47',
+      '31',
+      '96',
+      '84',
+    ]);
+    expect(within(rows[0]!).getByText('个人指令')).toBeTruthy();
+    expect(within(rows[2]!).getByText('常驻记忆')).toBeTruthy();
+    expect(within(rows[4]!).getByText('关联内容')).toBeTruthy();
+  });
+
   test('explains on-demand history on a recovered step even after its full snapshot expires', () => {
     const view = inspection(
       { stable_prefix_estimate_tokens: 100 },
@@ -200,7 +234,7 @@ describe('Inspector', () => {
             sections: [
               section('core_system_prompt', 2_126, false, 1),
               section('recent_history', 55_556, true, 9),
-            ] as unknown as PromptInspectorProjection['sections'],
+            ],
             tools: [
               tool('fs.write', 812),
               tool('fs.read', 640),
@@ -244,9 +278,7 @@ describe('Inspector', () => {
     const view = inspection(
       { stable_prefix_estimate_tokens: 4_000 },
       {
-        sections: [
-          section('core_system_prompt', 2_126, false, 1),
-        ] as unknown as PromptInspectorProjection['sections'],
+        sections: [section('core_system_prompt', 2_126, false, 1)],
       },
     );
     delete (view as Partial<AgentPromptInspection>).context;

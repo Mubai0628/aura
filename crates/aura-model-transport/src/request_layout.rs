@@ -7,7 +7,7 @@ use aura_model_domain::{
 use aura_provider_profile::{RequestRules, RoutingKey};
 
 /// What the profile of the request's host asks of the request beyond the protocol.
-fn profile_rules(snapshot: &ModelExecutionSnapshot) -> RequestRules {
+pub(crate) fn profile_rules(snapshot: &ModelExecutionSnapshot) -> RequestRules {
     url::Url::parse(&snapshot.resolved_request_url)
         .map(|url| aura_provider_profile::request_rules(&url, snapshot.api_format))
         .unwrap_or_default()

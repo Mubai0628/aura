@@ -1,6 +1,6 @@
 {
   "name": "aura",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Aura Windows 11 desktop coding agent",
   "packageManager": "pnpm@11.24.0",
@@ -16,7 +16,7 @@
     "contracts:generate": "cargo xtask generate-contracts",
     "dev": "node scripts/dev-v2.mjs",
     "dev:installed": "corepack pnpm dev:install && target\\aura-dev-install\\AuraLauncher.exe",
-    "dev:install": "node scripts/cargo-release.mjs build --release -p aura-core -p aura-launcher -p aura-sandbox-host -p aura-egress-proxy -p aura-elevated-helper && corepack pnpm --filter @aura/desktop build && corepack pnpm --filter @aura/desktop package:dir && node scripts/create-dev-install.mjs",
+    "dev:install": "node scripts/cargo-release.mjs build --release -p aura-core -p aura-launcher -p aura-sandbox-host -p aura-egress-proxy -p aura-memory-embedding-worker -p aura-elevated-helper && corepack pnpm --filter @aura/desktop build && corepack pnpm --filter @aura/desktop package:dir && node scripts/create-dev-install.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings 0",

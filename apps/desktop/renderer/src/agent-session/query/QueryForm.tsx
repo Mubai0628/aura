@@ -1,12 +1,15 @@
 import type { QueryAnswer, UserQuery } from '@aura/contracts/generated';
-import { useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { AppIcon } from '../../app-icons';
+import { leaveDock } from '../dock-card';
 import { connectionCause, failedAction } from '../failure-text';
 import { useHumanWait } from '../human-wait';
+import { useUncovered } from '../uncovered';
 import { WaitCountdown } from '../WaitCountdown';
 import { draftAnswer, type QuestionDraft } from './query-draft';
 import { QueryPager } from './QueryPager';
 import { QueryQuestionBlock } from './QueryQuestion';
+import '../dock-card.css';
 import './query.css';
 
 /** Core's refusals that mean the question is no longer waiting for this answer. */
@@ -72,7 +75,23 @@ export function QueryForm({
   const answered = questions.map(
     (question) => typeof draftAnswer(question, drafts[question.id] ?? EMPTY) !== 'string',
   );
-  const current = questions[Math.min(shown, questions.length - 1)];
+  const at = Math.min(shown, questions.length - 1);
+  const current = questions[at];
+  const titleId = useId();
+  const card = useRef<HTMLFormElement | null>(null);
+  const place = useCallback(
+    (node: HTMLFormElement | null) => {
+      card.current = node;
+      mount(node);
+    },
+    [mount],
+  );
+  const measure = useUncovered(card, `${at} ${current ? drafts[current.id]?.custom === true : ''}`);
+  const show = (index: number) => {
+    measure();
+    setError(undefined);
+    setShown(index);
+  };
   const send = async (answers: QueryAnswer[]) => {
     setBusy(true);
     try {
@@ -92,6 +111,7 @@ export function QueryForm({
         return;
       }
       setError(undefined);
+      await leaveDock(card.current);
       onChanged();
     } catch (reason) {
       const cause = connectionCause(reason) ?? '与 Aura Core 的连接出了问题';
@@ -121,8 +141,8 @@ export function QueryForm({
   return (
     <form
       aria-label="回答当前问题"
-      className="agent-query"
-      ref={mount}
+      className="dock-card agent-query"
+      ref={place}
       onFocusCapture={focus}
       onBlurCapture={blur}
       onKeyDownCapture={touch}
@@ -132,67 +152,58 @@ export function QueryForm({
         submit();
       }}
     >
-      <header className="agent-query-header">
-        <span className="agent-query-mark" aria-hidden="true">
-          <AppIcon name="chat" size={14} />
-        </span>
-        <strong>需要你的回答</strong>
-        <span className="agent-query-kind">
-          {questions.length > 1
-            ? `第 ${Math.min(shown, questions.length - 1) + 1} / ${questions.length} 题`
-            : 'Aura 在等你回复'}
-        </span>
+      <header>
+        <AppIcon name="chat" />
+        <strong className="agent-query-text" id={titleId}>
+          {current?.text}
+        </strong>
         <WaitCountdown
           deadlineAt={waitDeadline ?? deadlineAt}
           held={held}
           focusedUntil={focusedUntil}
         />
-      </header>
-      {/* A div scrolls; the question's own fieldset disables its controls while sending. */}
-      <div className="agent-query-body">
-        {current ? (
-          <QueryQuestionBlock
-            disabled={busy}
-            draft={drafts[current.id] ?? EMPTY}
-            index={questions.indexOf(current)}
-            key={current.id}
-            onDraft={(draft) => {
-              setError(undefined);
-              setDrafts((old) => ({ ...old, [current.id]: draft }));
-            }}
-            query={query}
-            question={current}
-            sessionId={sessionId}
-          />
-        ) : null}
-      </div>
-      {error ? (
-        <p className="agent-query-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <footer className="agent-query-actions">
         {questions.length > 1 ? (
           <QueryPager
             answered={answered}
             count={questions.length}
-            current={Math.min(shown, questions.length - 1)}
+            current={at}
             disabled={busy}
-            onShow={(index) => {
-              setError(undefined);
-              setShown(index);
-            }}
+            onShow={show}
           />
         ) : null}
-        <button className="button is-ghost" disabled={busy} onClick={decline} type="button">
-          拒绝回答
-        </button>
+      </header>
+      {current ? (
+        <QueryQuestionBlock
+          disabled={busy}
+          draft={drafts[current.id] ?? EMPTY}
+          key={current.id}
+          onDraft={(draft) => {
+            if (draft.custom !== (drafts[current.id]?.custom === true)) measure();
+            setError(undefined);
+            setDrafts((old) => ({ ...old, [current.id]: draft }));
+          }}
+          query={query}
+          question={current}
+          sessionId={sessionId}
+          titleId={titleId}
+        />
+      ) : null}
+      {error ? (
+        <p className="dock-card-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <footer className="dock-card-answers">
         <button
-          className="button is-primary"
+          aria-busy={busy || undefined}
+          className="button is-primary is-small"
           disabled={busy || answered.includes(false)}
           type="submit"
         >
-          {busy ? '提交中…' : '提交回答'}
+          提交回答
+        </button>
+        <button className="button is-small" disabled={busy} onClick={decline} type="button">
+          拒绝回答
         </button>
       </footer>
     </form>

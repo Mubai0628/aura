@@ -2,13 +2,14 @@ import type { UiSettings, UiSettingsSnapshot } from '@aura/contracts/generated';
 import { useEffect, useSyncExternalStore } from 'react';
 import { userMessage } from './agent-session/user-message';
 import { refusedAction } from './agent-session/failure-text';
+import { setHighFrameRate } from './motion/frame-rate';
 
 /** The interface settings were not read: why, and what cannot be changed until they are. */
 const unread = (error: unknown): string =>
   refusedAction(error, '界面设置没有读到', '终端、主题和调试选项暂时不能改；请点“重试”。');
 
 /**
- * 设置 → 环境: the interface settings Core keeps — whether the session shows its debugging
+ * 设置 → 通用: the interface settings Core keeps — whether the session shows its debugging
  * information and which terminal a terminal tab opens. One store serves the window; what it shows
  * before Core answers, or when it cannot, is the defaults.
  */
@@ -100,6 +101,10 @@ class UiSettingsStore {
 
   #set(state: UiSettingsState): void {
     this.#state = state;
+    if (state.snapshot) {
+      const settings: UiSettings = state.snapshot.settings;
+      setHighFrameRate(settings.high_frame_rate ?? true);
+    }
     for (const listener of this.#listeners) listener();
   }
 }
@@ -114,7 +119,7 @@ export function useUiSettings() {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   return {
     ...state,
-    settings: state.snapshot?.settings ?? DEFAULT_UI_SETTINGS,
+    settings: (state.snapshot?.settings ?? DEFAULT_UI_SETTINGS) as UiSettings,
     save: store.save,
     reload: store.reload,
   };

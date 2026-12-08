@@ -1,4 +1,4 @@
-//! 设置 → 电脑操控 and a conversation's 正在操控: the settings, the programs for the composer's
+//! 设置 → 高级功能 and a conversation's 正在操控: the settings, the programs for the composer's
 //! 「@」 and their icons, the programs a conversation is controlling now, the user's Stop, giving
 //! the desktop back after taking it over, and the approval card's 总是允许. Only Aura's own pages
 //! reach them; a model never does.

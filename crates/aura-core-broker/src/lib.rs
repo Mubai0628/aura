@@ -5,5 +5,6 @@
 
 pub mod agent_store;
 pub mod broker;
+pub mod memory_management;
 mod memory_services;
 pub mod package_credentials;

@@ -6,7 +6,8 @@ use anyhow::{Context, Result, bail, ensure};
 use super::artifacts::{Kind, Program};
 
 pub(super) const USAGE: &str = "usage: cargo xtask test [-p <package>]... [--lib] [--bins] \
-                                [--tests] [--test <name>]... [-- <test arguments>]";
+                                [--tests] [--test <name>]... [-- <test arguments>]\n       \
+                                cargo xtask test --release-probe <registered-test>";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Options {

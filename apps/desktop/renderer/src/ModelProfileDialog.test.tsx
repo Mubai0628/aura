@@ -41,15 +41,14 @@ const sent = () => update.mock.calls[0]![0].request_defaults;
 
 /**
  * The level choice: one of the model's levels, or its default. A segmented choice named
- * 会话默认思考程度, the level a conversation starts with; no level is 官方默认.
+ * 默认思考, the level a conversation starts with; no level is 官方默认.
  */
-const LEVEL_NAME = '会话默认思考程度';
+const LEVEL_NAME = '默认思考';
 const levelChoice = () => screen.getByRole('radiogroup', { name: LEVEL_NAME });
 const chosenLevel = () =>
   within(levelChoice())
     .getAllByRole('radio')
-    .find((radio) => (radio as HTMLInputElement).checked)
-    ?.closest('label')?.textContent;
+    .find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent;
 
 test('the levels the model offers, with the default first; a choice is saved', async () => {
   const user = userEvent.setup();
@@ -57,7 +56,7 @@ test('the levels the model offers, with the default first; a choice is saved', a
   expect(
     within(levelChoice())
       .getAllByRole('radio')
-      .map((radio) => radio.closest('label')?.textContent),
+      .map((radio) => radio.textContent),
   ).toEqual(['官方默认', '低', '中', '高']);
   expect(chosenLevel()).toBe('官方默认');
   await user.click(screen.getByRole('radio', { name: '中' }));
@@ -79,8 +78,8 @@ test('a level an older Aura stored reads as the level the model is sent', async 
 test('saving another setting keeps the level the model has', async () => {
   const user = userEvent.setup();
   dialog('high', ['low', 'medium', 'high']);
-  await user.clear(screen.getByRole('spinbutton', { name: 'Top P（可选）' }));
-  await user.type(screen.getByRole('spinbutton', { name: 'Top P（可选）' }), '0.9');
+  await user.clear(screen.getByRole('spinbutton', { name: 'Top P' }));
+  await user.type(screen.getByRole('spinbutton', { name: 'Top P' }), '0.9');
   await user.click(screen.getByRole('button', { name: /保存/u }));
   expect(sent().reasoning_effort).toBe('high');
   expect(sent().top_p).toBe(0.9);
@@ -100,22 +99,22 @@ test('a model offering no level has no choice and sends none', async () => {
 test('the levels a model offers can be listed; the list is sent once changed', async () => {
   const user = userEvent.setup();
   dialog(undefined, ['low', 'medium', 'high']);
-  const levels = screen.getByRole('group', { name: '可选思考档位' });
+  const levels = screen.getByRole('group', { name: '思考档位' });
   const checked = () =>
     within(levels)
-      .getAllByRole('checkbox')
-      .filter((box) => (box as HTMLInputElement).checked)
-      .map((box) => box.closest('label')?.textContent);
+      .getAllByRole('button')
+      .filter((box) => box.getAttribute('aria-pressed') === 'true')
+      .map((box) => box.textContent);
   expect(checked()).toEqual(['低', '中', '高']);
-  await user.click(screen.getByRole('checkbox', { name: '超高' }));
-  await user.click(screen.getByRole('checkbox', { name: '最高' }));
+  await user.click(screen.getByRole('button', { name: '超高' }));
+  await user.click(screen.getByRole('button', { name: '最高' }));
   expect(checked()).toEqual(['低', '中', '高', '超高', '最高']);
   await user.click(screen.getByRole('radio', { name: '最高' }));
   // Unticking the default's level clears the default.
-  await user.click(screen.getByRole('checkbox', { name: '最高' }));
+  await user.click(screen.getByRole('button', { name: '最高' }));
   expect(chosenLevel()).toBe('官方默认');
   expect(screen.queryByRole('radio', { name: '最高' })).toBeNull();
-  await user.click(screen.getByRole('checkbox', { name: '最高' }));
+  await user.click(screen.getByRole('button', { name: '最高' }));
   await user.click(screen.getByRole('radio', { name: '最高' }));
   await user.click(screen.getByRole('button', { name: /保存/u }));
   expect(sent().reasoning_efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -138,8 +137,7 @@ test('image input: automatic by default, a choice is saved, saving keeps it', as
   const chosen = () =>
     within(images)
       .getAllByRole('radio')
-      .find((radio) => (radio as HTMLInputElement).checked)
-      ?.closest('label')?.textContent;
+      .find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent;
   expect(chosen()).toMatch(/^自动/u);
   await user.click(within(images).getByRole('radio', { name: '接收' }));
   await user.click(screen.getByRole('button', { name: /保存/u }));
@@ -186,8 +184,7 @@ test('image input: automatic is 接收, except for a model the catalog knows tak
     const images = screen.getByRole('radiogroup', { name: '图片输入' });
     const chosen = within(images)
       .getAllByRole('radio')
-      .find((radio) => (radio as HTMLInputElement).checked)
-      ?.closest('label')?.textContent;
+      .find((radio) => radio.getAttribute('aria-checked') === 'true')?.textContent;
     expect(chosen, catalog).toBe(label);
     cleanup();
   }

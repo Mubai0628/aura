@@ -6,13 +6,9 @@
 //!   and it is never published into a *different* instance of the same workspace (C3);
 //! * an index that has to be rebuilt is not called `fresh` in the meantime, and one
 //!   bounded update does not clear that state (C1/C3);
-//! * the re-derivation mark for a path settles in the same transaction as that path's
-//!   own content conclusion, and only with it (C4);
-//! * a failure leaves every mark, revision and row exactly as it was, and the next
-//!   attempt really recovers the content (C4);
 //! * two workspaces stay independent while one of them is failing (C6).
 //!
-//! The database is read directly for the durable facts — marks, revisions, text rows —
+//! The database is read directly for the durable facts — revisions and content hashes —
 //! because "the index converged" has to be a statement about what was committed, not
 //! about what a call returned.
 use std::{
@@ -103,8 +99,6 @@ impl Harness {
             &self.resolver,
             CatalogUpdate {
                 inputs: 1,
-                writes_missing_text: false,
-                repaired_paths: Vec::new(),
                 changes: vec![(WorkspacePath::parse(path).expect("path"), change)],
                 reason: "s03 index lifecycle".into(),
             },
@@ -145,73 +139,23 @@ impl Harness {
         u64::try_from(value).expect("revision")
     }
 
-    /// Paths whose text the index really holds, keyed by rowid.
-    fn text_rows(&self) -> BTreeMap<String, i64> {
+    fn hashes(&self) -> BTreeMap<String, String> {
         let database = self.read_only();
         let mut statement = database
             .prepare(
-                "SELECT relative_path, fts_rowid FROM workspace_content_index
-                 WHERE fts_rowid IS NOT NULL ORDER BY relative_path",
+                "SELECT relative_path, content_hash FROM workspace_catalog_entries
+                      WHERE workspace_id=?1 AND content_hash IS NOT NULL",
             )
             .expect("statement");
         statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+            .query_map([self.workspace_id.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))
             .expect("rows")
-            .collect::<Result<BTreeMap<_, _>, _>>()
-            .expect("rows")
+            .collect::<Result<_, _>>()
+            .expect("hashes by path")
     }
 
-    /// Paths whose re-derivation mark is still outstanding.
-    fn marks(&self) -> Vec<String> {
-        let database = self.read_only();
-        let mut statement = database
-            .prepare(
-                "SELECT relative_path FROM workspace_content_index
-                 WHERE needs_reindex=1 ORDER BY relative_path",
-            )
-            .expect("statement");
-        statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .expect("rows")
-            .collect::<Result<Vec<_>, _>>()
-            .expect("rows")
-    }
-
-    fn indexed_text(&self, path: &str) -> Option<String> {
-        let rowid = self.text_rows().get(path).copied()?;
-        self.read_only()
-            .query_row("SELECT content FROM workspace_content_fts WHERE rowid=?1", [rowid], |row| {
-                row.get::<_, String>(0)
-            })
-            .ok()
-    }
-
-    /// How many text rows have no reachable map row, and how many map rows address
-    /// nothing: both must stay zero.
-    fn orphans(&self) -> (i64, i64) {
-        let database = self.read_only();
-        let unreachable = database
-            .query_row(
-                "SELECT COUNT(*) FROM workspace_content_fts AS text
-                 WHERE NOT EXISTS (
-                    SELECT 1 FROM workspace_content_index AS map WHERE map.fts_rowid = text.rowid
-                 )",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .expect("unreachable");
-        let dangling = database
-            .query_row(
-                "SELECT COUNT(*) FROM workspace_content_index AS map
-                 WHERE map.fts_rowid IS NOT NULL
-                   AND NOT EXISTS (
-                    SELECT 1 FROM workspace_content_fts AS text WHERE text.rowid = map.fts_rowid
-                 )",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .expect("dangling");
-        (unreachable, dangling)
+    fn durable_hash(&self, path: &str) -> Option<String> {
+        self.hashes().remove(path)
     }
 }
 
@@ -246,8 +190,8 @@ fn an_unchanged_reconcile_does_not_roll_back_a_concurrent_delta() {
     assert_eq!(harness.revision(), committed, "a no-op scan cannot undo the published revision");
     assert_eq!(harness.durable_revision(), committed.value());
     assert_eq!(
-        harness.indexed_text("new.txt").as_deref(),
-        Some("a delta committed after the unchanged scan\n")
+        harness.durable_hash("new.txt").as_deref(),
+        Some(hash("a delta committed after the unchanged scan\n").as_str())
     );
     assert!(harness.entry("new.txt").is_some(), "the newer view stays published");
 }
@@ -278,8 +222,6 @@ fn a_late_plan_does_not_overwrite_a_newer_fact() {
             &harness.resolver,
             CatalogUpdate {
                 inputs: 1,
-                writes_missing_text: false,
-                repaired_paths: Vec::new(),
                 changes: vec![(
                     WorkspacePath::parse("src/a.txt").expect("path"),
                     CatalogChange::Changed,
@@ -298,8 +240,8 @@ fn a_late_plan_does_not_overwrite_a_newer_fact() {
     let newer = harness.apply("src/a.txt", CatalogChange::Changed).expect("the newer update");
     assert!(newer.value() > late.value(), "the newer update advanced the revision again");
     assert_eq!(
-        harness.indexed_text("src/a.txt").as_deref(),
-        Some("alpha changed again, afterwards"),
+        harness.durable_hash("src/a.txt").as_deref(),
+        Some(hash("alpha changed again, afterwards").as_str()),
         "the index holds the newest content, not the earlier plan's"
     );
 
@@ -316,7 +258,7 @@ fn a_late_plan_does_not_overwrite_a_newer_fact() {
         report.catalog_view_revision.value(),
         report.revision.value(),
         report.replans,
-        harness.indexed_text("src/a.txt")
+        harness.durable_hash("src/a.txt")
     );
     assert_eq!(report.revision, newer, "the report names the revision the update really published");
     assert!(
@@ -336,8 +278,8 @@ fn a_reopened_catalog_publishes_only_committed_state() {
     });
     harness.apply(".", CatalogChange::DirectoryRescanned).expect("baseline");
     let committed_revision = harness.durable_revision();
-    let committed_text = harness.indexed_text("src/a.txt");
-    assert_eq!(committed_text.as_deref(), Some("alpha"));
+    let committed_text = harness.durable_hash("src/a.txt");
+    assert_eq!(committed_text.as_deref(), Some(hash("alpha").as_str()));
 
     // The same path is replaced on disk while no catalog is open for it.
     harness.write("src/a.txt", "alpha replaced while closed");
@@ -355,8 +297,6 @@ fn a_reopened_catalog_publishes_only_committed_state() {
             &reopened_resolver,
             CatalogUpdate {
                 inputs: 1,
-                writes_missing_text: false,
-                repaired_paths: Vec::new(),
                 changes: vec![(
                     WorkspacePath::parse("src/a.txt").expect("path"),
                     CatalogChange::Changed,
@@ -369,7 +309,7 @@ fn a_reopened_catalog_publishes_only_committed_state() {
         .expect("the reopened instance's update");
 
     let after = harness.durable_revision();
-    let text = harness.indexed_text("src/a.txt");
+    let text = harness.durable_hash("src/a.txt");
     // The original instance's committed state is what the file held at that time; the
     // reopened one advanced past it with the replacement.
     println!(
@@ -383,15 +323,13 @@ fn a_reopened_catalog_publishes_only_committed_state() {
     );
     assert_eq!(
         text.as_deref(),
-        Some("alpha replaced while closed"),
+        Some(hash("alpha replaced while closed").as_str()),
         "the reopened instance publishes the replacement it really read"
     );
     assert!(
         reopened.revision().expect("revision").value() >= after,
         "the reopened instance's published revision is the one it committed"
     );
-    let (unreachable, dangling) = harness.orphans();
-    assert_eq!((unreachable, dangling), (0, 0), "no orphan or dangling text mapping");
 }
 
 /// C1/C3 (part three). A workspace that has to be rebuilt is not called `fresh` in the
@@ -418,7 +356,7 @@ fn an_unfinished_rebuild_is_not_published_as_fresh() {
     // One bounded update commits a real change...
     harness.write("src/a.txt", "alpha after the incomplete rebuild");
     let revision = harness.apply("src/a.txt", CatalogChange::Changed).expect("bounded update");
-    let text = harness.indexed_text("src/a.txt");
+    let text = harness.durable_hash("src/a.txt");
     // ...and the workspace is still not fresh, because that one path says nothing about
     // the rest of the tree.
     let freshness_after_delta = harness.freshness();
@@ -432,7 +370,7 @@ fn an_unfinished_rebuild_is_not_published_as_fresh() {
     );
     assert_eq!(
         text.as_deref(),
-        Some("alpha after the incomplete rebuild"),
+        Some(hash("alpha after the incomplete rebuild").as_str()),
         "the committed path is current even though the workspace as a whole is not"
     );
 
@@ -450,242 +388,6 @@ fn an_unfinished_rebuild_is_not_published_as_fresh() {
         entries.iter().any(|entry| entry.path.as_str() == "src/c.txt"),
         "the rebuild really re-read the tree"
     );
-    let (unreachable, dangling) = harness.orphans();
-    assert_eq!((unreachable, dangling), (0, 0));
-}
-
-/// C4. The re-derivation mark settles with the transaction that concludes that path, and
-/// only with it.
-///
-/// The mark is the recoverable fact that the index owes a path a text row. It is cleared
-/// by the committed write of that path's content, or by the committed conclusion that the
-/// path is gone — never ahead of either, and never by an unrelated update.
-#[test]
-fn a_repair_mark_settles_only_with_its_own_path_conclusion() {
-    let harness = Harness::new(|root| {
-        std::fs::create_dir_all(root.join("src")).expect("src");
-        std::fs::write(root.join("src/a.txt"), "alpha body").expect("a");
-        std::fs::write(root.join("src/b.txt"), "beta body").expect("b");
-    });
-    harness.apply(".", CatalogChange::DirectoryRescanned).expect("baseline");
-    assert!(harness.marks().is_empty(), "a complete index has no outstanding marks");
-
-    // Put the mark there the way an unfinished repair does: the map row exists and points
-    // at no text row, which is exactly the state a dropped generation leaves behind.
-    let text_rows_before = harness.text_rows();
-    {
-        let database = Connection::open(&harness.database).expect("write connection");
-        database
-            .execute(
-                "DELETE FROM workspace_content_fts WHERE rowid=(
-                    SELECT fts_rowid FROM workspace_content_index
-                    WHERE workspace_id=?1 AND relative_path=?2
-                 )",
-                rusqlite::params![harness.workspace_id.to_string(), "src/a.txt"],
-            )
-            .expect("drop the text row");
-        database
-            .execute(
-                "UPDATE workspace_content_index SET fts_rowid=NULL, needs_reindex=1
-                 WHERE workspace_id=?1 AND relative_path=?2",
-                rusqlite::params![harness.workspace_id.to_string(), "src/a.txt"],
-            )
-            .expect("mark the path");
-        // The recorded content facts go with the text row, exactly as the migration leaves
-        // them: a row that no longer claims a digest is a row nothing can be compared
-        // against, which is what makes the repair a real re-read instead of a comparison
-        // against a claim the dropped row used to support.
-        database
-            .execute(
-                "UPDATE workspace_catalog_entries SET content_hash=NULL, text_encoding=NULL
-                 WHERE workspace_id=?1 AND relative_path=?2",
-                rusqlite::params![harness.workspace_id.to_string(), "src/a.txt"],
-            )
-            .expect("clear the recorded text facts");
-    }
-    assert_eq!(harness.marks(), vec!["src/a.txt".to_owned()], "the mark is outstanding");
-    let text_rows_after_marking = harness.text_rows();
-    let text_before_repair = harness.indexed_text("src/a.txt");
-    println!(
-        "C4marked text_rows={text_rows_after_marking:?} text_before_repair={text_before_repair:?}"
-    );
-
-    // An unrelated path's update must leave the mark exactly where it is.
-    harness.write("src/b.txt", "beta body, changed");
-    let unrelated = harness.apply("src/b.txt", CatalogChange::Changed).expect("unrelated update");
-    assert_eq!(
-        harness.marks(),
-        vec!["src/a.txt".to_owned()],
-        "an unrelated update must not settle another path's mark"
-    );
-    assert!(!text_rows_before.is_empty(), "the baseline really indexed text");
-
-    // The marked path's own repair settles it, in the same transaction as its text.
-    let repair = harness
-        .catalog
-        .apply_changes(
-            &harness.resolver,
-            CatalogUpdate {
-                inputs: 1,
-                writes_missing_text: true,
-                repaired_paths: vec![WorkspacePath::parse("src/a.txt").expect("path")],
-                // A repair describes the path's own text, so it re-reads exactly that path.
-                // A removal description would drop the row instead of writing it, which is
-                // the other conclusion a mark can settle with.
-                changes: vec![(
-                    WorkspacePath::parse("src/a.txt").expect("path"),
-                    CatalogChange::Changed,
-                )],
-                reason: "content-index-repair".into(),
-            },
-            &harness.catalog.options(),
-            CorrelationId::new(),
-        )
-        .expect("the repair");
-    let text = harness.indexed_text("src/a.txt");
-    let report = harness.catalog.last_update();
-    println!(
-        "C4 unrelated_revision={} repair_revision={} marks={:?} text={text:?} report={report:?}",
-        unrelated.value(),
-        repair.value(),
-        harness.marks()
-    );
-    assert!(harness.marks().is_empty(), "the marked path's own repair settles its mark");
-    assert_eq!(
-        text.as_deref(),
-        Some("alpha body"),
-        "the mark is settled by a real text row, not by clearing the mark"
-    );
-    let (unreachable, dangling) = harness.orphans();
-    assert_eq!((unreachable, dangling), (0, 0), "the repaired map and text stay in step");
-}
-
-/// C4. A persistence failure keeps the content, the map, the repair mark, the revision
-/// and the publish inside one transaction boundary, and the next attempt really recovers
-/// the content rather than only avoiding an exception.
-#[test]
-fn a_failed_index_write_keeps_every_mark_and_recovers_on_the_next_attempt() {
-    let harness = Harness::new(|root| {
-        std::fs::create_dir_all(root.join("src")).expect("src");
-        std::fs::write(root.join("src/a.txt"), "alpha before the fault").expect("a");
-    });
-    harness.apply(".", CatalogChange::DirectoryRescanned).expect("baseline");
-    let revision_before = harness.durable_revision();
-
-    // A path whose text the index still owes, marked the way a dropped generation leaves
-    // it. The failed write below must leave the mark, the revision and the rows exactly
-    // as they are.
-    {
-        let database = Connection::open(&harness.database).expect("write connection");
-        database
-            .execute(
-                "DELETE FROM workspace_content_fts WHERE rowid=(
-                    SELECT fts_rowid FROM workspace_content_index
-                    WHERE workspace_id=?1 AND relative_path=?2
-                 )",
-                rusqlite::params![harness.workspace_id.to_string(), "src/a.txt"],
-            )
-            .expect("drop the text row");
-        database
-            .execute(
-                "UPDATE workspace_content_index SET fts_rowid=NULL, needs_reindex=1
-                 WHERE workspace_id=?1 AND relative_path=?2",
-                rusqlite::params![harness.workspace_id.to_string(), "src/a.txt"],
-            )
-            .expect("mark the path");
-        database
-            .execute(
-                "UPDATE workspace_catalog_entries SET content_hash=NULL, text_encoding=NULL
-                 WHERE workspace_id=?1 AND relative_path=?2",
-                rusqlite::params![harness.workspace_id.to_string(), "src/a.txt"],
-            )
-            .expect("clear the recorded text facts");
-    }
-    let marks_before = harness.marks();
-    assert_eq!(marks_before, vec!["src/a.txt".to_owned()]);
-    // The text row is gone and the recorded facts no longer claim one, so "before" is the
-    // marked state rather than the text the baseline used to hold.
-    let text_before = harness.indexed_text("src/a.txt");
-    assert!(text_before.is_none(), "the marked path really has no text row: {text_before:?}");
-
-    // The real failure is injected where the durable delta would commit: the transaction
-    // rolls back, so nothing about this update may be visible afterwards.
-    harness.write("src/a.txt", "alpha after the fault was released");
-    let delta = aura_persistence::CatalogDeltaRecord {
-        upserts: vec![aura_persistence::CatalogEntryRecord {
-            path: WorkspacePath::parse("src/a.txt").expect("path"),
-            parent_path: WorkspacePath::parse("src").expect("parent"),
-            file_name: "a.txt".to_owned(),
-            kind: aura_workspace_domain::CatalogEntryKind::File,
-            partition_path: WorkspacePath::parse("src").expect("partition"),
-            byte_length: Some(33),
-            modified_at: Some("1700000000001".to_owned()),
-            content_hash: None,
-            text_encoding: Some(aura_workspace_domain::TextEncoding::Utf8),
-            ignored: false,
-            generated: false,
-            hidden_from_search: false,
-            reparse_tag: None,
-            content: Some("alpha after the fault was released".to_owned()),
-            change_usn: None,
-            volume_serial: None,
-            file_id: None,
-        }],
-        removed_paths: Vec::new(),
-        removed_partitions: Vec::new(),
-        partitions: Vec::new(),
-        repaired_paths: Vec::new(),
-        reason: "faulted delta".to_owned(),
-    };
-    let faulted = harness.persistence.apply_workspace_catalog_delta_with_fault(
-        harness.workspace_id,
-        delta.clone(),
-        CorrelationId::new(),
-    );
-    let revision_after_fault = harness.durable_revision();
-    let marks_after_fault = harness.marks();
-    let text_after_fault = harness.indexed_text("src/a.txt");
-    println!(
-        "C4fault faulted={faulted:?} revision_before={revision_before} \
-         revision_after_fault={revision_after_fault} marks_before={marks_before:?} \
-         marks_after={marks_after_fault:?} text_before={text_before:?} \
-         text_after={text_after_fault:?}"
-    );
-    assert!(faulted.is_err(), "the injected fault has to fail the write");
-    assert_eq!(
-        revision_after_fault, revision_before,
-        "a rolled-back delta must not advance the revision"
-    );
-    assert_eq!(
-        marks_after_fault, marks_before,
-        "a rolled-back delta must not settle a repair mark"
-    );
-    assert_eq!(
-        text_after_fault, text_before,
-        "a rolled-back delta must not change the indexed text"
-    );
-
-    // The next attempt really recovers: the content is written, the mark settles with it,
-    // and the text is what is on disk.
-    let recovered = harness
-        .persistence
-        .apply_workspace_catalog_delta(harness.workspace_id, delta, CorrelationId::new())
-        .expect("the recovered delta");
-    let marks_after_recovery = harness.marks();
-    let text_after_recovery = harness.indexed_text("src/a.txt");
-    println!(
-        "C4recovered revision={} marks={marks_after_recovery:?} text={text_after_recovery:?}",
-        recovered.value()
-    );
-    assert!(recovered.value() > revision_before, "the recovered write advances the revision");
-    assert!(marks_after_recovery.is_empty(), "the recovered write settles the mark");
-    assert_eq!(
-        text_after_recovery.as_deref(),
-        Some("alpha after the fault was released"),
-        "the recovery is asserted on the final content, not on the absence of an error"
-    );
-    let (unreachable, dangling) = harness.orphans();
-    assert_eq!((unreachable, dangling), (0, 0));
 }
 
 /// C6. Two workspaces: while one is failing at SQL, the other still answers and still
@@ -734,8 +436,6 @@ fn one_workspace_failing_at_sql_does_not_stop_another() {
             &other_resolver,
             CatalogUpdate {
                 inputs: 1,
-                writes_missing_text: false,
-                repaired_paths: Vec::new(),
                 changes: vec![(
                     WorkspacePath::parse(".").expect("root"),
                     CatalogChange::DirectoryRescanned,
@@ -772,8 +472,6 @@ fn one_workspace_failing_at_sql_does_not_stop_another() {
         &other_resolver,
         CatalogUpdate {
             inputs: 1,
-            writes_missing_text: false,
-            repaired_paths: Vec::new(),
             changes: vec![(
                 WorkspacePath::parse("src/z.txt").expect("path"),
                 CatalogChange::Changed,
@@ -846,7 +544,7 @@ fn one_workspace_failing_at_sql_does_not_stop_another() {
     let recovered = reopened
         .rebuild(&reopened_resolver, CorrelationId::new())
         .expect("A rebuilds after its fault cleared");
-    let a_text = harness.indexed_text("src/a.txt");
+    let a_text = harness.durable_hash("src/a.txt");
     println!(
         "C6 stale_rebuild={stale_rebuild:?} recovered_revision={} a_text={a_text:?}",
         recovered.value()
@@ -857,7 +555,7 @@ fn one_workspace_failing_at_sql_does_not_stop_another() {
     );
     assert_eq!(
         a_text.as_deref(),
-        Some("alpha after A failed"),
+        Some(hash("alpha after A failed").as_str()),
         "A converges on the content that is really on disk"
     );
 }
@@ -940,7 +638,7 @@ fn a_changed_reconcile_that_lost_the_race_does_not_write_its_old_body() {
     });
     harness.apply(".", CatalogChange::DirectoryRescanned).expect("baseline");
     let baseline_revision = harness.durable_revision();
-    assert_eq!(harness.indexed_text("src/a.txt").as_deref(), Some("alpha baseline"));
+    assert_eq!(harness.durable_hash("src/a.txt").as_deref(), Some(hash("alpha baseline").as_str()));
 
     // The old pass reads this body into its plan, then stops before it can commit.
     harness.write("src/a.txt", "old reconcile body");
@@ -958,16 +656,16 @@ fn a_changed_reconcile_that_lost_the_race_does_not_write_its_old_body() {
     let committed =
         harness.apply("src/a.txt", CatalogChange::Changed).expect("the newer delta commits");
     let committed_revision = harness.durable_revision();
-    let committed_text = harness.indexed_text("src/a.txt");
+    let committed_text = harness.durable_hash("src/a.txt");
     assert!(committed.value() > baseline_revision);
-    assert_eq!(committed_text.as_deref(), Some("new delta body"));
+    assert_eq!(committed_text.as_deref(), Some(hash("new delta body").as_str()));
 
     gate.release();
     let old = old.join().expect("the old pass ends normally");
     let after_revision = harness.durable_revision();
-    let after_text = harness.indexed_text("src/a.txt");
+    let after_text = harness.durable_hash("src/a.txt");
     let published = harness.revision();
-    let map = harness.text_rows();
+    let map = harness.hashes();
     println!(
         "R1-changed-reconcile baseline={} committed={} committed_text={committed_text:?} \
          old={old:?} after_revision={after_revision} after_text={after_text:?} \
@@ -982,7 +680,7 @@ fn a_changed_reconcile_that_lost_the_race_does_not_write_its_old_body() {
     );
     assert_eq!(
         after_text.as_deref(),
-        Some("new delta body"),
+        Some(hash("new delta body").as_str()),
         "the overtaken pass must not write its old body over the committed one"
     );
     assert_eq!(
@@ -995,12 +693,10 @@ fn a_changed_reconcile_that_lost_the_race_does_not_write_its_old_body() {
         "the published revision and the durable revision must not split"
     );
     assert_eq!(
-        harness.indexed_text("src/a.txt").as_deref(),
-        Some("new delta body"),
+        harness.durable_hash("src/a.txt").as_deref(),
+        Some(hash("new delta body").as_str()),
         "the final body is re-queried after the release, not assumed"
     );
-    let (unreachable, dangling) = harness.orphans();
-    assert_eq!((unreachable, dangling), (0, 0), "the text map stays consistent");
 }
 
 /// R1 gate. The same protocol for a **full rebuild**: an overtaken whole-set replacement
@@ -1037,15 +733,15 @@ fn a_full_rebuild_that_lost_the_race_does_not_replace_a_newer_delta() {
     let committed =
         harness.apply("src/b.txt", CatalogChange::Changed).expect("the newer delta commits");
     let committed_revision = harness.durable_revision();
-    let committed_text = harness.indexed_text("src/b.txt");
+    let committed_text = harness.durable_hash("src/b.txt");
     assert!(committed.value() > baseline_revision);
-    assert_eq!(committed_text.as_deref(), Some("body from the newer delta"));
+    assert_eq!(committed_text.as_deref(), Some(hash("body from the newer delta").as_str()));
 
     gate.release();
     let old = old.join().expect("the rebuild ends normally");
     let after_revision = harness.durable_revision();
-    let after_text = harness.indexed_text("src/b.txt");
-    let after_a = harness.indexed_text("src/a.txt");
+    let after_text = harness.durable_hash("src/b.txt");
+    let after_a = harness.durable_hash("src/a.txt");
     let published = harness.revision();
     let entries = harness.catalog.entries().expect("entries");
     println!(
@@ -1058,12 +754,12 @@ fn a_full_rebuild_that_lost_the_race_does_not_replace_a_newer_delta() {
     );
     assert_eq!(
         after_text.as_deref(),
-        Some("body from the newer delta"),
+        Some(hash("body from the newer delta").as_str()),
         "a whole-set replacement must not roll a committed delta's body back"
     );
     assert_eq!(
         after_a.as_deref(),
-        Some("body for the old full rebuild"),
+        Some(hash("body for the old full rebuild").as_str()),
         "the replacement describes the tree as it really is, not the tree it first scanned"
     );
     assert!(
@@ -1085,8 +781,6 @@ fn a_full_rebuild_that_lost_the_race_does_not_replace_a_newer_delta() {
         Err(WorkspaceError::CatalogPlanSuperseded { .. }) => {}
         Err(other) => panic!("an unexpected failure: {other:?}"),
     }
-    let (unreachable, dangling) = harness.orphans();
-    assert_eq!((unreachable, dangling), (0, 0), "the text map stays consistent");
 }
 
 /// R1 gate. A **live old instance**: a task belonging to the catalog instance that was
@@ -1094,7 +788,7 @@ fn a_full_rebuild_that_lost_the_race_does_not_replace_a_newer_delta() {
 ///
 /// The old instance's plan is stopped before its commit; a second `PathCatalog::open` over
 /// the same workspace publishes a different body; the old plan is then released. The
-/// durable body, the durable revision and the durable text map are asserted afterwards.
+/// durable body, the durable revision and the durable content hashes are asserted afterwards.
 #[test]
 fn a_live_old_instance_does_not_overwrite_the_reopened_instance() {
     let harness = Harness::new(|root| {
@@ -1128,18 +822,18 @@ fn a_live_old_instance_does_not_overwrite_the_reopened_instance() {
     let (reopened_revision, report) =
         reopened.reconcile(&reopened_resolver, CorrelationId::new()).expect("the reopened pass");
     let instance_revision = harness.durable_revision();
-    let instance_text = harness.indexed_text("src/a.txt");
+    let instance_text = harness.durable_hash("src/a.txt");
     let instance_entry = reopened
         .entry(&WorkspacePath::parse("src/a.txt").expect("path"))
         .expect("reopened entry")
         .map(|entry| entry.byte_length);
     assert!(reopened_revision.value() > baseline_revision);
-    assert_eq!(instance_text.as_deref(), Some("body from the reopened instance"));
+    assert_eq!(instance_text.as_deref(), Some(hash("body from the reopened instance").as_str()));
 
     gate.release();
     let old = old.join().expect("the old instance ends normally");
     let after_revision = harness.durable_revision();
-    let after_text = harness.indexed_text("src/a.txt");
+    let after_text = harness.durable_hash("src/a.txt");
     let reopened_published = reopened.revision().expect("reopened revision");
     let old_published = harness.catalog.revision().expect("old revision");
     println!(
@@ -1158,7 +852,7 @@ fn a_live_old_instance_does_not_overwrite_the_reopened_instance() {
     );
     assert_eq!(
         after_text.as_deref(),
-        Some("body from the reopened instance"),
+        Some(hash("body from the reopened instance").as_str()),
         "the old instance must not overwrite the reopened instance's durable body"
     );
     assert_eq!(
@@ -1175,8 +869,6 @@ fn a_live_old_instance_does_not_overwrite_the_reopened_instance() {
         Some(Some("body from the reopened instance".len() as u64)),
         "the reopened instance really indexed the body it read"
     );
-    let (unreachable, dangling) = harness.orphans();
-    assert_eq!((unreachable, dangling), (0, 0), "the text map stays consistent");
 }
 
 /// R1 gate. Close/reopen makes the **instance identity** explicit and durable: the reopened
@@ -1240,7 +932,7 @@ fn a_reopened_catalog_owns_a_new_durable_instance_generation() {
     let old = old.join().expect("the replaced instance ends normally");
     let after_instance = harness.durable_instance();
     let after_revision = harness.durable_revision();
-    let after_text = harness.indexed_text("src/a.txt");
+    let after_text = harness.durable_hash("src/a.txt");
     let reopened_published = reopened.revision().expect("reopened revision");
     println!(
         "R1-instance old_instance={old_instance} new_instance={new_instance} \
@@ -1261,7 +953,7 @@ fn a_reopened_catalog_owns_a_new_durable_instance_generation() {
     );
     assert_eq!(
         after_text.as_deref(),
-        Some("body from the replaced instance"),
+        Some(hash("body from the replaced instance").as_str()),
         "the reopened instance's durable body is untouched"
     );
     assert_eq!(
@@ -1302,8 +994,6 @@ fn a_catalog_query_answers_while_an_index_write_waits_for_admission() {
             &resolver,
             CatalogUpdate {
                 inputs: 1,
-                writes_missing_text: false,
-                repaired_paths: Vec::new(),
                 changes: vec![(
                     WorkspacePath::parse("src/a.txt").expect("path"),
                     CatalogChange::Changed,
@@ -1391,7 +1081,7 @@ fn a_catalog_query_answers_while_an_index_write_waits_for_admission() {
     assert!(names.expect("find query") > 0);
 
     let converged = write.expect("the index write commits after the release");
-    let final_text = harness.indexed_text("src/a.txt");
+    let final_text = harness.durable_hash("src/a.txt");
     let final_revision = harness.durable_revision();
     println!(
         "R1-query-after-release converged={} final_revision={final_revision} \
@@ -1401,8 +1091,12 @@ fn a_catalog_query_answers_while_an_index_write_waits_for_admission() {
     assert!(converged.value() > baseline_revision.value(), "the write converges after the release");
     assert_eq!(
         final_text.as_deref(),
-        Some("changed while the index waits for admission"),
+        Some(hash("changed while the index waits for admission").as_str()),
         "the released write really commits its body"
     );
     assert_eq!(harness.revision().value(), final_revision, "memory and the database converge");
+}
+
+fn hash(body: &str) -> String {
+    aura_domain_common::ContentHash::blake3(body.as_bytes()).to_string()
 }

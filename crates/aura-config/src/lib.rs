@@ -27,7 +27,11 @@ mod health;
 mod journal;
 mod memory;
 mod module_validation;
-pub use memory::{MemorySettings, MemorySettingsSnapshot, MemorySettingsUpdate};
+pub use memory::{
+    CrossVaultLinkOwner, MemoryOnlineEmbedding, MemorySemanticMode, MemorySemanticModel,
+    MemorySettings, MemorySettingsSnapshot, MemorySettingsUpdate, NativeAssociationSettings,
+    SimilarMemoryPolicy, VectorModelSettings, VectorModelSettingsUpdate,
+};
 pub(crate) use module_validation::validate_builtin_module_document;
 mod network_proxy;
 pub use network_proxy::{

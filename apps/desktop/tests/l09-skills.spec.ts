@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,8 @@ import { finished, launch, submit } from './s06/harness';
 import { writeProvider, type ProviderRequest } from './s06-file-write-provider.mjs';
 import { expectSecureSurface } from './electron-shell/renderer-api';
 import { storedZip } from './zip-fixture';
+import { lastFsReadText } from './fs-read-text';
+import { settingsPage } from './settings-page';
 
 const INSTRUCTION = 'E2E-SKILL-INSTRUCTION: answer in three short bullet points.';
 const GUIDE = 'E2E-SKILL-GUIDE: keep each bullet under ten words.\n';
@@ -80,7 +82,7 @@ async function skillProvider() {
           phases.set(request.turn, 'read');
           return guide();
         }
-        if (phase === 'read') facts.reread = value(request)?.text;
+        if (phase === 'read') facts.reread = lastFsReadText(request);
         return done;
       }
       switch (phase) {
@@ -98,7 +100,7 @@ async function skillProvider() {
           phases.set(request.turn, 'read');
           return guide();
         case 'read':
-          facts.read = value(request)?.text;
+          facts.read = lastFsReadText(request);
           return done;
         default:
           return done;
@@ -110,15 +112,6 @@ async function skillProvider() {
     facts,
     next: (next: 'reread' | Recorded) => (mode = next),
   };
-}
-
-async function skillSettings(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page
-    .locator('.settings-navigation')
-    .getByRole('button', { name: 'Skill', exact: true })
-    .click();
-  return page.getByRole('region', { name: 'Skill 设置' });
 }
 
 // eslint-disable-next-line no-empty-pattern -- real Electron/Core, TEMP Skill folders and a TEMP profile; scripted loopback model only.
@@ -142,36 +135,49 @@ test("L15 the user's Skills are usable as found, loaded by name, read in ReadOnl
 
     // Settings → Skill: the user's own Skills are usable as found, with no trust step; one is
     // switched off. The page carries no explanation.
-    const settings = await skillSettings(page);
+    const settings = await settingsPage(page, 'Skill');
     await expect(settings.getByRole('note')).toHaveCount(0);
-    await expect(settings.getByRole('list', { name: 'Skill 位置' })).toContainText(
-      `我的 .claude：${join(root, 'user-profile', '.claude', 'skills')}`,
-    );
+    await settings.getByRole('button', { name: 'Skill 位置' }).click();
+    const places = page.getByRole('dialog', { name: 'Skill 位置' });
+    await expect(
+      places.getByRole('listitem').filter({ hasText: '我的 .claude' }).first(),
+    ).toContainText(join(root, 'user-profile', '.claude', 'skills'));
+    await places.getByRole('button', { name: '关闭' }).click();
     const list = settings.getByRole('list', { name: 'Skill', exact: true });
-    const drafts = list.locator('li', { hasText: '我的 .claude' });
-    await expect(drafts).toContainText('drafts');
-    await expect(drafts).toContainText('可用');
-    const found = list.locator('li', { hasText: '我的 .agents' });
-    await expect(found).toContainText('可用');
-    await found.getByRole('button', { name: '停用', exact: true }).click();
+    const item = (list: Locator, name: string) =>
+      list
+        .getByRole('listitem')
+        .filter({ has: page.getByRole('switch', { name: `启用 ${name}` }) });
+    await expect(item(list, 'drafts')).toContainText('我的 .claude');
+    await expect(list.getByRole('switch', { name: '启用 drafts' })).toBeChecked();
+    await expect(item(list, 'found')).toContainText('我的 .agents');
+    const found = list.getByRole('switch', { name: '启用 found' });
+    await expect(found).toBeChecked();
+    await found.click();
     await expect(settings.getByText('已停用 found')).toBeVisible();
-    await expect(found).toContainText('已停用');
+    await expect(found).not.toBeChecked();
 
     // Importing a folder makes it usable at once.
-    await settings.getByRole('button', { name: '导入文件夹…' }).click();
+    await settings.getByRole('button', { name: '导入文件夹' }).click();
     await expect(settings.getByText('已导入，可以使用')).toBeVisible();
-    const notes = list.locator('li', { hasText: '已导入 Aura' });
-    await expect(notes).toContainText('可用');
-    // The rest of a Skill is in its dialog, opened from its row.
+    const notes = item(list, 'notes');
+    await expect(notes).toContainText('已导入 Aura');
+    await expect(notes.getByRole('switch')).toBeChecked();
+    // The rest of a Skill is in its dialog, opened from its row, with what it tells the model.
     await notes.getByRole('button', { name: '配置 notes' }).click();
     const shown = page.getByRole('dialog', { name: 'notes' });
-    await shown.getByRole('button', { name: '预览', exact: true }).click();
-    const preview = shown.getByRole('region', { name: '预览 Skill notes' });
+    const preview = shown.getByRole('region', { name: 'Skill notes 的内容' });
     await expect(preview).toContainText(INSTRUCTION);
     await expect(preview).toContainText('references/guide.md');
-    await expect(preview.getByRole('button', { name: /信任/u })).toHaveCount(0);
-    await shown.getByRole('button', { name: '收起', exact: true }).click();
-    const storePath = (await shown.locator('.skill-row-path code').textContent()) ?? '';
+    await expect(shown.getByRole('button', { name: /信任/u })).toHaveCount(0);
+    const storePath = await page.evaluate(async () => {
+      const listed = await window.aura.v1.listSkills({});
+      return listed.ok
+        ? (listed.value.skills.find((skill) => skill.name === 'notes')?.path ?? '')
+        : '';
+    });
+    await expect(shown).toContainText(storePath);
+    expect(storePath).toContain(root);
     expect(storePath).not.toContain(join(root, 'source'));
     // "打开文件夹": Main opens the folder Core lists for this Skill (the shell is stubbed).
     await app.evaluate(({ shell }) => {
@@ -211,34 +217,29 @@ test("L15 the user's Skills are usable as found, loaded by name, read in ReadOnl
     expect(model.facts.loaded?.folder).toBe(storePath);
     expect(model.facts.loaded?.files).toEqual(['references/guide.md']);
     expect(model.facts.loaded?.instructions).toContain(INSTRUCTION);
-    expect(model.facts.read).toBe(GUIDE);
+    expect(model.facts.read).toBe(GUIDE.trimEnd());
 
     // The imported copy changes: it stays usable, and the next read gets the new text.
     await writeFile(join(storePath, 'references', 'guide.md'), 'changed guide\n');
-    const again = await skillSettings(page);
+    const again = await settingsPage(page, 'Skill');
     await again.getByRole('button', { name: '刷新' }).click();
-    await expect(
-      again
-        .getByRole('list', { name: 'Skill', exact: true })
-        .locator('li', { hasText: '已导入 Aura' }),
-    ).toContainText('可用');
+    const kept = again.getByRole('list', { name: 'Skill', exact: true });
+    await expect(kept.getByRole('switch', { name: '启用 notes' })).toBeChecked();
     await page.getByRole('button', { name: '返回会话' }).click();
     model.next('reread');
     await submit(page, session, '再读一次那个 Skill 的说明');
     await finished(page, session);
-    expect(model.facts.reread).toBe('changed guide\n');
+    expect(model.facts.reread).toBe('changed guide');
 
     // Pinned: the next turn's instructions carry it whole, and the name list no longer names it.
-    const pinning = await skillSettings(page);
-    const pinned = pinning
-      .getByRole('list', { name: 'Skill', exact: true })
-      .locator('li', { hasText: '已导入 Aura' });
+    const pinning = await settingsPage(page, 'Skill');
+    const pinned = item(pinning.getByRole('list', { name: 'Skill', exact: true }), 'notes');
     await pinned.getByRole('button', { name: '配置 notes' }).click();
     const pinningDialog = page.getByRole('dialog', { name: 'notes' });
     await pinningDialog.getByRole('button', { name: '固定加载', exact: true }).click();
     await expect(pinningDialog.getByText('已固定加载 notes')).toBeVisible();
-    await expect(pinned).toContainText(/固定加载 约 \d+ token/u);
-    await expect(pinning.locator('.skill-pin-total')).toHaveText(/固定加载 约 \d+ \/ 20000 token/u);
+    await expect(pinned.getByTitle(/固定加载 约 \d+ token/u)).toBeVisible();
+    await expect(pinning).toContainText(/固定加载 约 \d+ \/ 20000 token/u);
     await pinningDialog.getByRole('button', { name: '关闭' }).click();
     await page.getByRole('button', { name: '返回会话' }).click();
     model.next('pinnedContext');
@@ -264,14 +265,12 @@ test("L15 the user's Skills are usable as found, loaded by name, read in ReadOnl
     await app.evaluate(({ dialog }, path) => {
       Reflect.set(dialog, 'showOpenDialog', async () => ({ canceled: false, filePaths: [path] }));
     }, packed);
-    const unpacked = await skillSettings(page);
-    await unpacked.getByRole('button', { name: '导入 ZIP…' }).click();
+    const unpacked = await settingsPage(page, 'Skill');
+    await unpacked.getByRole('button', { name: '导入 ZIP' }).click();
     await expect(unpacked.getByText('已导入，可以使用')).toBeVisible();
-    const brief = unpacked
-      .getByRole('list', { name: 'Skill', exact: true })
-      .locator('li', { hasText: 'brief' });
+    const brief = item(unpacked.getByRole('list', { name: 'Skill', exact: true }), 'brief');
     await expect(brief).toContainText('已导入 Aura');
-    await expect(brief).toContainText('可用');
+    await expect(brief.getByRole('switch')).toBeChecked();
     await page.getByRole('button', { name: '返回会话' }).click();
 
     // Chosen in the composer: the message it is sent with carries it from its first step.

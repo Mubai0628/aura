@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -10,6 +10,7 @@ import {
   type ProviderRequest,
 } from './s06-file-write-provider.mjs';
 import { expectSecureSurface } from './electron-shell/renderer-api';
+import { settingsPage } from './settings-page';
 
 const reason = 'E2E 守卫：不许读 notes.txt';
 
@@ -54,15 +55,6 @@ function lastTool(request: ProviderRequest): string {
   return last?.content ?? '';
 }
 
-async function hookSettings(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page
-    .locator('.settings-navigation')
-    .getByRole('button', { name: 'Hook', exact: true })
-    .click();
-  return page.getByRole('region', { name: 'Hook 设置' });
-}
-
 // eslint-disable-next-line no-empty-pattern -- real Electron/Core, TEMP Hook files and settings; scripted loopback model only.
 test('L07 a trusted Hook blocks a tool call with its reason and stops running once its files change', async ({}, info) => {
   test.setTimeout(300_000);
@@ -87,18 +79,19 @@ test('L07 a trusted Hook blocks a tool call with its reason and stops running on
     }, hook);
 
     // Settings → Hook: add, preview what runs, then trust exactly that content.
-    const settings = await hookSettings(page);
-    await settings.getByRole('button', { name: '添加 Hook…' }).click();
-    const preview = settings.getByRole('region', { name: '预览 Hook guard' });
+    const settings = await settingsPage(page, 'Hook');
+    await settings.getByRole('button', { name: '添加 Hook' }).click();
+    const preview = page.getByRole('dialog', { name: 'guard' });
     // The one sentence about running as you is where you trust a Hook.
     await expect(preview.getByRole('note')).toContainText('以你的身份');
     await expect(preview).toContainText('工具调用前');
-    await expect(preview).toContainText('只对这些工具：fs.read');
-    await expect(preview).toContainText('运行包内程序 bin/hook.exe');
+    await expect(preview).toContainText('fs.read');
+    await expect(preview).toContainText('bin/hook.exe');
     await preview.getByRole('button', { name: '信任并启用' }).click();
     const order = settings.getByRole('list', { name: 'Hook 执行顺序' });
     await expect(order.getByRole('listitem')).toHaveCount(1);
-    await expect(order).toContainText('已启用');
+    await expect(order.getByRole('switch', { name: '启用 guard' })).toBeChecked();
+    await expect(preview).toHaveCount(0);
     await page.getByRole('button', { name: '返回会话' }).click();
 
     // The model reads notes.txt; the Hook stops the call and the model is told which and why.
@@ -135,12 +128,10 @@ test('L07 a trusted Hook blocks a tool call with its reason and stops running on
       manifest,
       (await readFile(manifest, 'utf8')).replace('不让模型读 notes.txt', '改过的说明'),
     );
-    const again = await hookSettings(page);
-    await expect(again.getByRole('list', { name: 'Hook 执行顺序' })).toContainText(
-      '内容已变化，需要重新信任',
-    );
-    await expect(again.getByRole('button', { name: '查看变化并重新信任' })).toBeVisible();
-    await expect(again.getByRole('button', { name: '停用' })).toHaveCount(0);
+    const again = await settingsPage(page, 'Hook');
+    await expect(again.getByRole('button', { name: '查看变化并重新信任 guard' })).toBeVisible();
+    await expect(again.getByRole('switch', { name: '启用 guard' })).toBeDisabled();
+    await expect(again.getByRole('switch', { name: '启用 guard' })).not.toBeChecked();
     await page.getByRole('button', { name: '返回会话' }).click();
     await submit(page, session, '再读一次 notes.txt');
     await finished(page, session);

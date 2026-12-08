@@ -4,15 +4,23 @@ import type {
   StorageMovedPart,
   StorageOverview,
   StoragePart,
+  StoragePlace,
 } from '@aura/contracts/generated';
 
 import type { ResultEnvelope } from '../../../shared/aura-api';
+import { AppIcon } from '../app-icons';
 import { ConfirmationDialog } from '../ConfirmationDialog';
 import { userMessage } from '../agent-session/user-message';
+import { ToolIcon } from '../tool-icon';
+import { Item, Items } from '../ui/Items';
+import { PageAlert, SettingsPage } from '../ui/SettingsPage';
+import { SkeletonRows } from '../ui/SkeletonRows';
+import { Stone } from '../ui/Stone';
 import { usePolling } from '../ui/usePolling';
 import { useReadOrder } from '../ui/useReadOrder';
 import { storage } from './bridge';
 import { NOT_CLOSED, moveFailed, storageFailure } from './storage-words';
+import { StorageUses } from './StorageUses';
 import { OldData } from './OldData';
 import { WorktreeLocationRow } from './WorktreeLocationRow';
 import { size } from './size';
@@ -32,8 +40,11 @@ const PART_NAMES: Record<StorageMovedPart, string> = {
   global_memory: '全局记忆',
 };
 
+/** The room left on a place's disk. */
+const room = ({ free }: StoragePlace) => (free == null ? null : size(free));
+
 /**
- * 设置 → 系统 → 存储: the data's folder and the installation's with their sizes; moving the data to
+ * 设置 → 存储: what the data takes by what it is for; its folder and the installation's; moving the data to
  * a folder the user picks or back to the default places, which happens at the next start; the
  * move waiting for it, and why the last one did not happen.
  */
@@ -98,7 +109,7 @@ export function StorageSettings({ coreReady }: { coreReady: boolean }) {
     }
   };
 
-  /** Checks where the data would go; a refused folder says why under the data's row. */
+  /** Checks where the data would go; a refused folder says why under the data's line. */
   const ask = async (folder: string | null) => {
     setRefused(undefined);
     const check = await act(
@@ -181,141 +192,130 @@ export function StorageSettings({ coreReady }: { coreReady: boolean }) {
   };
 
   const installed = overview?.install != null;
+  const still = busy || overview?.requested != null;
+  const openStone = (part: StoragePart) => (
+    <Stone disabled={busy} label="打开文件夹" onClick={() => void open(part)}>
+      <ToolIcon name="folder-open" size={16} />
+    </Stone>
+  );
   return (
-    <div className="settings-page storage-settings">
-      <div className="settings-content-heading">
-        <h2>存储</h2>
-      </div>
+    <SettingsPage title="存储">
+      {overview ? (
+        <>
+          <div className="storage-page">
+            <StorageUses uses={overview.uses} />
+            <div className="storage-places">
+              <Items>
+                <Item
+                  code
+                  facts={[['磁盘剩余', room(overview.data)]]}
+                  label="数据"
+                  name="数据"
+                  tags={<span className="tag">{size(overview.data.bytes)}</span>}
+                  value={overview.data.path}
+                  actions={
+                    <>
+                      {openStone('data')}
+                      {overview.data_moved ? (
+                        <Stone disabled={still} label="移回默认位置" onClick={() => void ask(null)}>
+                          <ToolIcon name="undo-2" size={16} />
+                        </Stone>
+                      ) : null}
+                      <Stone disabled={still} label="移动到…" onClick={() => void choose()}>
+                        <AppIcon name="arrow-right" />
+                      </Stone>
+                    </>
+                  }
+                >
+                  {overview.requested || overview.old_copies || refused || overview.failure ? (
+                    <>
+                      {overview.requested ? (
+                        <p role="status">
+                          下次启动时搬到{target(overview.requested.destination)}
+                          <button
+                            className="button is-small"
+                            disabled={busy}
+                            onClick={() => void withdraw()}
+                            type="button"
+                          >
+                            取消
+                          </button>
+                        </p>
+                      ) : null}
+                      {overview.failure ? (
+                        <p role="alert">
+                          {moveFailed(
+                            target(overview.failure.destination),
+                            overview.failure.reason,
+                          )}
+                          <button
+                            className="button is-small"
+                            disabled={busy}
+                            onClick={() => void dismiss()}
+                            type="button"
+                          >
+                            知道了
+                          </button>
+                        </p>
+                      ) : null}
+                      {overview.old_copies ? <p role="status">旧位置的副本正在删除</p> : null}
+                      {refused ? (
+                        <div role="alert">
+                          不能搬到{target(refused.destination)}：
+                          <ul>
+                            {refused.refusals.map((refusal) => (
+                              <li key={refusal}>{refusal}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : null}
+                </Item>
+                {overview.install ? (
+                  <Item
+                    code
+                    facts={[['磁盘剩余', room(overview.install)]]}
+                    label="安装"
+                    name="安装"
+                    tags={<span className="tag">{size(overview.install.bytes)}</span>}
+                    value={overview.install.path}
+                    actions={
+                      <>
+                        {openStone('install')}
+                        <Stone
+                          disabled={still}
+                          label="移动到…"
+                          onClick={() => setMovingInstall(true)}
+                        >
+                          <AppIcon name="arrow-right" />
+                        </Stone>
+                      </>
+                    }
+                  />
+                ) : null}
+                <WorktreeLocationRow />
+              </Items>
+            </div>
+          </div>
+          <OldData coreReady={coreReady} />
+        </>
+      ) : !coreReady ? (
+        <p className="page-note" role="status">
+          Aura Core 还没有就绪，现在读不到存储。
+        </p>
+      ) : readFailure === undefined ? (
+        <SkeletonRows label="正在读取存储" rows={2} />
+      ) : null}
       {readFailure === undefined ? null : (
-        <p className="settings-status-line" role="alert">
+        <PageAlert>
           {readFailure}
           <button className="button is-small" onClick={() => void read()} type="button">
             重试
           </button>
-        </p>
+        </PageAlert>
       )}
-      {overview?.failure ? (
-        <p className="settings-status-line" role="alert">
-          {moveFailed(target(overview.failure.destination), overview.failure.reason)}
-          <button
-            className="button is-small"
-            disabled={busy}
-            onClick={() => void dismiss()}
-            type="button"
-          >
-            知道了
-          </button>
-        </p>
-      ) : null}
-      {overview?.requested ? (
-        <p className="settings-status-line" role="status">
-          下次启动时搬到{target(overview.requested.destination)}
-          <button
-            className="button is-small"
-            disabled={busy}
-            onClick={() => void withdraw()}
-            type="button"
-          >
-            取消
-          </button>
-        </p>
-      ) : null}
-      {overview ? (
-        <>
-          <section aria-label="数据" className="settings-card storage-place">
-            <div className="settings-card-heading">
-              <h3>数据</h3>
-              <span className="settings-tag">{size(overview.data.bytes)}</span>
-            </div>
-            <p className="storage-path">{overview.data.path}</p>
-            {overview.old_copies ? (
-              <p className="settings-status-line" role="status">
-                旧位置的副本正在删除
-              </p>
-            ) : null}
-            <div className="settings-card-actions">
-              <button
-                className="button is-small"
-                disabled={busy || overview.requested != null}
-                onClick={() => void choose()}
-                type="button"
-              >
-                移动到…
-              </button>
-              {overview.data_moved ? (
-                <button
-                  className="button is-small"
-                  disabled={busy || overview.requested != null}
-                  onClick={() => void ask(null)}
-                  type="button"
-                >
-                  移回默认位置
-                </button>
-              ) : null}
-              <button
-                className="button is-small"
-                disabled={busy}
-                onClick={() => void open('data')}
-                type="button"
-              >
-                打开文件夹
-              </button>
-            </div>
-            {refused ? (
-              <div className="settings-inline-alert storage-refusals" role="alert">
-                <p>不能搬到{target(refused.destination)}：</p>
-                <ul>
-                  {refused.refusals.map((refusal) => (
-                    <li key={refusal}>{refusal}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </section>
-          {overview.install ? (
-            <section aria-label="安装" className="settings-card storage-place">
-              <div className="settings-card-heading">
-                <h3>安装</h3>
-                <span className="settings-tag">{size(overview.install.bytes)}</span>
-              </div>
-              <p className="storage-path">{overview.install.path}</p>
-              <div className="settings-card-actions">
-                <button
-                  className="button is-small"
-                  disabled={busy || overview.requested != null}
-                  onClick={() => setMovingInstall(true)}
-                  type="button"
-                >
-                  移动到…
-                </button>
-                <button
-                  className="button is-small"
-                  disabled={busy}
-                  onClick={() => void open('install')}
-                  type="button"
-                >
-                  打开文件夹
-                </button>
-              </div>
-            </section>
-          ) : null}
-          <WorktreeLocationRow />
-          <OldData coreReady={coreReady} />
-        </>
-      ) : !coreReady ? (
-        <p className="settings-status-line" role="status">
-          Core 尚未就绪，存储设置暂不可用。
-        </p>
-      ) : readFailure === undefined ? (
-        <p className="settings-status-line" role="status">
-          读取中…
-        </p>
-      ) : null}
-      {error === undefined ? null : (
-        <p className="settings-status-line" role="alert">
-          {error}
-        </p>
-      )}
+      {error === undefined ? null : <PageAlert>{error}</PageAlert>}
       {confirming ? (
         <ConfirmationDialog
           busy={pending === 'move'}
@@ -351,6 +351,6 @@ export function StorageSettings({ coreReady }: { coreReady: boolean }) {
           titleId={titleId}
         />
       ) : null}
-    </div>
+    </SettingsPage>
   );
 }

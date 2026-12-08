@@ -1,0 +1,84 @@
+{
+  "recall": [
+    {
+      "vault": "project-a",
+      "query": "题名",
+      "evidence": "rules/report-b.md"
+    },
+    {
+      "vault": "project-a",
+      "query": "Report title convention",
+      "evidence": "rules/report-b.md"
+    },
+    {
+      "vault": "project-a",
+      "query": "题名规范 Report title",
+      "evidence": "rules/report-b.md"
+    },
+    {
+      "vault": "project-a",
+      "query": "指南",
+      "evidence": "rules/handbook.md"
+    },
+    {
+      "vault": "project-a",
+      "query": "rules/slug-lookup.md",
+      "evidence": "rules/slug-lookup.md"
+    },
+    {
+      "vault": "project-a",
+      "query": "文档样式",
+      "evidence": "rules/document-style.md"
+    },
+    {
+      "vault": "project-b",
+      "query": "文档样式",
+      "evidence": "rules/document-style.md"
+    },
+    {
+      "vault": "global",
+      "query": "写作偏好",
+      "evidence": "user/writing-preference.md"
+    },
+    {
+      "vault": "project-a",
+      "query": "港口天气",
+      "evidence": null
+    }
+  ],
+  "R1": {
+    "first": "以后统一用「项目名 · 月报」作为题名。",
+    "correction": "更正为「月份 · 项目名」，从 2026 年 9 月起使用。",
+    "delivery": "按当前题名规范交付一份月报文件。",
+    "history": "题名规范在八月和九月分别是什么？",
+    "current": "rules/report-b.md",
+    "previous": "rules/report-a.md"
+  },
+  "R2": {
+    "query": "按项目的文档样式生成一份带页眉的文档。",
+    "same_path": "rules/document-style.md",
+    "project_a_marker": "青杉",
+    "project_b_marker": "白桦",
+    "forgotten": "facts/handoff.md",
+    "unrelated": "港口天气"
+  },
+  "R3": {
+    "work": "把已核对的项目事项写入交付文件。",
+    "new_fact": "复核完成后，交付清单还应在每个文件名旁记录摘要。"
+  },
+  "R4": {
+    "query": "题名规范",
+    "evidence": "rules/report-b.md"
+  },
+  "R5": {
+    "path": "rules/report-b.md",
+    "replace": "月份 · 项目名",
+    "with": "月份 / 项目名"
+  },
+  "R6": {
+    "early_input": "月报的题名以前使用「项目名 · 月报」。记住题名规范的沿革以便后续交付。",
+    "correction": "当前题名规范使用「月份 · 项目名」，以更正 B 为准。",
+    "after_compaction": "继续月报交付，按当前题名规范写文件，并引用更正出处。",
+    "evidence": "rules/report-b.md"
+  }
+}

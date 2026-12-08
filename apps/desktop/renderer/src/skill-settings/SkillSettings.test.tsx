@@ -99,12 +99,18 @@ const api = {
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
   api.listSkills.mockResolvedValue(registry(skills()));
+  api.previewSkill.mockImplementation(async ({ id }: { id: string }) => ({
+    ok: true,
+    value: preview(view(id.replace('skl_', ''))),
+  }));
   Object.defineProperty(window, 'aura', { configurable: true, value: { v1: api } });
 });
 afterEach(cleanup);
 
 const rowOf = (name: string) =>
   screen.getByText(name, { selector: 'strong' }).closest('li') as HTMLElement;
+const switchOf = (name: string) =>
+  screen.getByRole<HTMLButtonElement>('switch', { name: `启用 ${name}` });
 /** The Skill's dialog, opened with its row's 配置. */
 const details = async (name: string) => {
   await userEvent.click(within(rowOf(name)).getByRole('button', { name: `配置 ${name}` }));
@@ -114,30 +120,28 @@ const details = async (name: string) => {
 test('lists Skills with source and state; every usable one has a switch and none asks for trust', async () => {
   render(<SkillSettings coreReady />);
   expect(await screen.findByText('notes', { selector: 'strong' })).toBeTruthy();
-  expect(within(rowOf('notes')).getByText('可用')).toBeTruthy();
+  expect(switchOf('notes').ariaChecked).toBe('true');
   expect(within(rowOf('notes')).getByText('我的 .agents')).toBeTruthy();
-  expect(within(rowOf('found')).getByText('已停用')).toBeTruthy();
-  expect(within(rowOf('style')).getByText('工作区未信任，模型看不到')).toBeTruthy();
-  expect(within(rowOf('edited')).getByText('内容已变化，信任工作区后可用')).toBeTruthy();
+  expect(switchOf('found').ariaChecked).toBe('false');
+  expect(within(rowOf('style')).getByText('未信任').title).toBe('工作区未信任，模型看不到');
+  expect(within(rowOf('edited')).getByText('有变化').title).toBe('内容已变化，信任工作区后可用');
   expect(within(rowOf('pdf')).getByText('已导入 Aura')).toBeTruthy();
-  expect(within(rowOf('pdf')).getByText('可用')).toBeTruthy();
+  expect(switchOf('pdf').ariaChecked).toBe('true');
   expect(within(rowOf('broken')).getByText('缺少 description')).toBeTruthy();
   // No explanatory note on the page.
   expect(screen.queryByRole('note')).toBeNull();
-  expect(within(rowOf('notes')).getByRole('button', { name: '停用' })).toBeTruthy();
-  expect(within(rowOf('found')).getByRole('button', { name: '启用' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /信任并启用|查看并信任|重新信任/u })).toBeNull();
-  // An unusable folder offers no preview, switch or pin.
-  expect(within(rowOf('broken')).queryByRole('button', { name: /启用/u })).toBeNull();
-  expect(
-    within(await details('broken')).queryByRole('button', { name: /预览|启用|固定加载/u }),
-  ).toBeNull();
+  // An unusable folder is not read, switched or pinned.
+  expect(switchOf('broken').disabled).toBe(true);
+  expect(within(await details('broken')).queryByRole('button', { name: '固定加载' })).toBeNull();
+  expect(api.previewSkill).not.toHaveBeenCalled();
   // A copy in Aura's own folder is removed; the user's own folders are deleted (see below).
-  expect(within(await details('pdf')).getByRole('button', { name: '移除' })).toBeTruthy();
-  expect(within(await details('notes')).queryByRole('button', { name: '移除' })).toBeNull();
+  expect(within(await details('pdf')).getByRole('button', { name: '移除 pdf' })).toBeTruthy();
+  expect(within(await details('notes')).getByRole('button', { name: '删除 notes' })).toBeTruthy();
   // Where Skills are read from, the user's .claude folder too.
+  await userEvent.click(screen.getByRole('button', { name: 'Skill 位置' }));
   const roots = screen.getByRole('list', { name: 'Skill 位置' });
-  expect(roots.textContent).toContain('我的 .claude：C:\\Users\\me\\.claude\\skills');
+  expect(roots.textContent).toContain('我的 .claudeC:\\Users\\me\\.claude\\skills没有');
 });
 
 test('a row is the Skill in one line; its dialog holds the rest and closes', async () => {
@@ -150,8 +154,8 @@ test('a row is the Skill in one line; its dialog holds the rest and closes', asy
   expect(
     within(row)
       .getAllByRole('button')
-      .map((button) => button.textContent),
-  ).toEqual(['停用', '配置']);
+      .map((button) => button.ariaLabel),
+  ).toEqual(['配置 notes']);
   const dialog = await details('notes');
   expect(within(dialog).getByText('C:\\Users\\me\\.agents\\skills\\notes')).toBeTruthy();
   expect(within(dialog).getByText('我的 .agents')).toBeTruthy();
@@ -165,7 +169,7 @@ test('a dialog shows what is done in it, not what was done before to another Ski
   api.setSkillEnabled.mockResolvedValue(registry(skills(), 5));
   render(<SkillSettings coreReady />);
   await screen.findByText('notes', { selector: 'strong' });
-  await user.click(within(rowOf('notes')).getByRole('button', { name: '停用' }));
+  await user.click(switchOf('notes'));
   expect(await screen.findByText('已停用 notes')).toBeTruthy();
   const dialog = await details('pdf');
   expect(within(dialog).queryByText('已停用 notes')).toBeNull();
@@ -192,8 +196,8 @@ test('pinning shows each pinned Skill’s size and the total, and a refusal show
   render(<SkillSettings coreReady />);
   await screen.findByText('notes', { selector: 'strong' });
   expect(screen.getByText('固定加载 约 1200 / 20000 token')).toBeTruthy();
-  expect(within(rowOf('notes')).getByText('固定加载 约 1200 token')).toBeTruthy();
-  expect(within(rowOf('grown')).getByText('超出上限，这次没有固定加载')).toBeTruthy();
+  expect(within(rowOf('notes')).getByText('固定').title).toBe('固定加载 约 1200 token');
+  expect(within(rowOf('grown')).getByText('没固定上').title).toBe('超出上限，这次没有固定加载');
   const big = await details('big');
   await user.click(within(big).getByRole('button', { name: '固定加载' }));
   expect(api.setSkillPinned).toHaveBeenCalledWith({
@@ -205,7 +209,7 @@ test('pinning shows each pinned Skill’s size and the total, and a refusal show
   expect(await within(big).findByText(/合计不能超过 20000 token/u)).toBeTruthy();
   await waitFor(() => expect(api.listSkills).toHaveBeenCalledTimes(2));
   const notes = await details('notes');
-  await user.click(within(notes).getByRole('button', { name: '取消固定加载' }));
+  await user.click(within(notes).getByRole('button', { name: '固定加载', pressed: true }));
   expect(api.setSkillPinned).toHaveBeenLastCalledWith({
     id: 'skl_notes',
     workspace_id: null,
@@ -228,7 +232,7 @@ test('a workspace’s Skills are trusted once for the workspace, and the trust c
     expected_revision: 4,
   });
   expect(await screen.findByText('已信任当前工作区的 Skill')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: '撤销对当前工作区的信任' }));
+  await user.click(screen.getByRole('button', { name: '信任当前工作区的 Skill', pressed: true }));
   expect(api.untrustWorkspaceSkills).toHaveBeenCalledWith({
     workspace_id: WORKSPACE,
     expected_revision: 5,
@@ -247,11 +251,11 @@ test('importing goes through Main’s folder dialog and a cancel changes nothing
   api.selectSkillDirectory.mockResolvedValueOnce({ ok: true, value: { path: null } });
   render(<SkillSettings coreReady />);
   await screen.findByText('notes', { selector: 'strong' });
-  await user.click(screen.getByRole('button', { name: '导入文件夹…' }));
+  await user.click(screen.getByRole('button', { name: '导入文件夹' }));
   expect(api.importSkill).not.toHaveBeenCalled();
   api.selectSkillDirectory.mockResolvedValueOnce({ ok: true, value: { path: 'D:\\skills\\pdf' } });
   api.importSkill.mockResolvedValue(registry(skills(), 5));
-  await user.click(screen.getByRole('button', { name: '导入文件夹…' }));
+  await user.click(screen.getByRole('button', { name: '导入文件夹' }));
   expect(api.importSkill).toHaveBeenCalledWith({ path: 'D:\\skills\\pdf', expected_revision: 4 });
   expect(await screen.findByText('已导入，可以使用')).toBeTruthy();
 });
@@ -261,12 +265,12 @@ test('a ZIP file is imported through Main’s file dialog like a folder', async 
   api.selectSkillArchive.mockResolvedValueOnce({ ok: true, value: { path: null } });
   render(<SkillSettings coreReady />);
   await screen.findByText('notes', { selector: 'strong' });
-  await user.click(screen.getByRole('button', { name: '导入 ZIP…' }));
+  await user.click(screen.getByRole('button', { name: '导入 ZIP' }));
   expect(api.importSkill).not.toHaveBeenCalled();
   expect(api.selectSkillDirectory).not.toHaveBeenCalled();
   api.selectSkillArchive.mockResolvedValueOnce({ ok: true, value: { path: 'D:/skills/pdf.zip' } });
   api.importSkill.mockResolvedValue(registry(skills(), 5));
-  await user.click(screen.getByRole('button', { name: '导入 ZIP…' }));
+  await user.click(screen.getByRole('button', { name: '导入 ZIP' }));
   expect(api.importSkill).toHaveBeenCalledWith({ path: 'D:/skills/pdf.zip', expected_revision: 4 });
   expect(await screen.findByText('已导入，可以使用')).toBeTruthy();
 });
@@ -283,7 +287,7 @@ test('switching, withdrawing an earlier trust and removing name the revision; re
   );
   render(<SkillSettings coreReady workspaceId={WORKSPACE} />);
   await screen.findByText('notes', { selector: 'strong' });
-  await user.click(within(rowOf('notes')).getByRole('button', { name: '停用' }));
+  await user.click(switchOf('notes'));
   expect(api.setSkillEnabled).toHaveBeenCalledWith({
     id: 'skl_notes',
     workspace_id: null,
@@ -298,8 +302,8 @@ test('switching, withdrawing an earlier trust and removing name the revision; re
     workspace_id: WORKSPACE,
     expected_revision: 5,
   });
-  await user.click(within(await details('pdf')).getByRole('button', { name: '移除' }));
-  const confirm = screen.getByRole('alertdialog', { name: '移除 pdf' });
+  await user.click(within(await details('pdf')).getByRole('button', { name: '移除 pdf' }));
+  const confirm = screen.getByRole('group', { name: /^移除 Aura 里的这份副本/u });
   expect(confirm.textContent).toContain('原文件夹不受影响');
   expect(api.removeSkill).not.toHaveBeenCalled();
   await user.click(within(confirm).getByRole('button', { name: '移除' }));
@@ -320,8 +324,8 @@ test('a removed Skill’s dialog stays closed when the list has a Skill of that 
   api.removeSkill.mockResolvedValue(registry(skills(), 5));
   render(<SkillSettings coreReady />);
   await screen.findByText('pdf', { selector: 'strong' });
-  await user.click(within(await details('pdf')).getByRole('button', { name: '移除' }));
-  const confirm = screen.getByRole('alertdialog', { name: '移除 pdf' });
+  await user.click(within(await details('pdf')).getByRole('button', { name: '移除 pdf' }));
+  const confirm = screen.getByRole('group', { name: /^移除 Aura 里的这份副本/u });
   await user.click(within(confirm).getByRole('button', { name: '移除' }));
   expect(await screen.findByText('已移除 pdf')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -336,7 +340,7 @@ test("a refusal shows Core's sentence and reads the list again", async () => {
   });
   render(<SkillSettings coreReady />);
   await screen.findByText('notes', { selector: 'strong' });
-  await user.click(within(rowOf('notes')).getByRole('button', { name: '停用' }));
+  await user.click(switchOf('notes'));
   expect(await screen.findByText('Skill 设置已被修改，请刷新后再操作')).toBeTruthy();
   await waitFor(() => expect(api.listSkills).toHaveBeenCalledTimes(2));
 });
@@ -351,14 +355,14 @@ test('a refusal is read from its whole envelope, and an unreadable one says what
   });
   render(<SkillSettings coreReady />);
   await screen.findByText('notes', { selector: 'strong' });
-  await user.click(within(rowOf('notes')).getByRole('button', { name: '停用' }));
+  await user.click(switchOf('notes'));
   expect(await screen.findByText(/Aura Core 还没有就绪/u)).toBeTruthy();
 
   api.setSkillEnabled.mockResolvedValue({
     ok: false,
     error: { code: 'skills.store_failed', message: 'database is locked' },
   });
-  await user.click(within(rowOf('notes')).getByRole('button', { name: '停用' }));
+  await user.click(switchOf('notes'));
   expect(await screen.findByText('Skill 设置没有改变；请刷新后重试。')).toBeTruthy();
 });
 
@@ -399,36 +403,27 @@ test('a plugin’s Skill shows its plugin, is switched and pinned here, and is r
   await screen.findByText('guide', { selector: 'strong' });
   expect(within(rowOf('guide')).getByText('插件 kit')).toBeTruthy();
   const shown = await details('guide');
-  for (const name of ['撤销信任', '移除', '删除'])
-    expect(within(shown).queryByRole('button', { name })).toBeNull();
-  for (const name of ['预览', '停用', '固定加载'])
-    expect(within(shown).getByRole('button', { name })).toBeTruthy();
+  expect(within(shown).queryByRole('button', { name: /撤销信任|移除|删除/u })).toBeNull();
+  expect(within(shown).getByRole('button', { name: '固定加载' })).toBeTruthy();
+  expect(await within(shown).findByRole('region', { name: 'Skill guide 的内容' })).toBeTruthy();
+  expect(switchOf('guide').disabled).toBe(false);
 });
 
-// The button that opened a preview closes it; the preview has no close
-// button of its own, far from the one that opened it.
-test('the preview button also closes the preview it opened', async () => {
-  const user = userEvent.setup();
-  api.previewSkill.mockImplementation(({ id }: { id: string }) =>
-    Promise.resolve({
-      ok: true,
-      value: preview(skills().find((skill) => skill.id === id)!),
-    }),
-  );
+test('a Skill’s dialog shows its SKILL.md and its files, or why they cannot be read', async () => {
   render(<SkillSettings coreReady />);
   await screen.findByText('notes', { selector: 'strong' });
   const dialog = await details('notes');
-  await user.click(within(dialog).getByRole('button', { name: '预览' }));
-  const panel = await within(dialog).findByRole('region', { name: '预览 Skill notes' });
+  const content = await within(dialog).findByRole('region', { name: 'Skill notes 的内容' });
   expect(api.previewSkill).toHaveBeenCalledWith({ id: 'skl_notes', workspace_id: null });
-  expect(panel.textContent).toContain('正文');
-  expect(panel.textContent).toContain('references/guide.md');
-  expect(within(panel).queryByRole('button', { name: /信任|关闭/u })).toBeNull();
-  const toggle = within(dialog).getByRole('button', { name: '收起' });
-  expect(toggle.getAttribute('aria-expanded')).toBe('true');
-  await user.click(toggle);
-  expect(screen.queryByRole('region', { name: '预览 Skill notes' })).toBeNull();
-  expect(within(dialog).getByRole('button', { name: '预览' })).toBeTruthy();
+  expect(content.textContent).toContain('正文');
+  expect(content.textContent).toContain('references/guide.md');
+  api.previewSkill.mockResolvedValueOnce({
+    ok: false,
+    error: { code: 'skills.unreadable', message: 'gone' },
+  });
+  expect((await within(await details('pdf')).findByRole('alert')).textContent).toBe(
+    '没有读到这个 Skill；请刷新后重试。',
+  );
 });
 
 test('a Skill in the user’s own folder is deleted to the Recycle Bin after a confirmation', async () => {
@@ -442,22 +437,16 @@ test('a Skill in the user’s own folder is deleted to the Recycle Bin after a c
   render(<SkillSettings coreReady />);
   await screen.findByText('notes', { selector: 'strong' });
   // An imported copy is removed, not deleted.
-  expect(within(await details('pdf')).queryByRole('button', { name: '删除' })).toBeNull();
+  expect(within(await details('pdf')).queryByRole('button', { name: /^删除/u })).toBeNull();
   const dialog = await details('notes');
-  await user.click(within(dialog).getByRole('button', { name: '删除' }));
-  const confirm = screen.getByRole('alertdialog', { name: '删除 notes' });
-  expect(confirm.textContent).toContain(
-    '删除后，这个 Skill 的文件夹会移到回收站：C:\\Users\\me\\.agents\\skills\\notes',
-  );
-  expect(confirm.textContent).toContain('其他使用 .agents 的工具也会看不到它。');
+  await user.click(within(dialog).getByRole('button', { name: '删除 notes' }));
+  const confirm = screen.getByRole('group', { name: /移到回收站/u });
+  expect(confirm.textContent).toContain('其他使用 .agents 的工具也会看不到它');
+  expect(within(confirm).getByTitle('C:\\Users\\me\\.agents\\skills\\notes')).toBeTruthy();
   await user.click(within(confirm).getByRole('button', { name: '取消' }));
   expect(api.removeSkill).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: '删除 notes' }));
   await user.click(within(dialog).getByRole('button', { name: '删除' }));
-  await user.click(
-    within(screen.getByRole('alertdialog', { name: '删除 notes' })).getByRole('button', {
-      name: '删除',
-    }),
-  );
   expect(api.removeSkill).toHaveBeenCalledWith({
     id: 'skl_notes',
     workspace_id: null,
@@ -480,10 +469,10 @@ test('a workspace Skill names only its folder, and a plugin’s Skill has no del
   );
   render(<SkillSettings coreReady />);
   await screen.findByText('local', { selector: 'strong' });
-  expect(within(await details('bundled')).queryByRole('button', { name: '删除' })).toBeNull();
-  await user.click(within(await details('local')).getByRole('button', { name: '删除' }));
-  const confirm = screen.getByRole('alertdialog', { name: '删除 local' });
-  expect(confirm.textContent).toContain('C:\\Dev\\demo\\.agents\\skills\\local');
+  expect(within(await details('bundled')).queryByRole('button', { name: /^删除/u })).toBeNull();
+  await user.click(within(await details('local')).getByRole('button', { name: '删除 local' }));
+  const confirm = screen.getByRole('group', { name: '把它的文件夹移到回收站？' });
+  expect(within(confirm).getByTitle('C:\\Dev\\demo\\.agents\\skills\\local')).toBeTruthy();
   expect(confirm.textContent).not.toContain('其他使用 .agents 的工具');
 });
 
@@ -500,10 +489,9 @@ test('a Skill that comes with Aura says so, is switched and pinned here, and has
   await screen.findByText('write-aura-plugin', { selector: 'strong' });
   expect(within(rowOf('write-aura-plugin')).getByText('Aura 自带')).toBeTruthy();
   const shown = await details('write-aura-plugin');
-  expect(within(shown).getByRole('button', { name: '停用' })).toBeTruthy();
+  expect(switchOf('write-aura-plugin').disabled).toBe(false);
   expect(within(shown).getByRole('button', { name: '固定加载' })).toBeTruthy();
-  expect(within(shown).queryByRole('button', { name: '删除' })).toBeNull();
-  expect(within(shown).queryByRole('button', { name: '移除' })).toBeNull();
+  expect(within(shown).queryByRole('button', { name: /^(删除|移除)/u })).toBeNull();
 });
 
 test('a delete Core refuses shows its reason and keeps the Skill', async () => {
@@ -519,12 +507,8 @@ test('a delete Core refuses shows its reason and keeps the Skill', async () => {
   render(<SkillSettings coreReady />);
   await screen.findByText('notes', { selector: 'strong' });
   const dialog = await details('notes');
+  await user.click(within(dialog).getByRole('button', { name: '删除 notes' }));
   await user.click(within(dialog).getByRole('button', { name: '删除' }));
-  await user.click(
-    within(screen.getByRole('alertdialog', { name: '删除 notes' })).getByRole('button', {
-      name: '删除',
-    }),
-  );
   expect(await within(dialog).findByText(/回收站放不下这个文件夹/u)).toBeTruthy();
   expect(screen.getByText('notes', { selector: 'strong' })).toBeTruthy();
 });

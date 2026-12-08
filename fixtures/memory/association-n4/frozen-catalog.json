@@ -1,0 +1,79 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "id": "minilm-int8-vnni",
+      "title": "Paraphrase Multilingual MiniLM L12 v2",
+      "version": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42-int8-vnni",
+      "license": "Apache-2.0",
+      "files": [
+        {
+          "path": "onnxruntime.dll",
+          "bytes": 14203464,
+          "sha256": {
+            "algorithm": "sha256",
+            "hex": "b95efb2113b603bbbf3f191061c5516a871ed546893c820e4f3b7b6c358dbf2a"
+          },
+          "authenticode": true,
+          "download": {
+            "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.24.4/microsoft.ml.onnxruntime.1.24.4.nupkg",
+            "redirect_hosts": [],
+            "archive": {
+              "bytes": 125194303,
+              "sha256": {
+                "algorithm": "sha256",
+                "hex": "4b978d5065b85e7004b6c6f60ca494bd978fbe6836cbf0a0b52d82b61ab99638"
+              },
+              "member": "runtimes/win-x64/native/onnxruntime.dll"
+            }
+          }
+        },
+        {
+          "path": "model.onnx",
+          "bytes": 118412398,
+          "sha256": {
+            "algorithm": "sha256",
+            "hex": "783fea82d71a58179b830a4dbd2d58447e640609e98eedf9ffa12622d375a672"
+          },
+          "download": {
+            "url": "https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/onnx/model_qint8_avx512_vnni.onnx",
+            "redirect_hosts": [
+              "us.aws.cdn.hf.co"
+            ]
+          }
+        },
+        {
+          "path": "tokenizer.json",
+          "bytes": 9081518,
+          "sha256": {
+            "algorithm": "sha256",
+            "hex": "2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8"
+          },
+          "download": {
+            "url": "https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/tokenizer.json",
+            "redirect_hosts": [
+              "us.aws.cdn.hf.co"
+            ]
+          }
+        }
+      ],
+      "runtime": "onnxruntime.dll",
+      "model": "model.onnx",
+      "tokenizer": "tokenizer.json",
+      "max_tokens": 128,
+      "input_bytes": 384,
+      "dimensions": 384,
+      "query_prefix": "",
+      "note_prefix": "",
+      "pooling": "mean",
+      "normalization": "l2",
+      "quantization": "int8-vnni",
+      "runtime_version": "onnxruntime-1.24.4",
+      "retrieval": {
+        "minimum_cosine": 0.8,
+        "rrf_k": 60,
+        "aggregation": "maximum"
+      }
+    }
+  ]
+}

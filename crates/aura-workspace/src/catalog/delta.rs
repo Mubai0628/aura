@@ -69,32 +69,13 @@ pub struct CatalogUpdate {
     /// How many raw inputs (watcher events, or the one write) the changes were
     /// merged from. Reported as a count and never used to decide anything.
     pub inputs: usize,
-    /// True when this update exists to write text the index is missing, not to react to
-    /// a change in the file.
-    ///
-    /// A repair re-reads a path whose text row was dropped, and the file on disk is
-    /// usually exactly what the catalog already records — so the ordinary "nothing about
-    /// this file changed" answer is right about the file and wrong about the work: the
-    /// missing text still has to be written. This flag says so explicitly instead of
-    /// leaving the decision to a comparison that cannot see the difference.
-    pub writes_missing_text: bool,
-    /// Paths whose re-derivation mark this update settles. Empty for an ordinary
-    /// change notification: a mark is cleared only by the committed write of that
-    /// path's text or removal, never ahead of it.
-    pub repaired_paths: Vec<WorkspacePath>,
 }
 
 impl CatalogUpdate {
     /// One bounded update with its inputs unknown to the caller.
     #[must_use]
     pub fn new(changes: Vec<(WorkspacePath, CatalogChange)>, reason: impl Into<String>) -> Self {
-        Self {
-            changes,
-            reason: reason.into(),
-            inputs: 0,
-            writes_missing_text: false,
-            repaired_paths: Vec::new(),
-        }
+        Self { changes, reason: reason.into(), inputs: 0 }
     }
 }
 
@@ -248,8 +229,6 @@ impl CatalogUpdateReport {
 struct CatalogPlan {
     /// Entries whose recorded facts no longer describe the file on disk.
     upserts: BTreeMap<WorkspacePath, CatalogEntry>,
-    /// Indexed text of those entries, taken out of their record.
-    indexed: BTreeMap<WorkspacePath, Option<String>>,
     removed: BTreeSet<WorkspacePath>,
     /// Paths a fresh listing produced. Anything inside an authoritative scope that
     /// is missing here is gone from disk.
@@ -266,9 +245,6 @@ struct CatalogPlan {
     partitions: Vec<CatalogPartitionSummary>,
     changed_partitions: Vec<CatalogPartitionRecord>,
     removed_partitions: Vec<WorkspacePath>,
-    /// True when every described path has to be written, because the index is missing
-    /// text for it rather than because the file changed.
-    writes_missing_text: bool,
     /// Paths this update re-read, and how many of them turned out unchanged.
     read: usize,
     no_op: usize,
@@ -287,10 +263,6 @@ struct CatalogPlan {
 pub(crate) struct CatalogView {
     pub(crate) entries: BTreeMap<WorkspacePath, CatalogEntry>,
     pub(crate) partitions: Vec<CatalogPartitionSummary>,
-    #[allow(dead_code)]
-    pub(crate) indexed_paths: BTreeSet<WorkspacePath>,
-    #[allow(dead_code)]
-    pub(crate) text_rows_known: bool,
     pub(crate) revision: Revision,
 }
 
@@ -300,8 +272,6 @@ impl CatalogView {
         Self {
             entries: state.entries.clone(),
             partitions: state.partitions.clone(),
-            indexed_paths: state.indexed_paths.clone(),
-            text_rows_known: state.text_rows_known,
             revision: state.revision,
         }
     }
@@ -344,8 +314,6 @@ impl PathCatalog {
         resolver.verify_root_identity()?;
         let inputs = update.inputs;
         let reason = update.reason;
-        let writes_missing_text = update.writes_missing_text;
-        let repaired_paths = update.repaired_paths;
         let mut changes = update.changes;
         let described = changes.len();
         changes.sort_by(|left, right| left.0.cmp(&right.0));
@@ -367,8 +335,7 @@ impl PathCatalog {
             }
             // 2. Plan and read with no lock held: this is the traversal, the hydrate
             //    and the hashing, and it must not occupy anybody else's window.
-            let plan =
-                self.plan_against(&view, resolver, options, &changes, writes_missing_text)?;
+            let plan = self.plan_against(&view, resolver, options, &changes)?;
             // 3. Publish. The commit coordination serialises commits of this catalog;
             //    readers are unaffected because they never take it, and the state lock is
             //    held only for the in-memory swap that follows the durable write.
@@ -376,13 +343,9 @@ impl PathCatalog {
                 &view,
                 plan,
                 resolver,
-                options,
-                &changes,
                 inputs,
                 described,
                 duplicates,
-                writes_missing_text,
-                repaired_paths.clone(),
                 &reason,
                 correlation_id,
                 started,
@@ -433,22 +396,14 @@ impl PathCatalog {
     }
 
     /// Plans one attempt against a view, filling in every field the report needs.
-    #[allow(clippy::too_many_arguments)]
     fn plan_against(
         &self,
         view: &CatalogView,
         resolver: &SecurePathResolver,
         options: &CatalogOptions,
         changes: &[(WorkspacePath, CatalogChange)],
-        writes_missing_text: bool,
     ) -> Result<CatalogPlan, WorkspaceError> {
-        // The repair flag is part of the plan *before* the plan is worked out: it is what
-        // tells the per-path comparison that this update exists to write text the index is
-        // missing, so "the recorded facts still match the file" is the wrong answer here.
-        // Setting it after planning made every repair a no-op — the path was read, found
-        // unchanged, and left without the text row its mark said it still owed.
-        let mut plan = plan_changes(view, resolver, options, changes, writes_missing_text)?;
-        plan.writes_missing_text = writes_missing_text;
+        let mut plan = plan_changes(view, resolver, options, changes)?;
         plan.partitions = candidate_partitions(view, &plan, options);
         let already_stored = view
             .partitions
@@ -531,13 +486,9 @@ impl PathCatalog {
         view: &CatalogView,
         plan: CatalogPlan,
         resolver: &SecurePathResolver,
-        options: &CatalogOptions,
-        changes: &[(WorkspacePath, CatalogChange)],
         inputs: usize,
         described: usize,
         duplicates: usize,
-        writes_missing_text: bool,
-        repaired_paths: Vec<WorkspacePath>,
         reason: &str,
         correlation_id: CorrelationId,
         started: std::time::Instant,
@@ -576,7 +527,6 @@ impl PathCatalog {
         };
         let CatalogPlan {
             upserts,
-            indexed,
             removed,
             partitions,
             changed_partitions,
@@ -589,24 +539,12 @@ impl PathCatalog {
         // directory cursor in the workspace for an access-control notification that
         // only changed ACLs, and what made the status query queue behind a large
         // write. Nothing durable has to change, so nothing is written.
-        // Which paths the durable index will hold text for, decided from the same
-        // values the records are built from.
-        let indexed_text = upserts
-            .values()
-            .map(|entry| {
-                (entry.path.clone(), indexed.get(&entry.path).cloned().flatten().is_some())
-            })
-            .collect::<Vec<_>>();
         let revision = if report.persisted {
             let delta = CatalogDeltaRecord {
-                upserts: upserts
-                    .values()
-                    .map(|entry| entry.to_record(indexed.get(&entry.path).cloned().flatten()))
-                    .collect(),
+                upserts: upserts.values().map(CatalogEntry::to_record).collect(),
                 removed_paths: removed.iter().cloned().collect(),
                 removed_partitions,
                 partitions: changed_partitions,
-                repaired_paths,
                 reason: reason.to_owned(),
             };
             // (3) The durable write decides whether this update happened at all, and it is
@@ -651,19 +589,6 @@ impl PathCatalog {
             self.restore_committed_view()?;
             return Ok(PublishOutcome::RevisionMoved);
         }
-        if report.persisted {
-            for (path, has_text) in indexed_text {
-                if has_text {
-                    state.indexed_paths.insert(path);
-                } else {
-                    state.indexed_paths.remove(&path);
-                }
-            }
-            for path in &removed {
-                state.indexed_paths.remove(path);
-            }
-            state.text_rows_known = true;
-        }
         for path in &removed {
             state.entries.remove(path);
         }
@@ -688,7 +613,6 @@ impl PathCatalog {
             elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             ..report
         };
-        let _ = (writes_missing_text, options, changes);
         report.log(self.persistence.database_path(), reason);
         state.last_update = Some(report);
         Ok(PublishOutcome::Published(revision))
@@ -729,15 +653,13 @@ impl PartitionFacts for CatalogPartitionSummary {
 }
 
 /// Works out every change the update implies without touching the published view.
-#[allow(clippy::too_many_arguments)]
 fn plan_changes(
     state: &CatalogView,
     resolver: &SecurePathResolver,
     options: &CatalogOptions,
     changes: &[(WorkspacePath, CatalogChange)],
-    writes_missing_text: bool,
 ) -> Result<CatalogPlan, WorkspaceError> {
-    let mut plan = CatalogPlan { writes_missing_text, ..CatalogPlan::default() };
+    let mut plan = CatalogPlan::default();
     let mut pending = Vec::new();
     let mut stats = BTreeMap::new();
     for (path, change) in changes {
@@ -877,7 +799,6 @@ fn plan_changes(
     // a stale entry never survives its own replacement.
     for path in &plan.removed {
         plan.upserts.remove(path);
-        plan.indexed.remove(path);
     }
     Ok(plan)
 }
@@ -951,7 +872,6 @@ fn publish_pending(
                 plan.read = plan.read.saturating_add(1);
                 plan.reasons.record(CatalogReadReason::NoRecordedEntry);
                 hydrate_entry(resolver, options, &mut entry, full_text)?;
-                plan.indexed.insert(entry.record.path.clone(), entry.record.content.take());
                 plan.upserts.insert(entry.record.path.clone(), CatalogEntry::from_record(&entry));
             }
             Some(recorded) => {
@@ -964,13 +884,12 @@ fn publish_pending(
                 plan.reasons.record(reason);
                 let recorded = recorded.clone();
                 hydrate_entry(resolver, options, &mut entry, full_text)?;
-                if entry_unchanged(state, &recorded, &entry, full_text, plan.writes_missing_text) {
+                if entry_unchanged(state, &recorded, &entry, full_text) {
                     // Read, and the bytes, the encoding and every listed fact still
                     // match. There is nothing to write, so nothing is written.
                     plan.no_op = plan.no_op.saturating_add(1);
                     continue;
                 }
-                plan.indexed.insert(entry.record.path.clone(), entry.record.content.take());
                 plan.upserts.insert(entry.record.path.clone(), CatalogEntry::from_record(&entry));
             }
         }
@@ -1087,7 +1006,6 @@ fn entry_unchanged(
     recorded: &CatalogEntry,
     fresh: &PendingEntry,
     full_text: bool,
-    writes_missing_text: bool,
 ) -> bool {
     let record = &fresh.record;
     if record.kind == CatalogEntryKind::File
@@ -1098,23 +1016,6 @@ fn entry_unchanged(
             .is_some_and(|partition| {
                 (partition.index_mode == CatalogIndexMode::FullText) != full_text
             })
-    {
-        return false;
-    }
-    // "The facts match" is not the same as "the index holds the text" — but that
-    // distinction is only available once the set of paths that really have text has been
-    // loaded. A catalog that was not told does not pretend to know, or every unchanged
-    // file would be written again.
-    let expects_text = record.kind == CatalogEntryKind::File && full_text;
-    if writes_missing_text {
-        // This update exists to write the text the index is missing, so nothing about the
-        // file can make it a no-op.
-        return false;
-    }
-    if state.text_rows_known
-        && expects_text
-        && record.content_hash.is_some()
-        && !state.indexed_paths.contains(&record.path)
     {
         return false;
     }

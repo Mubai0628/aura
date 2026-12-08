@@ -1,4 +1,4 @@
-import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +6,7 @@ import { armReadOnlyWrite } from './s06/setup';
 import { launch } from './s06/harness';
 import { writeProvider, type ProviderAction } from './s06-file-write-provider.mjs';
 import { answered, send } from './l10-14/conversation';
+import { settingsPage } from './settings-page';
 
 // In the real window with the real Core; only the model
 // is a local script. The name rolls in on reels over the rain with nothing behind it; the Todo list
@@ -196,43 +197,28 @@ test('L10.17 reels at startup, the Todo in the activity card, the thinking count
     expect(model.requests.length - requests).toBe(1);
 
     // Item 3: the model's levels are pills and its default one choice on a segmented track.
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-    await page
-      .locator('.settings-navigation')
-      .getByRole('button', { name: '模型', exact: true })
-      .click();
-    const card = page.locator('article.model-card', { hasText: 'S06 fixture model' });
-    if (!(await card.isVisible().catch(() => false)))
-      await page.getByText('S06 isolated model').first().click();
-    await card.getByRole('button', { name: '编辑', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '编辑模型' });
+    const models = await settingsPage(page, '模型');
+    await models.getByRole('button', { name: 'S06 isolated model', exact: true }).click();
+    await models.getByRole('button', { name: '编辑 S06 fixture model', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '编辑 S06 fixture model' });
     await expect(dialog).toBeVisible();
-    const levels = dialog.getByRole('group', { name: '可选思考档位' });
-    const choice = dialog.getByRole('radiogroup', { name: '会话默认思考程度' });
-    const named = (radios: Locator) =>
-      radios.evaluateAll((all) => all.map((radio) => radio.closest('label')?.textContent));
+    const levels = dialog.getByRole('group', { name: '思考档位' });
+    const choice = dialog.getByRole('radiogroup', { name: '默认思考' });
     // The model's format offers 低, 中 and 高 until its own list is set; the default comes first.
-    await expect
-      .poll(() => named(levels.getByRole('checkbox', { checked: true })))
-      .toEqual(['低', '中', '高']);
-    await expect
-      .poll(() => named(choice.getByRole('radio')))
-      .toEqual(['官方默认', '低', '中', '高']);
-    // The real boxes lie over the whole of each pill and segment: a click on one is a click on it.
-    await levels.getByRole('checkbox', { name: '低', exact: true }).click();
-    await levels.getByRole('checkbox', { name: '最高', exact: true }).click();
-    await expect
-      .poll(() => named(choice.getByRole('radio')))
-      .toEqual(['官方默认', '中', '高', '最高']);
+    await expect(levels.getByRole('button', { pressed: true })).toHaveText(['低', '中', '高']);
+    await expect(choice.getByRole('radio')).toHaveText(['官方默认', '低', '中', '高']);
+    await levels.getByRole('button', { name: '低', exact: true }).click();
+    await levels.getByRole('button', { name: '最高', exact: true }).click();
+    await expect(choice.getByRole('radio')).toHaveText(['官方默认', '中', '高', '最高']);
     await choice.getByRole('radio', { name: '最高', exact: true }).click();
     await expect(choice.getByRole('radio', { name: '最高', exact: true })).toBeChecked();
-    // A pill is one row: its tick and its name side by side, no taller than the segments.
-    const pill = await levels.locator('label').first().boundingBox();
-    const segment = await choice.locator('label').first().boundingBox();
+    // A level's chip and the default's choices are each one row.
+    const pill = await levels.getByRole('button').first().boundingBox();
+    const segment = await choice.getByRole('radio').first().boundingBox();
     expect(pill!.height).toBeLessThanOrEqual(32);
     expect(segment!.height).toBeLessThanOrEqual(32);
     await dialog.screenshot({ path: info.outputPath('model-dialog.png') });
-    await dialog.getByRole('button', { name: '保存 Profile' }).click();
+    await dialog.getByRole('button', { name: '保存模型' }).click();
     await expect(dialog).toHaveCount(0);
     const saved = await page.evaluate(async (profile) => {
       const settings = await window.aura.v1.getModelSettings();

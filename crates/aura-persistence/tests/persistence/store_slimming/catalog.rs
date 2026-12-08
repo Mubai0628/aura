@@ -135,8 +135,10 @@ fn the_run_drops_the_versions_an_older_version_kept() {
         .unwrap();
     }
     assert_eq!(object_files(&store), 3);
-    // The run has the file alone, as before a start.
     drop(db);
+    let coordinator = store.start();
+    assert!(coordinator.prepare_exit().unwrap().slimming_owed);
+    drop(coordinator);
 
     let report = store.slim(u64::MAX / 4);
     assert_eq!(report.catalog_versions, 2);

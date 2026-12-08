@@ -37,6 +37,7 @@ impl Provider {
         Self::scenario(if write { Scenario::Write } else { Scenario::Text }).await
     }
 }
+mod assist_recall;
 mod chat_reply;
 mod context_read;
 pub use context_read::READ_RESULT_MARK;

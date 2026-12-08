@@ -1,5 +1,7 @@
 import type { AgentTeamMemberView } from '@aura/contracts/generated';
 import { ApprovalPanel } from '../agent-session/ApprovalPanel';
+import { AppIcon } from '../app-icons';
+import { Stone } from '../ui/Stone';
 import { PHASE_WORDS, memberPhase, needsUser } from './agent-team-words';
 import { refreshAgentTeam } from './team-store';
 
@@ -48,11 +50,11 @@ export function AgentTeamAttention({
               <span className="agent-team-state" data-phase={memberPhase(member)}>
                 {words}
               </span>
+              <Stone label="查看" side="below" onClick={() => onPick(member.agent)}>
+                <AppIcon name="eye" />
+              </Stone>
             </header>
             {member.question || member.summary ? <p>{member.question ?? member.summary}</p> : null}
-            <button className="button is-small" onClick={() => onPick(member.agent)} type="button">
-              查看
-            </button>
           </article>
         );
       })}

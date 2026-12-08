@@ -68,7 +68,7 @@ beforeEach(() => {
   resetTerminalStoreForTests();
   resetUiSettingsForTests();
 });
-// A terminal tab opens the default terminal (设置 → 环境) by itself; each case starts where
+// A terminal tab opens the default terminal (设置 → 通用) by itself; each case starts where
 // clicking "新建终端" used to.
 async function start(f: ReturnType<typeof fixture>) {
   toolTabs.open(session, 'terminal');

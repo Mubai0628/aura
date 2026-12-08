@@ -1,5 +1,5 @@
 schema_version = 1
-bundle_version = "1.36.0"
+bundle_version = "1.37.0"
 serializer_version = 1
 
 [[modules]]
@@ -184,7 +184,7 @@ order = 180
 
 [[modules]]
 id = "capabilities.memory"
-version = "1.1.0"
+version = "1.3.0"
 path = "capabilities/memory.md"
 required = false
 section = "core"
@@ -351,7 +351,7 @@ order = 30
 
 [[modules]]
 id = "maintenance.memory-maintenance"
-version = "1.1.0"
+version = "1.4.0"
 path = "maintenance/memory-maintenance.md"
 required = false
 section = "maintenance"

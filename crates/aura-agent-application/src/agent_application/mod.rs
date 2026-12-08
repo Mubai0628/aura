@@ -43,7 +43,7 @@ mod hook_events;
 mod inbox;
 mod late_writes;
 mod media_host;
-pub mod memory_maintenance;
+mod memory_embedding;
 mod mentioned_files;
 mod model_store;
 mod permission_changes;
@@ -98,7 +98,7 @@ pub struct AgentApplication {
     derived_backfill: derived_backfill::DerivedBackfill,
     /// The turns this process's start found under way and cut off, until they are continued.
     startup_interrupted: Mutex<Vec<aura_persistence_v2::agent::recovery::InterruptedTurn>>,
-    pub memory_maintenance: Arc<memory_maintenance::Maintenance>,
+    _online_embedding: Arc<aura_model_service::p05::memory_embedding::ConfiguredOnlineEmbedding>,
     pub profile_maintenance: Arc<aura_agent_collaboration::maintenance::ProfileMaintenance>,
     registry_cache: Mutex<BTreeMap<AgentRunId, tools::RegistryCache>>,
     recall_cache: context::preparation::recall::RecallCache,
@@ -271,7 +271,18 @@ impl AgentApplication {
         store: Arc<AgentStore>,
         supervisor: RunSupervisor,
     ) -> Self {
-        let memory_maintenance = memory_maintenance::Maintenance::for_runtime(execution.runtime);
+        let online_embedding = memory_embedding::configure(
+            execution.journal.memory(),
+            &p05,
+            &settings,
+            execution.runtime,
+            execution.release_context(),
+        );
+        memory_embedding::observe_workspaces(execution.journal.memory(), &execution.workspace);
+        let archive = Arc::downgrade(&execution.persistence);
+        memory_embedding::observe_archive(execution.journal.memory(), &settings, move || {
+            archive.upgrade()?.workspace_session_projection().ok()
+        });
         // Web.search and web.fetch read the settings' DeepSeek choice over this
         // application's model configuration.
         execution.web.set_web_service_source(Arc::new(
@@ -299,7 +310,7 @@ impl AgentApplication {
             peer_retry_timers: approval_expiry::ExpiryTimers::default(),
             derived_backfill: derived_backfill::DerivedBackfill::default(),
             startup_interrupted: Mutex::new(Vec::new()),
-            memory_maintenance,
+            _online_embedding: online_embedding,
             profile_maintenance,
             registry_cache: Mutex::new(BTreeMap::new()),
             recall_cache: Default::default(),

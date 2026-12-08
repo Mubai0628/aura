@@ -76,6 +76,7 @@ import type {
   RendererLifecycleAck,
   RendererResolveWorkspaceLifecycle,
 } from './p03-validation.js';
+import type { AppReleases } from './app-releases.js';
 import type { AppUpdateCommand, AppUpdateState } from './app-updates.js';
 import type { P04MainParams, P04MainResult } from './p04-validation.js';
 import type { ModelProjectionChange, P05MainParams, P05MainResult } from './p05-validation.js';
@@ -285,6 +286,8 @@ export interface AuraApiV1 extends SessionConsentsApi, AgentCollaborationApi {
   attachmentFile(request: AttachmentFileRequest): Promise<AttachmentFileResult>;
   /** Aura's own updates: check, download, apply, restart or go back a version (Main does it). */
   appUpdate(command: AppUpdateCommand): Promise<AppUpdateState>;
+  /** What each released version brought; `refresh` reads the list from the network first. */
+  appReleases(refresh: boolean): Promise<AppReleases>;
   /** The update state as Main reports it; returns a function that stops listening. */
   onAppUpdateState(listener: (state: AppUpdateState) => void): () => void;
   /** A message's picture copied as a picture, or saved where the user chooses. */
@@ -406,7 +409,7 @@ export interface AuraApiV1 extends SessionConsentsApi, AgentCollaborationApi {
   signOutMcpServer(
     request: AgentMainParams['agent.mcp.oauth.sign_out'],
   ): Promise<ResultEnvelope<AgentMainResult['agent.mcp.oauth.sign_out']>>;
-  /** 设置 → 环境: whether the session shows its debugging information, the default terminal. */
+  /** 设置 → 通用: whether the session shows its debugging information, the default terminal. */
   getUiSettings(): Promise<ResultEnvelope<AgentMainResult['ui.settings.get']>>;
   /** Saves the interface settings at the revision the page showed. */
   updateUiSettings(

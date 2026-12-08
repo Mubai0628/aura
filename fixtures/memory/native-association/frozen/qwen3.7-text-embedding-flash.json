@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "development_sha256": "bc869e8aa62db905f3b514fe3136a7201085433330a3ff3700797a50e49a4f76",
+  "space_id": "sha256:b69316ade993f60d09ef7fd44d46fd44e0e5a7a350fa29abddbff7c3ff762828",
+  "profile": {
+    "association_on": 0.795,
+    "association_off": 0.755,
+    "update_on": 0.7,
+    "cluster_join": 0.65
+  }
+}

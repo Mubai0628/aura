@@ -1,11 +1,14 @@
 //! The outbox copies, the whole records older versions put into `model.transport` events, and the
 //! raw streams of completed calls. Each batch is one transaction.
-use aura_domain_common::ArtifactId;
-use aura_model_domain::{TransportAttemptRecord, TransportAttemptState, TransportOperationContext};
-use aura_persistence_core::{DatabaseConnection, StoreResult, artifact, record};
-use rusqlite::{Connection, OptionalExtension, params};
+use aura_domain_common::{ArtifactId, TransportAttemptId};
+use aura_model_domain::{TransportAttemptState, TransportOperationContext};
+use aura_persistence_core::{
+    DatabaseConnection, PersistenceCoreError, StoreResult, artifact, record,
+};
+use rusqlite::{Connection, params};
 
 use super::{Progress, Report};
+use crate::model::evidence::transport;
 use crate::session_purge::guards;
 
 /// Sequences of a table read or deleted in one transaction.
@@ -144,15 +147,12 @@ pub(super) fn raw_streams(
         let dropped = store.unit_of_work(|tx| -> StoreResult<u64> {
             let mut dropped = 0;
             for id in batch {
-                let Some(raw) = tx
-                    .query_row("SELECT payload FROM transport_attempts WHERE id=?1", [id], |row| {
-                        row.get::<_, String>(0)
-                    })
-                    .optional()?
-                else {
+                let id: TransportAttemptId =
+                    id.parse().map_err(|_| PersistenceCoreError::Conflict)?;
+                let Some(stored) = transport::read(tx, id)? else {
                     continue;
                 };
-                let mut attempt: TransportAttemptRecord = record::decode(&raw)?;
+                let mut attempt = stored.value.clone();
                 let TransportOperationContext::AgentModelAttempt { model_step_id, .. } =
                     &attempt.request_evidence.operation_context
                 else {
@@ -162,11 +162,7 @@ pub(super) fn raw_streams(
                 let Some(stream): Option<ArtifactId> = attempt.raw_stream_artifact_id.take() else {
                     continue;
                 };
-                record::changed(tx.execute(
-                    "UPDATE transport_attempts SET revision=revision+1, payload=?2 \
-                     WHERE id=?1 AND payload=?3",
-                    params![id, record::encode(&attempt)?, raw],
-                )?)?;
+                transport::update(tx, &stored, &attempt)?;
                 artifact::release_owner(tx, stream, &owner)?;
                 dropped += 1;
             }

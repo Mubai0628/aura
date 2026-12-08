@@ -66,7 +66,7 @@ test('missing Core renders an unavailable state without exposing Node', async ()
     const window = await application.firstWindow();
     const currentSession = window.getByRole('region', { name: '会话状态' });
     await expect(currentSession.getByText('无法启动 Aura Core')).toBeVisible({ timeout: 8_000 });
-    await expect(window.getByText('未找到或无法启动 aura-core.exe。')).toBeVisible();
+    await expect(window.getByText(/找不到 aura-core\.exe/u)).toBeVisible();
     await expectSecureSurface(window);
   } finally {
     await closeAura(application);
@@ -79,7 +79,7 @@ test('protocol major mismatch blocks the runtime', async () => {
     const window = await application.firstWindow();
     const currentSession = window.getByRole('region', { name: '会话状态' });
     await expect(currentSession.getByText('组件版本不兼容')).toBeVisible({ timeout: 10_000 });
-    await expect(window.getByText(/IPC 主版本不兼容/u)).toBeVisible();
+    await expect(window.getByText(/Aura 界面与 Aura Core 不是同一个版本/u)).toBeVisible();
   } finally {
     await closeAura(application);
   }

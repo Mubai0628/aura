@@ -1,4 +1,14 @@
+pub(crate) mod placement;
 mod preparation;
+
+#[derive(Clone, Copy)]
+enum WriteMode<'a> {
+    Legacy,
+    Standing,
+    Visibility,
+    Native,
+    Import(&'a [crate::MemoryImportOrigin]),
+}
 use crate::vault::{VaultState, read_path};
 use crate::{
     MAX_BATCH, MemoryDocument, MemoryError, MemoryHistory, MemoryResult, MemoryScope, Vault,
@@ -39,29 +49,106 @@ impl WriteActor {
 
 impl Vault {
     pub fn write(&self, writes: &[MemoryWrite], actor: &WriteActor) -> MemoryResult<Vec<String>> {
+        self.write_notes(writes, actor, WriteMode::Legacy, None)
+    }
+
+    pub(crate) fn write_standing(&self, write: MemoryWrite) -> MemoryResult<String> {
+        let actor = WriteActor { kind: "settings_standing".into(), ..Default::default() };
+        // A metadata edit to an existing note leaves the Vault layout and its relations alone.
+        self.write_notes(&[write], &actor, WriteMode::Standing, None)
+            .map(|mut hashes| hashes.remove(0))
+    }
+
+    pub(crate) fn write_visibility(
+        &self,
+        changes: &[MemoryWrite],
+        actor: &WriteActor,
+    ) -> MemoryResult<Vec<String>> {
+        self.write_notes(changes, actor, WriteMode::Visibility, None)
+    }
+
+    pub(crate) fn write_native(
+        &self,
+        write: MemoryWrite,
+        actor: &WriteActor,
+        compare: Option<(MemoryId, &str)>,
+    ) -> MemoryResult<String> {
+        self.write_notes(&[write], actor, WriteMode::Native, compare)
+            .map(|mut hashes| hashes.remove(0))
+    }
+
+    pub(crate) fn write_imported(
+        &self,
+        writes: &[MemoryWrite],
+        origins: &[crate::MemoryImportOrigin],
+    ) -> MemoryResult<Vec<String>> {
+        if writes.len() != origins.len() || writes.iter().any(|write| write.expected_hash.is_some())
+        {
+            return Err(MemoryError::Invalid("import writes must be new notes with sources"));
+        }
+        let actor = WriteActor { kind: "settings_import".into(), ..Default::default() };
+        self.write_notes(writes, &actor, WriteMode::Import(origins), None)
+    }
+
+    fn write_notes(
+        &self,
+        writes: &[MemoryWrite],
+        actor: &WriteActor,
+        mode: WriteMode<'_>,
+        compare: Option<(MemoryId, &str)>,
+    ) -> MemoryResult<Vec<String>> {
         if writes.is_empty() || writes.len() > MAX_BATCH {
             return Err(MemoryError::Invalid("batch size must be 1..100"));
         }
         let mut state = self.lock();
+        self.require_available()?;
         if state.recovery_required {
             return Err(MemoryError::RecoveryRequired);
         }
+        if let Some((id, expected)) = compare {
+            let path = state.index.path_for_id(&id.to_string())?.ok_or(MemoryError::NotFound)?;
+            let path =
+                WorkspacePath::parse(path).map_err(|_| MemoryError::Invalid("indexed path"))?;
+            let current = read_path(&state, &path, self.scope().scope())?;
+            if current.note.metadata.id != id
+                || current.note.metadata.status == crate::MemoryStatus::Forgotten
+            {
+                return Err(MemoryError::NotFound);
+            }
+            if current.hash != expected {
+                return Err(MemoryError::Conflict { current_hash: current.hash });
+            }
+        }
         let requested = writes.len();
-        let preparation::Prepared { mut changes, files, history } =
-            preparation::prepare(self, &state, writes, actor)?;
-        layout(&state, self.scope().scope(), &mut changes)?;
-        crate::journal::publish(&mut state, &changes, &history)?;
+        let preparation::Prepared { mut changes, mut files, history, forget_records } =
+            preparation::prepare(self, &state, writes, actor, mode)?;
+        if !matches!(mode, WriteMode::Standing | WriteMode::Visibility) {
+            layout(&state, self.scope().scope(), &mut changes)?;
+        }
+        self.require_available()?;
+        crate::journal::publish_with_records(&mut state, &changes, &history, &forget_records)?;
+        // A file that changed or could not be read right after the commit keeps an unknown
+        // stamp. The watcher indexes that change and the next open reads the file again, so
+        // the Vault stays ready.
+        for file in &mut files {
+            file.stamp = WorkspacePath::parse(&file.path)
+                .ok()
+                .and_then(|path| state.fs.read(&path).ok())
+                .filter(|read| read.hash == file.hash)
+                .map(|read| crate::index::indexed_stamp(&read));
+        }
         refresh_cache(&mut state, &files, &[], &history);
         Ok(files.into_iter().take(requested).map(|f| f.hash).collect())
     }
     pub fn validate_writes(&self, writes: &[MemoryWrite], actor: &WriteActor) -> MemoryResult<()> {
-        preparation::prepare(self, &self.lock(), writes, actor).map(|_| ())
+        preparation::prepare(self, &self.lock(), writes, actor, WriteMode::Legacy).map(|_| ())
     }
     pub fn delete(&self, entries: &[(MemoryId, String)], actor: &WriteActor) -> MemoryResult<()> {
         if entries.is_empty() || entries.len() > MAX_BATCH {
             return Err(MemoryError::Invalid("delete batch size must be 1..100"));
         }
         let mut state = self.lock();
+        self.require_available()?;
         if state.recovery_required {
             return Err(MemoryError::RecoveryRequired);
         }
@@ -100,8 +187,10 @@ impl Vault {
                 after_hash: None,
                 title: read.note.title(),
                 at: UtcTimestamp::now(),
+                import_source: None,
             });
         }
+        self.require_available()?;
         crate::journal::publish(&mut state, &changes, &history)?;
         refresh_cache(&mut state, &[], &paths, &history);
         Ok(())
@@ -116,14 +205,15 @@ pub(crate) fn refresh_cache(
     removed: &[String],
     history: &[MemoryHistory],
 ) {
-    if state
-        .index
-        .update_files(files, removed)
-        .and_then(|()| state.index.append_history(history))
-        .is_err()
-    {
+    if state.index.update_files_and_history(files, removed, history).is_err() {
         let _ = state.index.set_state("watcher_error:索引未能更新；请重建索引", None);
     }
+}
+
+pub(crate) fn writable_note_path(path: &WorkspacePath) -> bool {
+    !path.is_root()
+        && path.as_str().to_ascii_lowercase().ends_with(".md")
+        && !path.as_str().eq_ignore_ascii_case("README.md")
 }
 
 /// The note text every new Vault starts with. It also marks the Vault as set up:

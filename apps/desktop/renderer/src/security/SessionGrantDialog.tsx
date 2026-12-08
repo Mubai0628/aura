@@ -3,7 +3,9 @@ import { SessionFileGrants } from './SessionFileGrants';
 import { SessionMemoryGrants } from './memory-grants/SessionMemoryGrants';
 import { SessionNetworkGrants } from './network-grants/SessionNetworkGrants';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ModalDialog } from '../ModalDialog';
+import { Empty } from '../ui/SettingsPage';
+import { SmallDialog } from '../ui/SmallDialog';
+import { GrantList, GrantRow } from './GrantList';
 import { idFromBytes } from '../../../shared/id-encoding';
 import { localTime } from '../../../shared/local-time';
 import {
@@ -15,7 +17,6 @@ import {
   nativeRevokeFailure,
   revokeFailure,
 } from './grant-words';
-import { AppIcon } from '../app-icons';
 import type {
   ExternalGrantView,
   NativeSessionConsentView,
@@ -47,7 +48,7 @@ type NativeConsentLoad =
 
 function directoryScope(grant: DirectoryGrant): string {
   if (grant.target_kind !== 'directory') return '单个文件';
-  return grant.recursive_scope ? '该目录及其下内容' : '该目录及直接子项（不含更深层内容）';
+  return grant.recursive_scope ? '目录及其下内容' : '目录和直接子项，不含更深层';
 }
 
 function inForce(grant: DirectoryGrant): boolean {
@@ -64,31 +65,28 @@ function consentShell(shell: 'cmd' | 'powershell'): string {
 }
 
 /**
- * The Shells one consent authorizes, with the tool the user first confirmed named
- * separately. "Which tool was approved" and "what the approval covers" are different
- * facts, and the management list says both.
+ * The Shells one consent authorizes. The tool the user first confirmed is another fact, and the
+ * list says both.
  */
 function consentShells(consent: NativeSessionConsentView): string {
   const ordered = (['powershell', 'cmd'] as const).filter((shell) =>
     consent.scope.shells.includes(shell),
   );
-  const covered =
-    ordered.length === 0 ? 'PowerShell 与 CMD' : ordered.map(consentShell).join(' 与 ');
-  return `${covered}（首次批准：${consentShell(consent.scope.approved_shell)}）`;
+  return ordered.length === 0 ? 'PowerShell 与 CMD' : ordered.map(consentShell).join(' 与 ');
 }
 
-function consentAvailabilityLabel(availability: NativeSessionConsentView['availability']): string {
+function consentAvailabilityLabel(availability: NativeSessionConsentView['availability']) {
   switch (availability) {
     case 'in_force':
-      return '生效中';
+      return undefined;
     case 'revoked':
       return '已撤销';
     case 'consumed':
       return '已用尽';
     case 'expired':
-      return '已失效（权限已变化或已超期）';
+      return '已失效，权限变了或到期';
     case 'superseded':
-      return '已失效（Core 已重启）';
+      return '已失效，Core 已重启';
     case 'not_yet_valid':
       return '尚未生效';
     default:
@@ -102,7 +100,6 @@ export function SessionGrantDialog({
   open = true,
   onClose,
   title = '会话授权管理',
-  titleId = 'session-grants-title',
   children,
 }: {
   security: ReturnType<typeof useSecurityControl>;
@@ -111,9 +108,6 @@ export function SessionGrantDialog({
   open?: boolean;
   onClose: () => void;
   title?: string;
-  /** Names the dialog. Another dialog built on this one takes its own: the conversation's stays
-   * mounted while closed, and a shared id would name both after whichever comes first. */
-  titleId?: string;
   /** What else the conversation was allowed, listed first: a sub-agent's allowances. */
   children?: ReactNode;
 }) {
@@ -270,129 +264,92 @@ export function SessionGrantDialog({
       setPending(undefined);
     }
   };
+  const readDirectories = directories.sessionId === sessionId ? directories : undefined;
+  const readConsents = consents.sessionId === sessionId ? consents : undefined;
+  const again = (set: (load: { status: 'loading'; sessionId: string }) => void) => () => {
+    set({ status: 'loading', sessionId });
+    setReload((value) => value + 1);
+  };
+  const shown = ready && readDirectories?.status === 'ready' ? readDirectories.grants : undefined;
   return (
-    <ModalDialog className="session-grant-dialog" titleId={titleId} open={open} onClose={onClose}>
-      <header className="modal-header">
-        <div>
-          <h2 id={titleId}>{title}</h2>
-          <p>撤销工作区授权也会影响该工作区的其他会话。</p>
-        </div>
-        <button className="icon-button" aria-label="关闭授权管理" type="button" onClick={onClose}>
-          <AppIcon name="close" />
-        </button>
-      </header>
-      <div className="session-grant-body">
-        {children}
-        <SessionFileGrants key={sessionId} sessionId={sessionId} open={open} />
-        <SessionNetworkGrants key={`network:${sessionId}`} sessionId={sessionId} open={open} />
-        <SessionMemoryGrants key={`memory:${sessionId}`} sessionId={sessionId} open={open} />
-        {directories.status === 'error' && directories.sessionId === sessionId ? (
-          <p role="alert">
-            {directories.message}{' '}
-            <button
-              type="button"
-              onClick={() => {
-                setDirectories({ status: 'loading', sessionId });
-                setReload((value) => value + 1);
-              }}
-            >
-              重试
-            </button>
-          </p>
-        ) : null}
-        {!ready || directories.sessionId !== sessionId || directories.status === 'loading' ? (
-          <p role="status">正在读取授权…</p>
-        ) : directories.status === 'error' ? null : grants.length === 0 &&
-          directories.grants.length === 0 ? (
-          <p>当前没有目录或工作区授权。</p>
-        ) : (
-          <>
-            {directories.grants.length === 0 ? null : (
-              <ul className="compact-list">
-                {directories.grants.map((grant) => (
-                  <li key={grant.id}>
-                    <span>
-                      {grant.display_path} · {directoryScope(grant)} · {directoryTerm(grant)} ·{' '}
-                      {capabilityList(grant.capabilities, EXTERNAL_CAPABILITY_TEXT)}
-                    </span>
-                    <button
-                      disabled={pending !== undefined}
-                      type="button"
-                      onClick={() => void revokeDirectory(grant.id)}
-                    >
-                      {pending === grant.id ? '正在撤销…' : '撤销目录授权'}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {grants.length === 0 ? null : (
-              <ul className="compact-list">
-                {grants.map((grant) => (
-                  <li key={grant.id}>
-                    <span>{capabilityList(grant.capabilities, CAPABILITY_TEXT)}</span>
-                    <button
-                      disabled={pending !== undefined}
-                      type="button"
-                      onClick={() => void revoke(grant.id)}
-                    >
-                      {pending === grant.id ? '正在撤销…' : '撤销'}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-        <section className="session-grant-native" aria-label="Shell 运行批准">
-          <h3>Shell 运行批准</h3>
-          {consents.status === 'error' && consents.sessionId === sessionId ? (
-            <p role="alert">
-              {consents.message}{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setConsents({ status: 'loading', sessionId });
-                  setReload((value) => value + 1);
-                }}
-              >
-                重试
-              </button>
-            </p>
-          ) : consents.sessionId !== sessionId || consents.status === 'loading' ? (
-            <p role="status">正在读取 Shell 运行批准…</p>
-          ) : consents.status === 'error' ? null : consents.consents.length === 0 ? (
-            <p>当前会话没有 Shell 运行批准。</p>
-          ) : (
-            <ul className="compact-list">
-              {consents.consents.map((consent) => (
-                <li key={consent.grant_id}>
-                  <span>
-                    {[
-                      consentShells(consent),
-                      consentAvailabilityLabel(consent.availability),
-                      consent.scope.lifetime === 'session'
-                        ? '本会话有效'
-                        : '旧版批准，Aura Core 重启或权限设置变化后失效',
-                      `批准于 ${localTime(consent.issued_at)}`,
-                    ].join(' · ')}
-                  </span>
-                  {consent.availability === 'in_force' ? (
-                    <button
-                      disabled={pending !== undefined}
-                      type="button"
-                      onClick={() => void revokeConsent(consent)}
-                    >
-                      {pending === consent.grant_id ? '正在撤销…' : '撤销 Shell 运行批准'}
-                    </button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        {error === undefined ? null : <p role="alert">{error}</p>}
+    <SmallDialog className="session-grants" open={open} title={title} onClose={onClose}>
+      {error === undefined ? null : <p role="alert">{error}</p>}
+      {children}
+      <SessionFileGrants key={sessionId} sessionId={sessionId} open={open} />
+      <SessionNetworkGrants key={`network:${sessionId}`} sessionId={sessionId} open={open} />
+      <SessionMemoryGrants key={`memory:${sessionId}`} sessionId={sessionId} open={open} />
+      <GrantList
+        label="目录与工作区授权"
+        name="目录与工作区"
+        problem={readDirectories?.status === 'error' ? readDirectories.message : undefined}
+        reading={!shown && readDirectories?.status !== 'error'}
+        onRetry={again(setDirectories)}
+      >
+        {shown && [
+          ...shown.map((grant) => (
+            <GrantRow
+              busy={pending === grant.id}
+              disabled={pending !== undefined}
+              facts={[
+                directoryScope(grant),
+                directoryTerm(grant),
+                capabilityList(grant.capabilities, EXTERNAL_CAPABILITY_TEXT),
+              ]}
+              key={grant.id}
+              name={grant.display_path}
+              revoke="撤销目录授权"
+              shared={grant.term === 'workspace'}
+              onRevoke={() => void revokeDirectory(grant.id)}
+            />
+          )),
+          ...grants.map((grant) => (
+            <GrantRow
+              busy={pending === grant.id}
+              disabled={pending !== undefined}
+              key={grant.id}
+              name={capabilityList(grant.capabilities, CAPABILITY_TEXT)}
+              revoke="撤销"
+              shared
+              onRevoke={() => void revoke(grant.id)}
+            />
+          )),
+        ]}
+      </GrantList>
+      <GrantList
+        label="Shell 运行批准"
+        name="Shell 运行"
+        problem={readConsents?.status === 'error' ? readConsents.message : undefined}
+        reading={readConsents === undefined || readConsents.status === 'loading'}
+        onRetry={again(setConsents)}
+      >
+        {readConsents?.status === 'ready'
+          ? readConsents.consents.map((consent) => (
+              <GrantRow
+                busy={pending === consent.grant_id}
+                disabled={pending !== undefined}
+                facts={[
+                  `首次批准 ${consentShell(consent.scope.approved_shell)}`,
+                  consent.scope.lifetime === 'session'
+                    ? '本会话有效'
+                    : '旧版批准，Aura Core 重启或权限设置变化后失效',
+                  `批准于 ${localTime(consent.issued_at)}`,
+                ]}
+                key={consent.grant_id}
+                name={consentShells(consent)}
+                over={consentAvailabilityLabel(consent.availability)}
+                revoke="撤销 Shell 运行批准"
+                onRevoke={
+                  consent.availability === 'in_force'
+                    ? () => void revokeConsent(consent)
+                    : undefined
+                }
+              />
+            ))
+          : undefined}
+      </GrantList>
+      <div className="grants-none">
+        <Empty>没有授权</Empty>
       </div>
-    </ModalDialog>
+    </SmallDialog>
   );
 }

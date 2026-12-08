@@ -57,30 +57,28 @@ export const SecretApiKeyInput = forwardRef<SecretApiKeyInputHandle, SecretApiKe
     };
 
     return (
-      <div className="secret-api-key-field">
-        <label htmlFor="model-endpoint-api-key">
-          <span>API Key</span>
-        </label>
-        <div className="secret-api-key-control">
+      <label className="form-row is-grow">
+        <span className="form-row-name">API Key</span>
+        <span className="form-row-field">
           <input
             aria-describedby={whitespaceWarning ? 'api-key-whitespace-warning' : undefined}
             autoCapitalize="none"
             autoComplete="off"
+            className="small-field"
             disabled={disabled}
-            id="model-endpoint-api-key"
             onInput={updateDraftFacts}
-            placeholder={saved ? '••••••••••••••••' : '输入后经专用的保密通道提交'}
+            placeholder={saved ? '••••••••••••••••' : '未保存'}
             ref={inputRef}
             spellCheck={false}
             type="password"
           />
-        </div>
+        </span>
         {whitespaceWarning ? (
-          <p className="field-warning" id="api-key-whitespace-warning">
-            API Key 含首尾空格；Aura 会按原始 UTF-8 字节保存，不会自动裁剪。
-          </p>
+          <small className="field-validation-error" id="api-key-whitespace-warning">
+            首尾有空格，会原样保存
+          </small>
         ) : null}
-      </div>
+      </label>
     );
   },
 );

@@ -29,20 +29,6 @@
   background: rgba(28, 28, 27, 0.28);
 }
 
-.confirmation-dialog {
-  width: min(480px, calc(100vw - 48px));
-}
-
-.confirmation-dialog .modal-header p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  line-height: 1.55;
-}
-
-.confirmation-dialog-actions {
-  justify-content: flex-end;
-}
-
 .modal-dialog {
   min-width: 0;
   max-height: calc(100dvh - 48px);

@@ -24,7 +24,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { scanTree } from './comment-hygiene.mjs';
-import { EXCLUDE, OVERLAY, TRANSFORMS, isPublic } from './public-tree.mjs';
+import { EXCLUDE, OVERLAY, TRANSFORMS, selectPublicFiles } from './public-tree.mjs';
 
 const REPOSITORY = resolve(import.meta.dirname, '../..');
 const LARGEST = 8 * 1024 * 1024;
@@ -55,7 +55,7 @@ const TEXT = new Set([
 // Development records. `.aura-dev` itself is a local working folder build scripts use; only its
 // evidence folders are records.
 const DEVELOPMENT_ONLY = [
-  /\bdocs\/(v2|instruction|testing|contracts|architecture|development)\//u,
+  /\bdocs\/(v2|instruction|testing|contracts|architecture|development|archive)\//iu,
   /\bhistory\/context\b/u,
   /\.aura-dev\/(acceptance-runs|[a-z0-9-]+-run-logs)\b/u,
   /\bscripts\/s045bcdr\b/u,
@@ -370,14 +370,10 @@ export async function exportPublic(options) {
   for (const entry of tracked) {
     assert.ok(entry.type === 'blob' && entry.mode !== '120000', `not a plain file: ${entry.path}`);
   }
-  const selected = new Map();
   // A file is read by its object id from a commit, or by its own path from the working tree.
-  const source = (entry) => (options.workingTree ? entry.path : entry.oid);
-  for (const entry of tracked) if (isPublic(entry.path)) selected.set(entry.path, source(entry));
-  for (const entry of tracked) {
-    if (entry.path.startsWith(OVERLAY))
-      selected.set(entry.path.slice(OVERLAY.length), source(entry));
-  }
+  const selected = selectPublicFiles(
+    tracked.map((entry) => [entry.path, options.workingTree ? entry.path : entry.oid]),
+  );
   const withheld = new Set(
     tracked
       .map((entry) => entry.path)

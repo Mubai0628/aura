@@ -13,6 +13,7 @@ use aura_agent_domain::*;
 use aura_domain_common::*;
 use aura_persistence_core::{PersistenceCoreError as Error, StoreResult, record};
 use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::{HashMap, HashSet};
 
 /// How far past its cursor one read looks.
 pub const EVENTS_WINDOW: u64 = 5_000;
@@ -231,22 +232,46 @@ fn tool_calls(
     let rows = calls
         .query_map([sequence], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
         .collect::<Result<Vec<_>, _>>()?;
-    let mut named = db.prepare(
-        "SELECT json_extract(b.value, '$.canonical_name') FROM model_steps m \
-         JOIN events e ON e.owner=m.snapshot_id AND e.kind='model.request_evidence' \
-         AND e.version=1, json_each(e.payload, '$.tool_name_bindings') b \
-         WHERE m.id=?1 AND json_extract(b.value, '$.provider_wire_name')=?2 \
-         ORDER BY e.sequence DESC LIMIT 1",
+    let calls: Vec<(ToolCallId, String)> =
+        rows.into_iter().filter_map(|(id, wire)| Some((id.parse().ok()?, wire))).collect();
+    let mut unresolved: HashSet<&str> = calls.iter().map(|(_, wire)| wire.as_str()).collect();
+    let mut map = HashMap::new();
+    let mut evidence = db.prepare(
+        "SELECT e.event_id,e.payload FROM model_steps m
+         JOIN events e ON e.owner=m.snapshot_id AND e.kind='model.request_evidence'
+         AND e.version=1 WHERE m.id=?1 ORDER BY e.sequence DESC",
     )?;
-    let mut tools = Vec::with_capacity(rows.len());
-    for (id, wire) in rows {
-        let Ok(id) = id.parse() else { continue };
-        let name = named
-            .query_row(params![step.to_string(), wire], |row| row.get::<_, String>(0))
-            .optional()?;
-        tools.push((id, name.unwrap_or(wire)));
+    let mut evidence = evidence.query([step.to_string()])?;
+    while !unresolved.is_empty() {
+        let Some(row) = evidence.next()? else { break };
+        let payload =
+            crate::model::evidence::event_payload(db, &row.get::<_, String>(0)?, row.get(1)?)?;
+        let bindings: ToolBindings = record::decode(&payload)?;
+        for binding in bindings.tool_name_bindings {
+            if unresolved.remove(binding.provider_wire_name.as_str()) {
+                map.insert(binding.provider_wire_name, binding.canonical_name);
+            }
+        }
     }
-    Ok(tools)
+    Ok(calls
+        .into_iter()
+        .map(|(id, wire)| {
+            let name = map.get(&wire).cloned().unwrap_or(wire);
+            (id, name)
+        })
+        .collect())
+}
+
+#[derive(serde::Deserialize)]
+struct ToolBindings {
+    #[serde(default)]
+    tool_name_bindings: Vec<ToolBinding>,
+}
+
+#[derive(serde::Deserialize)]
+struct ToolBinding {
+    provider_wire_name: String,
+    canonical_name: String,
 }
 
 /// The compactions of the conversation's history in the journal range `(low, high]`, told by the

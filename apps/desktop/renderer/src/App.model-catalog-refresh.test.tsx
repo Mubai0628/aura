@@ -6,20 +6,20 @@ import { installAppTestEnvironment, modelProviderCatalog } from './app-test-fixt
 
 installAppTestEnvironment();
 
-/** The 模型配置 title row, with the catalog's refresh answered as `refresh` answers. */
+/** The 模型 title row, with the catalog's refresh answered as `refresh` answers. */
 async function openModels(refresh: ReturnType<typeof vi.fn>) {
   Object.assign(window.aura.v1, { refreshModelProviderCatalog: refresh });
   const user = userEvent.setup();
   render(<App />);
   await user.click(screen.getByRole('button', { name: '设置' }));
-  const heading = await screen.findByRole('heading', { name: '模型配置' });
-  const row = heading.closest<HTMLElement>('.settings-content-heading');
+  const heading = await screen.findByRole('heading', { name: '模型' });
+  const row = heading.closest<HTMLElement>('.page-title');
   if (row === null) throw new Error('the title row');
   return { row, user };
 }
 
 describe('refreshing the models.dev catalog', () => {
-  test('the refresh button sits in the 模型配置 title row and refreshes the catalog', async () => {
+  test('the refresh button sits in the 模型 title row and refreshes the catalog', async () => {
     const refresh = vi.fn().mockResolvedValue({ ok: true, value: modelProviderCatalog });
     const { row, user } = await openModels(refresh);
     await user.click(within(row).getByRole('button', { name: '刷新 models.dev 目录' }));

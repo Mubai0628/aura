@@ -1,6 +1,7 @@
 mod client;
 mod model_proxy;
 mod ordinary;
+mod release_asset;
 mod user_proxy;
 use client::{CoreClientCacheKey, HopClient, pinned_client};
 pub use model_proxy::ModelProxySource;
@@ -847,7 +848,9 @@ fn validate_provider_authority(
                 models_config_revision,
             },
             aura_model_domain::TransportOperationContext::ModelDiscovery { .. }
-            | aura_model_domain::TransportOperationContext::ModelAvailabilityTest { .. },
+            | aura_model_domain::TransportOperationContext::ModelAvailabilityTest { .. }
+            | aura_model_domain::TransportOperationContext::MemoryEmbedding { .. }
+            | aura_model_domain::TransportOperationContext::MemoryEmbeddingTarget { .. },
         ) if identity.operation_kind() == *operation_kind
             && identity.config_revision() == *models_config_revision
             && identity.target_endpoint_id() == grant.purpose.endpoint_id

@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { AppIcon } from '../app-icons';
+import { Stone } from '../ui/Stone';
 import { ago } from './relative-time';
 import { useChangeSummary, type ChangeSummary, type ChangeSummaryGap } from './useChangeSummary';
 import { useRecentActions } from './useRecentActions';
@@ -116,9 +118,9 @@ export function ActivitySummary({
             <Changes changes={changes} />
           </span>
           {changes?.state === 'read' && changes.files > 0 ? (
-            <button className="activity-link" onClick={onOpenReview} type="button">
-              查看审查
-            </button>
+            <Stone label="查看审查" onClick={onOpenReview}>
+              <AppIcon name="eye" />
+            </Stone>
           ) : null}
         </div>
       </section>

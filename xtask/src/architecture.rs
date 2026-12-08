@@ -20,6 +20,7 @@ pub(crate) fn check(root: &Path) -> Result<()> {
             "scripts/architecture/data-locations.test.mjs",
             "scripts/architecture/graph.test.mjs",
             "scripts/architecture/features.test.mjs",
+            "scripts/architecture/embedding-worker.test.mjs",
             "scripts/architecture/file-size.test.mjs",
             "scripts/architecture/test-layout.test.mjs",
             "scripts/architecture/failure-text.test.mjs",

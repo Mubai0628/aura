@@ -82,7 +82,7 @@ describe('P05 prerequisite desktop shell', () => {
     // takes that layer out of the top layer.
     expect(screen.getAllByRole('heading', { name: '会话授权管理' })).toHaveLength(1);
     expect(document.querySelectorAll('dialog.modal-backdrop[open]')).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: '关闭授权管理' }));
+    await user.click(screen.getByRole('button', { name: '关闭' }));
     expect(screen.queryByRole('heading', { name: '会话授权管理' })).toBeNull();
     expect(document.querySelectorAll('dialog.modal-backdrop[open]')).toHaveLength(0);
     await user.click(screen.getByRole('button', { name: /工作区读写/u }));
@@ -305,13 +305,11 @@ describe('P05 prerequisite desktop shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: '设置' }));
-    await user.click(screen.getByRole('button', { name: '权限与沙箱' }));
+    await user.click(screen.getByRole('button', { name: '通用' }));
 
-    expect(screen.getByRole('heading', { name: '权限与沙箱' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '隔离与下载' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '通用' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '隔离' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '重新探测' })).toBeNull();
-    // No explanatory line under the panel or its heading.
-    expect(screen.queryByText(/兼容环境用于运行隔离工具|可执行下载保持隔离/u)).toBeNull();
     expect(screen.getByRole('button', { name: '配置兼容环境' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '继续并请求管理员权限' })).toBeNull();
   });
@@ -333,7 +331,7 @@ describe('P05 prerequisite desktop shell', () => {
     const { container } = render(<App />);
 
     await user.click(screen.getByRole('button', { name: '设置' }));
-    await user.click(screen.getByRole('button', { name: '权限与沙箱' }));
+    await user.click(screen.getByRole('button', { name: '通用' }));
     const hostReadsBefore = vi.mocked(window.aura.v1.getHostPreparationStatus).mock.calls.length;
     await user.click(await screen.findByRole('button', { name: '配置兼容环境' }));
     await waitFor(() =>
@@ -343,13 +341,14 @@ describe('P05 prerequisite desktop shell', () => {
     );
     expect(window.aura.v1.prepareHostPreparation).toHaveBeenCalledTimes(1);
 
-    const alert = screen.getByRole('alert');
+    const notices = within(screen.getByLabelText('系统消息'));
+    const alert = notices.getByRole('alert');
     expect(alert.textContent).toContain(
       '这个 Aura 安装包没有通过签名校验，所以没有请求管理员权限，系统没有被修改。请从官方发布页重新下载安装。',
     );
     expect(alert.textContent).not.toMatch(/Release Bundle|fail-closed|Production Root/u);
     expect(container.querySelector('.security-error')).toBeNull();
     await user.click(within(alert).getByRole('button', { name: '关闭消息' }));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notices.queryByRole('alert')).toBeNull();
   });
 });

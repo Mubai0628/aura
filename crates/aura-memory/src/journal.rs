@@ -30,6 +30,8 @@ struct Manifest {
     committed: bool,
     entries: Vec<Entry>,
     history: Vec<MemoryHistory>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    forget_records: Vec<crate::forgotten::records::ForgetRecord>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +64,15 @@ pub(crate) fn publish(
     changes: &[VaultChange],
     history: &[MemoryHistory],
 ) -> MemoryResult<()> {
+    publish_with_records(state, changes, history, &[])
+}
+
+pub(crate) fn publish_with_records(
+    state: &mut VaultState,
+    changes: &[VaultChange],
+    history: &[MemoryHistory],
+    records: &[crate::forgotten::records::ForgetRecord],
+) -> MemoryResult<()> {
     if state.recovery_required {
         return Err(MemoryError::RecoveryRequired);
     }
@@ -89,7 +100,7 @@ pub(crate) fn publish(
         });
         images.push(before.map(|r| r.bytes));
     }
-    let mut journal = Journal::begin(&state.audit, batch, entries, images, history)?;
+    let mut journal = Journal::begin(&state.audit, batch, entries, images, history, records)?;
     for (done, change) in changes.iter().enumerate() {
         crash::point(crash::Stage::Published(done))?;
         if let Err(error) = state.fs.apply(std::slice::from_ref(change)) {
@@ -103,7 +114,20 @@ pub(crate) fn publish(
     }
     crash::point(crash::Stage::Committed)?;
     // Repeated from the committed journal at the next open if it does not complete.
-    if state.audit.append(history).is_ok() {
+    if !records.is_empty() {
+        if state
+            .forget_records
+            .publish(records)
+            .and_then(|()| state.audit.append(history))
+            .and_then(|()| journal.discard(&state.audit))
+            .is_err()
+        {
+            // A committed transition must be recoverable before accepting another write.
+            state.recovery_required = true;
+            let _ = state.index.set_state(NOTICE, None);
+            return Err(MemoryError::RecoveryRequired);
+        }
+    } else if state.audit.append(history).is_ok() {
         crash::point(crash::Stage::Recorded)?;
         let _ = journal.discard(&state.audit);
     }
@@ -141,16 +165,20 @@ fn settle_failure(
 
 /// Settle every journal an earlier process left, before the Vault is indexed. A
 /// journal that cannot be settled keeps writes stopped; reads stay available.
-pub(crate) fn recover(state: &mut VaultState) {
-    if recover_all(state).is_err() {
-        state.recovery_required = true;
+pub(crate) fn recover(state: &mut VaultState) -> bool {
+    match recover_all(state) {
+        Ok(recovered) => recovered,
+        Err(_) => {
+            state.recovery_required = true;
+            true
+        }
     }
 }
 
-fn recover_all(state: &VaultState) -> MemoryResult<()> {
+fn recover_all(state: &VaultState) -> MemoryResult<bool> {
     let root = state.audit.fs.root().join(DIRECTORY);
     if !root.try_exists()? {
-        return Ok(());
+        return Ok(false);
     }
     let (mut manifests, mut images) = (vec![], vec![]);
     for item in std::fs::read_dir(root)? {
@@ -167,13 +195,16 @@ fn recover_all(state: &VaultState) -> MemoryResult<()> {
     }
     // Batch IDs sort by time: settle the newest first, as an undo would.
     manifests.sort();
+    let recovered = !manifests.is_empty();
     for path in manifests.into_iter().rev() {
         let manifest: Manifest = serde_json::from_slice(&state.audit.fs.read(&path)?.bytes)
             .map_err(|_| MemoryError::Invalid("memory journal manifest"))?;
-        if manifest.schema_version != 1 || manifest_path(&manifest.batch)? != path {
+        let expected_version = if manifest.forget_records.is_empty() { 1 } else { 2 };
+        if manifest.schema_version != expected_version || manifest_path(&manifest.batch)? != path {
             return Err(MemoryError::Invalid("memory journal manifest"));
         }
         if manifest.committed {
+            state.forget_records.publish(&manifest.forget_records)?;
             state.audit.append(&manifest.history)?;
         } else {
             let undone = undo(&state.fs, &manifest.entries, |index| {
@@ -195,7 +226,7 @@ fn recover_all(state: &VaultState) -> MemoryResult<()> {
     for image in images {
         remove(&state.audit, &image)?;
     }
-    Ok(())
+    Ok(recovered)
 }
 
 impl Journal {
@@ -205,13 +236,15 @@ impl Journal {
         entries: Vec<Entry>,
         images: Vec<Option<Vec<u8>>>,
         history: &[MemoryHistory],
+        records: &[crate::forgotten::records::ForgetRecord],
     ) -> MemoryResult<Self> {
         let manifest = Manifest {
-            schema_version: 1,
+            schema_version: if records.is_empty() { 1 } else { 2 },
             batch,
             committed: false,
             entries,
             history: history.to_vec(),
+            forget_records: records.to_vec(),
         };
         let mut written = vec![];
         let result = (|| {
@@ -310,6 +343,7 @@ fn recovery_history(manifest: &Manifest, undone: &Undone) -> Vec<MemoryHistory> 
             after_hash: after,
             title: source.map_or_else(String::new, |h| h.title.clone()),
             at,
+            import_source: None,
         }
     };
     let restored = undone

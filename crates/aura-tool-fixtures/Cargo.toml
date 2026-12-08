@@ -5,6 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aura-config = { path = "../aura-config" }
+aura-model-config = { path = "../aura-model-config" }
 aura-security-contract = { path = "../aura-security-contract" }
 aura-domain-common = { path = "../aura-domain-common" }
 aura-tool-contract = { path = "../aura-tool-contract" }

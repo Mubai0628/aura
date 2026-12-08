@@ -56,18 +56,18 @@
   display: block;
   width: 16px;
   height: 16px;
-  background: currentColor;
-  mask: var(--pixel-spinner) 0 0 / 128px 16px no-repeat;
-  animation: pixel-spin 800ms steps(8) infinite;
+  background: conic-gradient(from var(--pixel-turn), transparent, currentColor);
+  mask: var(--pixel-spinner) 0 0 / 16px 16px no-repeat;
+  animation: pixel-turn 800ms linear infinite;
 }
 .agent-turn-status[data-state='running'] .agent-turn-symbol {
   color: var(--ink);
 }
 /* The loading icon has no picture of its own: it is the pixel spinner. */
 .tool-icon[data-icon='loader-circle'] {
-  background: currentColor;
-  mask: var(--pixel-spinner) 0 0 / 128px 16px no-repeat;
-  animation: pixel-spin 800ms steps(8) infinite;
+  background: conic-gradient(from var(--pixel-turn), transparent, currentColor);
+  mask: var(--pixel-spinner) 0 0 / 16px 16px no-repeat;
+  animation: pixel-turn 800ms linear infinite;
 }
 
 .agent-process-toggle {
@@ -122,13 +122,13 @@
   list-style: none;
 }
 .agent-process-step {
-  padding: 0 0 6px;
+  padding: 0;
 }
 /* A note between tools sits close to what is above and below it — a third of the space it had
    (19 and 18 px between the words, now about 6). Its margins take back the 2px of the sections
    around it; after the turn's status line, the line keeps no space of its own below. */
 .agent-interim-reply {
-  margin: 4px 0;
+  margin: -2px 0;
   padding-left: 12px;
   border-left: 1px solid var(--line-strong);
   color: var(--muted);
@@ -191,76 +191,80 @@
   line-height: 1.75;
   font-size: 14px;
 }
-.agent-tool-activity {
-  margin: 9px 0;
-}
-/* One deterministic row: the leading slot spans both lines, the first line
-   centres every child so titles line up across rows, and the optional brief
-   wraps onto a controlled second line that starts under the title. */
+/* A call is one line: what, on what, how it went, and what came of it. Words too long for the
+   line go under it, below the title. */
 .agent-tool-row {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 4px 0;
+  font-size: 13px;
+  line-height: 24px;
 }
 .agent-tool-leading {
   display: flex;
-  flex: 0 0 auto;
-  gap: 8px;
+  flex: none;
   align-items: center;
-  height: 20px;
+  height: 24px;
 }
 .agent-tool-main {
   display: flex;
   flex: 1 1 auto;
   flex-wrap: wrap;
-  gap: 2px 8px;
+  gap: 0 8px;
   align-items: center;
   min-width: 0;
 }
+/* The arrow stays on the line of what it follows, however long that is. */
+.agent-tool-main > :has(+ .agent-tool-chevron) {
+  margin-right: 24px;
+}
+.agent-tool-main > .agent-tool-chevron {
+  margin-left: -24px;
+}
 .agent-tool-brief {
-  /* The controlled second line: it starts under the title, never under the
-     chevron, because the leading slot is outside this column. */
-  flex: 1 1 100%;
+  flex: 0 1 auto;
+  color: var(--quiet);
   font-size: 12px;
+  line-height: 18px;
   overflow-wrap: anywhere;
 }
 .agent-tool-title {
+  flex: none;
   color: var(--ink);
-  font-weight: 500;
-  flex: 0 0 auto;
 }
+/* Shortened, with the whole of it beside the pointer. */
 .agent-file-label {
-  /* Shrinkable and ellipsized: the row never overflows, and `title` keeps the
-     full target discoverable on hover. */
   flex: 0 1 auto;
   min-width: 0;
   max-width: min(340px, 60vw);
+  padding: 1px 6px;
   overflow: hidden;
+  border: 0;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 2px 7px;
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
 }
 .agent-tool-state {
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: none;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  color: var(--quiet);
+  font-size: 12px;
 }
-.agent-tool-state[data-tone='succeeded'] {
+.agent-tool-state[data-tone='success'] {
   color: var(--success);
 }
-.agent-tool-activity[data-outcome='succeeded'] .agent-tool-state {
-  color: var(--success);
-}
-.agent-tool-activity[data-outcome='failed'] .agent-tool-state,
-.agent-tool-activity[data-outcome='operation_rejected'] .agent-tool-state {
+.agent-tool-state[data-tone='failed'] {
   color: var(--danger);
+}
+.agent-tool-state[data-tone='waiting'] {
+  color: var(--warning);
 }
 .agent-tool-facts {
   border-left: 1px solid var(--line);
@@ -276,9 +280,6 @@
   border-left: 1px solid var(--line);
   margin: 6px 0 8px 6px;
   padding-left: 15px;
-}
-.agent-tool-group-members .agent-tool-activity {
-  margin: 6px 0;
 }
 .agent-tool-facts p {
   margin: 4px 0;
@@ -322,41 +323,34 @@
   padding-left: 9px;
   border-left-color: transparent;
 }
-.agent-tool-pending {
-  font-size: 12px;
-}
 /* The file a file tool names opens from its row; it keeps the label's chip. */
-.agent-file-link {
-  color: inherit;
-  background: none;
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  line-height: inherit;
+.agent-file-label.agent-file-link {
+  min-height: 0;
   text-align: inherit;
   cursor: pointer;
 }
-
 .agent-file-link:hover {
-  border-color: var(--accent);
   color: var(--accent-strong);
+  text-decoration: underline;
 }
 
 /* A file a lookup found or a search matched, in its line of the expanded row: text, not a chip. */
 .agent-detail-file {
+  min-height: 0;
   padding: 0;
   border: 0;
+  background: none;
+  color: inherit;
+  font-family: var(--font-mono, monospace);
   font-size: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.agent-detail-file.agent-file-link:hover {
-  text-decoration: underline;
 }
 
 /* 查看终端 under the call that opened the model's terminal, in line with its title
    (the leading icon is 16px, then the row's 8px gap). */
 .agent-tool-terminal {
-  margin: -6px 0 9px 24px;
+  margin: -2px 0 6px 24px;
 }
 .agent-tool-terminal button {
   padding: 0;

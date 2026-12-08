@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { armOwnerRound, failures, mainEvents } from './l18-11/arm';
 import { pixelAudit, type PixelFinding } from './pixel/audit';
 import { launch } from './s06/harness';
+import { settingsPage } from './settings-page';
 
 // In the real window with the real Core. Core answers a read it has no room for with a refusal;
 // a burst of them once overflowed the answers' reserved room and Core dropped the connection, so
@@ -102,42 +103,21 @@ test('L18.11 icons on demand, settings that read again, the switch, the session 
     expect(await tile()).toEqual(resting);
     await item.screenshot({ path: info.outputPath('session-tile.png') });
 
-    // 设置 → 模型: the provider's models narrowed by words and to the ones ready to use; the
-    // search, the filter, the connection and the buttons beside them are one strip.
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-    const actions = page.locator('.model-section-actions');
-    await expect(actions).toBeVisible();
-    const titles = page.locator('.model-card .model-card-title strong');
+    // 设置 → 模型: the provider's models narrowed to the ones ready to use, from its heading.
+    await settingsPage(page, '模型');
+    const models = page.getByRole('region', { name: /的模型$/u });
+    const titles = models.locator('.item strong');
+    const count = models.locator('.group-name > b');
+    const onlyReady = models.getByRole('button', { name: '只看已配置' });
     await expect(titles).toHaveText(['就绪模型', '草稿模型']);
-    const count = page.locator('.model-section-count');
-    await expect(count).toHaveText('2 个');
-    await actions.getByRole('switch', { name: '只看已配置' }).click();
+    await expect(count).toHaveText('2');
+    await onlyReady.click();
     await expect(titles).toHaveText(['就绪模型']);
-    await expect(count).toHaveText('1/2 个');
-    await actions.getByRole('switch', { name: '只看已配置' }).click();
-    await actions.getByRole('searchbox', { name: '搜索模型' }).fill('DRAFT');
-    await expect(titles).toHaveText(['草稿模型']);
-    await actions.getByRole('switch', { name: '只看已配置' }).click();
-    await expect(titles).toHaveCount(0);
-    await expect(page.getByText('没有符合的模型')).toBeVisible();
-    const heights = await actions
-      .locator(':is(.model-section-search, select, .button, .icon-button)')
-      .evaluateAll((controls) => controls.map((each) => each.getBoundingClientRect().height));
-    expect(heights.length).toBeGreaterThanOrEqual(4);
-    expect(new Set(heights)).toEqual(new Set([32]));
-    // The filter's switch is drawn as every other switch, not as one of the row's buttons.
-    const track = await actions.getByRole('switch', { name: '只看已配置' }).evaluate((control) => {
-      const box = control.getBoundingClientRect();
-      return `${box.width}x${box.height}`;
-    });
-    expect(track).toBe('34x18');
-    await actions.screenshot({ path: info.outputPath('model-toolbar.png') });
-    await actions.getByRole('searchbox', { name: '搜索模型' }).fill('');
-    await actions.getByRole('switch', { name: '只看已配置' }).click();
+    await expect(count).toHaveText('1/2');
+    await onlyReady.click();
     expect(await settled(page)).toEqual([]);
-    // In a narrower window the name and its count keep one line, and the toolbar moves below them
-    // whole instead of squeezing the name or breaking apart.
-    const heading = page.locator('.provider-models-section > .section-heading-row');
+    // In a narrower window the name, its count and the buttons stay on one line.
+    const heading = models.locator('.group-name');
     const resize = (width: number) =>
       app.evaluate(({ BrowserWindow }, width) => {
         const window = BrowserWindow.getAllWindows()[0]!;
@@ -145,65 +125,66 @@ test('L18.11 icons on demand, settings that read again, the switch, the session 
         window.setSize(width, height!);
         return before!;
       }, width);
-    const layout = () =>
-      heading.evaluate((row) => {
-        const title = row.querySelector('.model-section-title')!.getBoundingClientRect();
-        const middles = [...row.querySelectorAll('.model-section-actions > *')]
-          .map((each) => each.getBoundingClientRect())
-          .filter((box) => box.width > 0)
-          .map((box) => Math.round(box.top + box.height / 2));
-        return { titleHeight: Math.round(title.height), toolbarLines: new Set(middles).size };
-      });
+    const lines = () =>
+      heading.evaluate(
+        (row) =>
+          new Set(
+            [...row.querySelectorAll(':scope > h3, .tile-actions > *')]
+              .map((each) => each.getBoundingClientRect())
+              .filter((box) => box.width > 0)
+              .map((box) => Math.round((box.top + box.height / 2) / 4)),
+          ).size,
+      );
     const wide = await resize(1000);
     for (const width of [1000, 820]) {
       await resize(width);
-      await expect.poll(async () => (await layout()).toolbarLines).toBe(1);
-      expect((await layout()).titleHeight).toBeLessThan(28);
+      await expect.poll(lines).toBe(1);
+      expect((await heading.boundingBox())!.height).toBeLessThan(48);
       await heading.screenshot({ path: info.outputPath(`model-heading-${width}.png`) });
     }
     await resize(wide);
-    await heading.screenshot({ path: info.outputPath(`model-heading-${wide}.png`) });
 
     // The catalog, expanded: an icon is read once it comes near the view, and the ones further
     // down follow the scroll. Core fetches the icons from models.dev a few at a time after the
     // catalog loads, so the cards first wait for theirs to be named.
-    const catalog = page.getByRole('region', { name: '未配置目录' });
-    await catalog.getByRole('button', { name: /^查看更多/u }).click();
-    const cards = await catalog.locator('.provider-card-shell').count();
-    const named = catalog.locator('.provider-mark > :not(.provider-initials)');
-    const icons = catalog.locator('.provider-mark > img');
+    const catalog = page.getByRole('region', { name: '目录', exact: true });
+    await catalog.getByRole('button', { name: '展开目录' }).click();
+    const cards = catalog.locator('.provider');
+    const named = cards.locator('i > :not(.provider-initials)');
+    const icons = cards.locator('i > img');
     await expect.poll(() => named.count(), { timeout: 150_000 }).toBeGreaterThan(100);
     await page.waitForTimeout(1_500);
     const [withIcon, near] = [await named.count(), await icons.count()];
     console.log(
-      `L18.11 catalog: ${cards} providers, ${withIcon} with an icon, ${near} read before scrolling`,
+      `L18.11 catalog: ${await cards.count()} providers, ${withIcon} with an icon, ${near} read before scrolling`,
     );
     expect(near).toBeGreaterThan(0);
     expect(near).toBeLessThan(withIcon / 2);
     // The furthest card whose icon is named but not yet read comes into view and reads it. The
     // card is taken by its place, as it stops matching "not yet read" once it has read its icon.
-    const shells = catalog.locator('.provider-card-shell');
-    const farthest = await shells.evaluateAll((all) => {
+    const farthest = await cards.evaluateAll((all) => {
       let last = -1;
       all.forEach((card, index) => {
-        if (card.querySelector('.provider-mark > span:not(.provider-initials)')) last = index;
+        if (card.querySelector('i > span:not(.provider-initials)')) last = index;
       });
       return last;
     });
     expect(farthest).toBeGreaterThan(0);
-    const far = shells.nth(farthest);
+    const far = cards.nth(farthest);
     await far.scrollIntoViewIfNeeded();
-    await expect(far.locator('.provider-mark > img')).toHaveCount(1);
+    await expect(far.locator('i > img')).toHaveCount(1);
     expect(await icons.count()).toBeGreaterThan(near);
     await catalog.screenshot({ path: info.outputPath('catalog-expanded.png') });
 
-    // 权限与沙箱 reads its default after all of that.
-    const nav = (name: string) =>
-      page.locator('.settings-navigation').getByRole('button', { name, exact: true });
-    await nav('权限与沙箱').click();
-    await expect(page.locator('.permission-default-current')).toHaveText('当前默认');
+    // 通用 reads the default permission after all of that.
+    const general = await settingsPage(page, '通用');
+    await expect(
+      general
+        .getByRole('radiogroup', { name: '新会话默认权限' })
+        .getByRole('radio', { checked: true }),
+    ).toHaveCount(1);
 
-    // 网络与浏览器: the browser switch, on by default, is drawn where it is from its first frame.
+    // 高级功能: the browser switch, on by default, is drawn where it is from its first frame.
     await page.mouse.move(0, 0);
     await page.evaluate(() => {
       const frames: string[] = [];
@@ -219,15 +200,16 @@ test('L18.11 icons on demand, settings that read again, the switch, the session 
       };
       requestAnimationFrame(sample);
     });
-    await nav('网络与浏览器').click();
+    await settingsPage(page, '高级功能');
     const browserSwitch = page.getByRole('switch', { name: '启用内置浏览器' });
     await expect(browserSwitch).toHaveAttribute('data-state', 'checked');
     await page.waitForTimeout(1_600);
     const frames = await page.evaluate(() => Reflect.get(window, 'auraSwitchFrames') as string[]);
     await info.attach('switch-frames', { body: JSON.stringify(frames), contentType: 'text/plain' });
     expect(frames.length).toBeGreaterThan(10);
+    const way = await browserSwitch.evaluate((box) => box.clientWidth - box.clientHeight);
     expect([...new Set(frames.filter((frame) => frame !== 'hidden'))]).toEqual([
-      'matrix(1, 0, 0, 1, 16, 0)',
+      `matrix(1, 0, 0, 1, ${way}, 0)`,
     ]);
     // A switch the user works still moves, unless Windows is set to show no animations.
     await browserSwitch.hover();

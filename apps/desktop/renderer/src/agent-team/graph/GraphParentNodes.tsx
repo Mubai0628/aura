@@ -10,6 +10,7 @@ import { teamLineFlow, useTeamFlows } from '../canvas/flows';
 import { useMemberMenu } from '../member-menu';
 import { useContextMenu, type MenuEntry } from '../../ui/useContextMenu';
 import { useMemberLayout } from './member-layout';
+import { sessionName } from './session-name';
 
 export function GraphParentNodes({
   entry,
@@ -46,7 +47,7 @@ export function GraphParentNodes({
 }) {
   const parent = entry.parent_session_id;
   const profile = view.profiles.find((profile) => profile.session_id === parent);
-  const name = profile?.name ?? '未命名会话';
+  const name = sessionName(profile);
   const at = positions[parent] ?? { x: 0, y: 0 };
   const menu = useContextMenu();
   const actions = useMemberMenu(parent);

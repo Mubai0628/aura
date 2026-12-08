@@ -1,5 +1,5 @@
 //! The execution store keeps what older versions wrote and nothing reads again, and `aura.db` keeps
-//! a large log, a text index past its text, old catalog versions and the pages they left free, until
+//! retired workspace text, old projections, catalog versions and pages they left free, until
 //! the version's own Core clears them (`aura-core --store-slim`, `aura_store_maintenance`). The
 //! launcher runs it before a newer version's first start, and at a later start while a run is still
 //! owed (the marker beside either store), with a progress window, before the desktop opens them.
@@ -63,15 +63,22 @@ pub enum Outcome {
 /// Applies one line of Core's answer to `progress`; the outcome when the line ends the run.
 fn read_line(line: &str, progress: &Progress) -> Option<Outcome> {
     let value: Value = serde_json::from_str(line).ok()?;
+    if let Some(stage) = match value["step"].as_str() {
+        Some("checking") => Some("检查数据库"),
+        Some("clearing_workspace_text") => Some("清理旧工作区全文"),
+        Some("pruning_projections") => Some("清理旧的状态记录"),
+        Some("dropping_catalogs") => Some("清理旧模型目录"),
+        Some("rebuilding") => Some("整理数据库文件"),
+        _ => None,
+    } {
+        progress.set_stage(stage, true);
+        return None;
+    }
     match value["step"].as_str() {
         Some("deleting") => {
             progress.set_stage("删除旧记录", false);
             progress.set_total(value["total"].as_u64().unwrap_or(0));
             progress.set_done(value["done"].as_u64().unwrap_or(0));
-            None
-        }
-        Some("rebuilding") => {
-            progress.set_stage("整理数据库文件", true);
             None
         }
         _ => match (value.get("report"), value["error"].as_str()) {
@@ -83,12 +90,15 @@ fn read_line(line: &str, progress: &Progress) -> Option<Outcome> {
 }
 
 /// Runs the Core at `core` on the store in `data_root`, reporting to `progress` as it goes.
-pub fn run(core: &Path, data_root: &Path, progress: &Progress) -> Outcome {
+pub fn run(core: &Path, data_root: &Path, first_start: bool, progress: &Progress) -> Outcome {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let child = Command::new(core)
-        .arg("--store-slim")
-        .arg(data_root)
+    let mut command = Command::new(core);
+    command.arg("--store-slim").arg(data_root);
+    if first_start {
+        command.arg("--first-start");
+    }
+    let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -172,7 +182,19 @@ mod tests {
     fn cores_lines_move_the_window_and_the_last_one_ends_the_run() {
         let progress = Progress::default();
         assert_eq!(read_line(r#"{"step":"deleting","done":50,"total":200}"#, &progress), None);
-        assert_eq!(read_line(r#"{"step":"rebuilding","kept":1000}"#, &progress), None);
+        assert_eq!(progress.snapshot().fraction(), Some(0.25));
+        for (step, stage) in [
+            ("checking", "检查数据库"),
+            ("clearing_workspace_text", "清理旧工作区全文"),
+            ("pruning_projections", "清理旧的状态记录"),
+            ("dropping_catalogs", "清理旧模型目录"),
+            ("rebuilding", "整理数据库文件"),
+        ] {
+            assert_eq!(read_line(&format!(r#"{{"step":"{step}"}}"#), &progress), None);
+            let visible = progress.snapshot();
+            assert_eq!(visible.stage.as_deref(), Some(stage));
+            assert!(visible.unmeasured, "{step}");
+        }
         assert_eq!(read_line("not json", &progress), None);
         assert_eq!(
             read_line(r#"{"report":{"rebuild":{"state":"done"}}}"#, &progress),

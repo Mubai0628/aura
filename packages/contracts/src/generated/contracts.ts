@@ -563,7 +563,9 @@ export type LogicalInstructionKind =
   | 'core'
   | 'permission'
   | 'tool_summary'
+  | 'personal_instructions'
   | 'workspace_agents'
+  | 'standing_memory'
   | 'historical_snapshot'
   | 'agent_mode'
   | 'hook'
@@ -1139,6 +1141,19 @@ export type TransportOperationContext =
       model_availability_test_id: ModelAvailabilityTestId;
       model_profile_id: ModelProfileId;
       type: 'model_availability_test';
+    }
+  | {
+      correlation_id: CorrelationId;
+      model_profile_id: ModelProfileId;
+      selection_revision: Revision;
+      type: 'memory_embedding';
+    }
+  | {
+      correlation_id: CorrelationId;
+      endpoint_id: EndpointId;
+      model: string;
+      selection_revision?: Revision | null;
+      type: 'memory_embedding_target';
     };
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -8704,12 +8719,27 @@ export type OperationNetwork = 'none' | 'exact_origins' | 'broad_process' | 'bro
  */
 export type CredentialRevision = string;
 /**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CrossVaultLinkOwner".
+ */
+export type CrossVaultLinkOwner = 'project' | 'global';
+/**
  * The terminal a new terminal tab opens.
  *
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "DefaultTerminal".
  */
 export type DefaultTerminal = 'power_shell' | 'cmd';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "QuoteField".
+ */
+export type QuoteField = 'body' | 'title';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "EventGranularity".
+ */
+export type EventGranularity = 'occurrence' | 'parent_process' | 'phase';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "ExecutionAcceptanceCase".
@@ -8922,6 +8952,136 @@ export type GitSyncInput =
       branch?: string | null;
       kind: 'pull';
       remote?: string | null;
+    };
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphCounter".
+ */
+export type GraphCounter = string;
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryScope".
+ */
+export type MemoryScope = 'global' | 'project';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryStatus".
+ */
+export type MemoryStatus = 'active' | 'superseded' | 'forgotten' | 'conflicted' | 'archived';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "SubjectRole".
+ */
+export type SubjectRole = 'primary' | 'participant' | 'mentioned';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructureState".
+ */
+export type StructureState =
+  'missing' | 'bound' | 'unbound' | 'stale' | 'invalid' | 'unsupported_version';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VaultScope".
+ */
+export type VaultScope =
+  | {
+      kind: 'global';
+    }
+  | {
+      kind: 'project';
+      workspace_id: WorkspaceId;
+    };
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphNodeId".
+ */
+export type GraphNodeId =
+  | {
+      kind: 'global';
+      memory_id: MemoryId;
+    }
+  | {
+      kind: 'project';
+      memory_id: MemoryId;
+      workspace_id: WorkspaceId;
+    }
+  | {
+      kind: 'workspace';
+      workspace_id: WorkspaceId;
+    };
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphPayload".
+ */
+export type GraphPayload =
+  | {
+      item_count: number;
+      kind: 'begin';
+      pending: boolean;
+      positions_unavailable?: string | null;
+      selected?: GraphNodeId | null;
+    }
+  | {
+      items: GraphItem[];
+      kind: 'chunk';
+    }
+  | {
+      item_count: number;
+      kind: 'end';
+    };
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphItem".
+ */
+export type GraphItem =
+  | {
+      kind: 'put_node';
+      node: GraphNode;
+    }
+  | {
+      id: GraphNodeId;
+      kind: 'remove_node';
+    }
+  | {
+      kind: 'put_link';
+      link: GraphLink;
+    }
+  | {
+      id: GraphLinkId;
+      kind: 'remove_link';
+    }
+  | {
+      expected_pin_revision: GraphCounter;
+      id: GraphNodeId;
+      kind: 'position';
+      position: GraphPosition;
+    };
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphTagSource".
+ */
+export type GraphTagSource = 'user' | 'automatic' | 'legacy_unknown' | 'legacy_model';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphFacet".
+ */
+export type GraphFacet =
+  'association' | 'related' | 'supersedes' | 'conflicts' | 'wikilink' | 'changed_statement';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphWikiResult".
+ */
+export type GraphWikiResult =
+  | {
+      content_hash: string;
+      owner: GraphNodeId;
+      state: 'applied';
+      undo?: GraphWikiRequest | null;
+    }
+  | {
+      current: MemoryRead;
+      owner: GraphNodeId;
+      state: 'conflict';
     };
 /**
  * The program, always inside the package: its executable, or a script run by the
@@ -9184,55 +9344,6 @@ export type MediaHostOutcomeV1 =
     };
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryScope".
- */
-export type MemoryScope = 'global' | 'project';
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryStatus".
- */
-export type MemoryStatus = 'active' | 'superseded' | 'forgotten' | 'conflicted' | 'archived';
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryCandidate".
- */
-export type MemoryCandidate =
-  | {
-      action: 'create';
-      content: MemoryCandidateContent;
-      path: string;
-      scope: MemoryScope;
-    }
-  | {
-      action: 'update';
-      content: MemoryCandidateContent;
-      expected_hash: string;
-      scope: MemoryScope;
-      target: MemoryId;
-    }
-  | {
-      action: 'supersede';
-      content: MemoryCandidateContent;
-      expected_hash: string;
-      path: string;
-      scope: MemoryScope;
-      target: MemoryId;
-    }
-  | {
-      action: 'conflict';
-      content: MemoryCandidateContent;
-      expected_hash: string;
-      path: string;
-      scope: MemoryScope;
-      target: MemoryId;
-    }
-  | {
-      action: 'ignore';
-      basis: string;
-      scope: MemoryScope;
-    };
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryTarget".
  */
 export type MemoryTarget =
@@ -9245,16 +9356,51 @@ export type MemoryTarget =
       path: string;
     };
 /**
+ * Schema of the desktop Vault projection, versioned independently of stored Markdown and history.
+ *
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryMaintenanceState".
+ * via the `definition` "MemoryDesktopRevision".
  */
-export type MemoryMaintenanceState =
-  'queued' | 'running' | 'completed' | 'skipped' | 'failed' | 'interrupted';
+export type MemoryDesktopRevision = number;
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryEmbeddingCatalogMatch".
+ */
+export type MemoryEmbeddingCatalogMatch = 'matched' | 'unmatched' | 'ambiguous';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryForgetAction".
+ */
+export type MemoryForgetAction = 'forget' | 'restore';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportKind".
+ */
+export type MemoryImportKind = 'files' | 'folder';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportPhase".
+ */
+export type MemoryImportPhase = 'preview' | 'running' | 'complete' | 'cancelled';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryRelation".
  */
 export type MemoryRelation = 'related' | 'supersedes' | 'conflicts';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryLocalEmbeddingState".
+ */
+export type MemoryLocalEmbeddingState =
+  | 'not_installed'
+  | 'downloading'
+  | 'verifying'
+  | 'installed'
+  | 'loading'
+  | 'ready'
+  | 'failed'
+  | 'cancelled'
+  | 'needs_reinstall';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemorySelector".
@@ -9274,6 +9420,46 @@ export type MemorySelector =
  * via the `definition` "MemoryRepairPhase".
  */
 export type MemoryRepairPhase = 'preview' | 'apply';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemorySemanticMode".
+ */
+export type MemorySemanticMode = 'off' | 'local' | 'online';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemorySemanticModel".
+ */
+export type MemorySemanticModel =
+  | {
+      kind: 'off';
+    }
+  | {
+      kind: 'local';
+    }
+  | {
+      dimensions: number;
+      endpoint_id: EndpointId;
+      kind: 'online';
+      model: string;
+    };
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructureIssueReason".
+ */
+export type StructureIssueReason =
+  | 'invalid_shape'
+  | 'quote_not_found'
+  | 'invalid_interval'
+  | 'unknown_reference'
+  | 'duplicate_id'
+  | 'limit'
+  | 'credential'
+  | 'unsupported_version';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryTestEmbedKind".
+ */
+export type MemoryTestEmbedKind = 'note' | 'query';
 /**
  * Where the conversation names a file: a message, or a call whose row shows the file (what it
  * read, wrote, downloaded or opened).
@@ -9307,6 +9493,25 @@ export type MentionedFileSource =
  * via the `definition` "MouseButton".
  */
 export type MouseButton = 'left' | 'right' | 'middle';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryMutationState".
+ */
+export type NativeMemoryMutationState = 'applied' | 'similar' | 'conflict' | 'rejected';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemorySelector".
+ */
+export type NativeMemorySelector =
+  | {
+      reference: string;
+    }
+  | MemorySelector;
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryStatus".
+ */
+export type NativeMemoryStatus = 'active' | 'archived' | 'forgotten';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "NetworkSessionConsentAvailability".
@@ -9457,6 +9662,23 @@ export type PeerManageAction =
  * via the `definition` "PermissionModeTransition".
  */
 export type PermissionModeTransition = 'settled' | 'stopping' | 'stop_unconfirmed';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "PersonalInstructionsIssue".
+ */
+export type PersonalInstructionsIssue =
+  | {
+      kind: 'too_large';
+      limit_bytes: number;
+    }
+  | {
+      credential_kind: string;
+      kind: 'secret';
+    }
+  | {
+      kind: 'unreadable';
+      reason: string;
+    };
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "PlanStepExecution".
@@ -9773,6 +9995,11 @@ export type ShellCallState =
  */
 export type ShellConsentLifetime = 'legacy_runtime' | 'session';
 /**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "SimilarMemoryPolicy".
+ */
+export type SimilarMemoryPolicy = 'block_create' | 'annotate_write';
+/**
  * Where a Skill folder lives.
  *
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -9817,6 +10044,12 @@ export type StorageMovedPart = ('data' | 'core_log') | 'window_profile' | 'globa
  * via the `definition` "StoragePart".
  */
 export type StoragePart = 'data' | 'install';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StorageUseKind".
+ */
+export type StorageUseKind =
+  'sessions' | 'execution' | 'backups' | 'memory' | 'window' | 'worktrees' | 'extensions' | 'other';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "TaskLineageRelationKind".
@@ -10899,6 +11132,7 @@ export interface CompactionCacheUsage {
  * via the `definition` "PromptInspectorSectionView".
  */
 export interface PromptInspectorSectionView {
+  association_tokens?: number | null;
   byte_count: number;
   changed_from_previous_step: boolean;
   character_count: number;
@@ -10907,10 +11141,12 @@ export interface PromptInspectorSectionView {
   estimated_tokens: number;
   is_empty_marker: boolean;
   kind: ContextSectionKind;
+  personal_instructions_tokens?: number | null;
   physical_ordinal: number;
   placement: PromptInspectorSectionPlacement;
   privacy_class: ContextPrivacyClass;
   source_kinds: string[];
+  standing_memory_tokens?: number | null;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -12598,6 +12834,7 @@ export interface TransportAttemptRecord {
   provider_request_id?: string | null;
   raw_stream_artifact_id?: ArtifactId | null;
   request_evidence: ProviderRequestEvidence;
+  returned_model?: string | null;
   started_at: UtcTimestamp;
   state: TransportAttemptState;
 }
@@ -23628,6 +23865,33 @@ export interface ExecutionFileBinding {
 export interface EmptyToolInput {}
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "EngineeringMention".
+ */
+export interface EngineeringMention {
+  evidence: StructureQuote[];
+  path_or_symbol: string;
+  repository_hint?: string | null;
+  workspace_id?: WorkspaceId | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructureQuote".
+ */
+export interface StructureQuote {
+  field: QuoteField;
+  quote: string;
+  span?: QuoteSpan | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "QuoteSpan".
+ */
+export interface QuoteSpan {
+  utf8_end: number;
+  utf8_start: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "ExecutionAcceptanceObservation".
  */
 export interface ExecutionAcceptanceObservation {
@@ -24091,6 +24355,688 @@ export interface GoalCompleteInput {
   expected_goal_revision: Revision;
   final_report: string;
   verification?: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphAssociationExplanation".
+ */
+export interface GraphAssociationExplanation {
+  best_segments?: GraphSegmentPair | null;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  coverage?: [number, number] | null;
+  display: number;
+  left_weight?: GraphWeight | null;
+  q: number;
+  r: number;
+  right_weight?: GraphWeight | null;
+  s?: number | null;
+  /**
+   * A sampled result describes the best pair among the evaluated representative segments.
+   */
+  sampled: boolean;
+  semantic_status: string;
+  shared_words: GraphSharedWord[];
+  weighted_q: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphSegmentPair".
+ */
+export interface GraphSegmentPair {
+  cosine: number;
+  left: GraphEvidenceSpan;
+  right: GraphEvidenceSpan;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphEvidenceSpan".
+ */
+export interface GraphEvidenceSpan {
+  end: number;
+  start: number;
+  title: boolean;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphWeight".
+ */
+export interface GraphWeight {
+  archive_factor: number;
+  archived_sources: number;
+  display: number;
+  effective_recall_days?: number;
+  recall: number;
+  reference_neighbors: number;
+  statement_factor: number;
+  unknown_sources: number;
+  usage_history_missing: boolean;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphSharedWord".
+ */
+export interface GraphSharedWord {
+  left: GraphEvidenceSpan[];
+  right: GraphEvidenceSpan[];
+  term: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphCamera".
+ */
+export interface GraphCamera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphDetails".
+ */
+export interface GraphDetails {
+  graph_revision: GraphCounter;
+  note: MemoryRead;
+  session: GraphSession;
+  vault: VaultScope;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryRead".
+ */
+export interface MemoryRead {
+  hash: string;
+  history: MemoryHistory[];
+  note: MemoryDocument;
+  path: string;
+  provenance?: MemoryProvenance | null;
+  structured_evidence?: StructuredEvidenceView | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryHistory".
+ */
+export interface MemoryHistory {
+  action: string;
+  actor: string;
+  after_hash?: string | null;
+  at: UtcTimestamp;
+  before_hash?: string | null;
+  id?: MemoryId | null;
+  path: string;
+  session_id?: SessionId | null;
+  title: string;
+  turn_id?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryDocument".
+ */
+export interface MemoryDocument {
+  body: string;
+  metadata: MemoryMetadata;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryMetadata".
+ */
+export interface MemoryMetadata {
+  category: string;
+  confidence: number;
+  conflicts_with_ids: MemoryId[];
+  created_at: UtcTimestamp;
+  id: MemoryId;
+  importance: number;
+  last_confirmed_at?: UtcTimestamp | null;
+  recall_weight: number;
+  related_ids: MemoryId[];
+  schema_version: number;
+  scope: MemoryScope;
+  source_events: string[];
+  source_sessions: SessionId[];
+  status: MemoryStatus;
+  supersedes_ids: MemoryId[];
+  tags: string[];
+  updated_at: UtcTimestamp;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryProvenance".
+ */
+export interface MemoryProvenance {
+  /**
+   * None means there is no reliable creation record. Source sessions alone are not proof.
+   */
+  creator?: MemoryAuthorStamp | null;
+  /**
+   * New authorship stamps plus recent known events, most recent last.
+   */
+  modifiers: MemoryAuthorStamp[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryAuthorStamp".
+ */
+export interface MemoryAuthorStamp {
+  actor: string;
+  at: UtcTimestamp;
+  session_id?: SessionId | null;
+  session_name_at_write?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructuredEvidenceView".
+ */
+export interface StructuredEvidenceView {
+  declaration?: StructuredEvidence | null;
+  state: StructureState;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructuredEvidence".
+ */
+export interface StructuredEvidence {
+  artifact_id: ArtifactId;
+  engineering_mentions: EngineeringMention[];
+  events: StructuredEvent[];
+  input: StructureInput;
+  producer: StructureProducer;
+  schema_version: number;
+  subjects: StructuredSubject[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructuredEvent".
+ */
+export interface StructuredEvent {
+  conditions: StructuredCondition[];
+  event_kind_hint: string;
+  evidence: StructureQuote[];
+  granularity_hint: EventGranularity;
+  local_event_id: string;
+  occurrence_interval?: OccurrenceInterval | null;
+  parent_event_local_ref?: string | null;
+  participant_mentions: string[];
+  phase_time?: OccurrenceInterval | null;
+  source_event_identity_hint?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructuredCondition".
+ */
+export interface StructuredCondition {
+  evidence: StructureQuote[];
+  label: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "OccurrenceInterval".
+ */
+export interface OccurrenceInterval {
+  end: UtcTimestamp;
+  start: UtcTimestamp;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructureInput".
+ */
+export interface StructureInput {
+  canonicalization_version: number;
+  title_body_sha256: ContentHash;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructureProducer".
+ */
+export interface StructureProducer {
+  extractor_version: number;
+  maintenance_run_id?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructuredSubject".
+ */
+export interface StructuredSubject {
+  aliases: string[];
+  evidence: StructureQuote[];
+  focus_hint?: string | null;
+  kind_hint: string;
+  label: string;
+  local_mention_id: string;
+  namespace_hint?: string | null;
+  role: SubjectRole;
+  source_identity_hint?: string | null;
+  workspace_id?: WorkspaceId | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphSession".
+ */
+export interface GraphSession {
+  scope_epoch: GraphCounter;
+  subscription_id: ArtifactId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphDetailsRequest".
+ */
+export interface GraphDetailsRequest {
+  graph_revision: GraphCounter;
+  node: GraphNodeId;
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphEnvelope".
+ */
+export interface GraphEnvelope {
+  base_graph_revision?: GraphCounter | null;
+  graph_generation: ArtifactId;
+  graph_revision: GraphCounter;
+  layout_generation: ArtifactId;
+  layout_revision: GraphCounter;
+  payload: GraphPayload;
+  schema_version: number;
+  sequence: GraphCounter;
+  session: GraphSession;
+  snapshot_id: ArtifactId;
+  transaction_id: ArtifactId;
+  view_id?: WorkspaceId | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphNode".
+ */
+export interface GraphNode {
+  category?: string | null;
+  content_hash?: string | null;
+  dimmed: boolean;
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  explicit_overflow?: [number, number, number] | null;
+  id: GraphNodeId;
+  neighbors_drawn: number;
+  neighbors_total: number;
+  neighbors_visible: number;
+  offline: boolean;
+  path?: string | null;
+  pending: boolean;
+  radius: number;
+  recovery_action?: string | null;
+  standing: boolean;
+  status?: MemoryStatus | null;
+  tags?: GraphTag[];
+  title: string;
+  updated_at?: UtcTimestamp | null;
+  weight?: GraphWeight | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphTag".
+ */
+export interface GraphTag {
+  epoch?: string | null;
+  id: string;
+  label: string;
+  source: GraphTagSource;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphLink".
+ */
+export interface GraphLink {
+  aggregate?: number | null;
+  degraded?: boolean;
+  display_strength?: number | null;
+  display_tier?: number | null;
+  drawn: boolean;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  endpoint_hashes?: [string, string] | null;
+  facets: GraphFacetDirection[];
+  id: GraphLinkId;
+  q?: number | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphFacetDirection".
+ */
+export interface GraphFacetDirection {
+  facet: GraphFacet;
+  from?: GraphNodeId | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphLinkId".
+ */
+export interface GraphLinkId {
+  a: GraphNodeId;
+  b: GraphNodeId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphPosition".
+ */
+export interface GraphPosition {
+  /**
+   * The user fixed it here: dragging a linked memory does not move it.
+   */
+  fixed: boolean;
+  home: GraphPoint;
+  pin_revision: GraphCounter;
+  /**
+   * The user put it here; otherwise it is at its home.
+   */
+  placed: boolean;
+  x: number;
+  y: number;
+}
+/**
+ * Where the automatic layout has it, wherever it is shown.
+ */
+export interface GraphPoint {
+  x: number;
+  y: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphExplainRequest".
+ */
+export interface GraphExplainRequest {
+  facet: GraphFacet;
+  graph_revision: GraphCounter;
+  link: GraphLinkId;
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphExplanation".
+ */
+export interface GraphExplanation {
+  aggregate?: number | null;
+  association?: GraphAssociationExplanation | null;
+  core?: number | null;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  endpoint_hashes?: [string, string] | null;
+  explicit_source?: GraphNodeId | null;
+  facet: GraphFacet;
+  graph_revision: GraphCounter;
+  path?: number | null;
+  pending: boolean;
+  session: GraphSession;
+  shared_key?: string | null;
+  source?: number | null;
+  strength?: number | null;
+  tags?: number | null;
+  time?: number | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphFilter".
+ */
+export interface GraphFilter {
+  category?: string | null;
+  /**
+   * @maxItems 7
+   */
+  facets?:
+    | []
+    | [GraphFacet]
+    | [GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet];
+  history?: boolean;
+  project_events?: boolean;
+  scope?: MemoryScope | null;
+  search?: string | null;
+  status?: MemoryStatus | null;
+  tag_id?: string | null;
+  updated_since?: UtcTimestamp | null;
+  updated_until?: UtcTimestamp | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphFit".
+ */
+export interface GraphFit {
+  camera?: GraphCamera | null;
+  graph_revision: GraphCounter;
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphFitRequest".
+ */
+export interface GraphFitRequest {
+  graph_revision: GraphCounter;
+  height: number;
+  session: GraphSession;
+  width: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphHiddenRequest".
+ */
+export interface GraphHiddenRequest {
+  workspace_id?: WorkspaceId | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphHiddenResult".
+ */
+export interface GraphHiddenResult {
+  links: GraphLinkId[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphList".
+ */
+export interface GraphList {
+  graph_revision: GraphCounter;
+  next?: GraphNodeId | null;
+  rows: GraphNode[];
+  selected?: GraphNodeId | null;
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphListRequest".
+ */
+export interface GraphListRequest {
+  after?: GraphNodeId | null;
+  graph_revision: GraphCounter;
+  limit: number;
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphNeighbors".
+ */
+export interface GraphNeighbors {
+  graph_revision: GraphCounter;
+  links: GraphLink[];
+  next?: GraphNodeId | null;
+  nodes: GraphNode[];
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphNeighborsRequest".
+ */
+export interface GraphNeighborsRequest {
+  after?: GraphNodeId | null;
+  graph_revision: GraphCounter;
+  limit: number;
+  node: GraphNodeId;
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphOpenRequest".
+ */
+export interface GraphOpenRequest {
+  filter?: GraphFilter1;
+  selected?: GraphNodeId | null;
+  workspace_id?: WorkspaceId | null;
+}
+export interface GraphFilter1 {
+  category?: string | null;
+  /**
+   * @maxItems 7
+   */
+  facets?:
+    | []
+    | [GraphFacet]
+    | [GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet]
+    | [GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet, GraphFacet];
+  history?: boolean;
+  project_events?: boolean;
+  scope?: MemoryScope | null;
+  search?: string | null;
+  status?: MemoryStatus | null;
+  tag_id?: string | null;
+  updated_since?: UtcTimestamp | null;
+  updated_until?: UtcTimestamp | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphPlace".
+ */
+export interface GraphPlace {
+  /**
+   * None puts it back at its home.
+   */
+  at?: GraphPoint1 | null;
+  expected_pin_revision: GraphCounter;
+  fixed: boolean;
+  node: GraphNodeId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphPoint".
+ */
+export interface GraphPoint1 {
+  x: number;
+  y: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphPlaceRequest".
+ */
+export interface GraphPlaceRequest {
+  graph_revision: GraphCounter;
+  /**
+   * @minItems 1
+   * @maxItems 512
+   */
+  places: [GraphPlace, ...GraphPlace[]];
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphPlaceResult".
+ */
+export interface GraphPlaceResult {
+  /**
+   * @minItems 1
+   * @maxItems 512
+   */
+  places: [GraphPlaced, ...GraphPlaced[]];
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphPlaced".
+ */
+export interface GraphPlaced {
+  node: GraphNodeId;
+  position: GraphPosition;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphPull".
+ */
+export interface GraphPull {
+  /**
+   * @maxItems 4
+   */
+  envelopes:
+    | []
+    | [GraphEnvelope]
+    | [GraphEnvelope, GraphEnvelope]
+    | [GraphEnvelope, GraphEnvelope, GraphEnvelope]
+    | [GraphEnvelope, GraphEnvelope, GraphEnvelope, GraphEnvelope];
+  resync?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphPullRequest".
+ */
+export interface GraphPullRequest {
+  acknowledge_through: GraphCounter;
+  base_graph_revision?: GraphCounter | null;
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphTagsRequest".
+ */
+export interface GraphTagsRequest {
+  graph_revision: GraphCounter;
+  session: GraphSession;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphTagsResult".
+ */
+export interface GraphTagsResult {
+  pending: boolean;
+  tags: GraphTag[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphVisibilityRequest".
+ */
+export interface GraphVisibilityRequest {
+  hidden: boolean;
+  link: GraphLinkId;
+  workspace_id?: WorkspaceId | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphVisibilityResult".
+ */
+export interface GraphVisibilityResult {
+  changed: boolean;
+  undo?: GraphVisibilityRequest | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "GraphWikiRequest".
+ */
+export interface GraphWikiRequest {
+  expected_hash: string;
+  from: GraphNodeId;
+  graph_revision: GraphCounter;
+  present: boolean;
+  session: GraphSession;
+  to: GraphNodeId;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25051,13 +25997,12 @@ export interface MediaProbeResult {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryAuthorStamp".
+ * via the `definition` "MemoryAssociationReference".
  */
-export interface MemoryAuthorStamp {
-  actor: string;
-  at: UtcTimestamp;
-  session_id?: SessionId | null;
-  session_name_at_write?: string | null;
+export interface MemoryAssociationReference {
+  reference: string;
+  score: number;
+  shared_terms: string[];
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25066,78 +26011,10 @@ export interface MemoryAuthorStamp {
 export interface MemoryBatchRead {
   missing_ids: MemoryId[];
   notes: MemoryRead[];
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryRead".
- */
-export interface MemoryRead {
-  hash: string;
-  history: MemoryHistory[];
-  note: MemoryDocument;
-  path: string;
-  provenance?: MemoryProvenance | null;
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryHistory".
- */
-export interface MemoryHistory {
-  action: string;
-  actor: string;
-  after_hash?: string | null;
-  at: UtcTimestamp;
-  before_hash?: string | null;
-  id?: MemoryId | null;
-  path: string;
-  session_id?: SessionId | null;
-  title: string;
-  turn_id?: string | null;
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryDocument".
- */
-export interface MemoryDocument {
-  body: string;
-  metadata: MemoryMetadata;
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryMetadata".
- */
-export interface MemoryMetadata {
-  category: string;
-  confidence: number;
-  conflicts_with_ids: MemoryId[];
-  created_at: UtcTimestamp;
-  id: MemoryId;
-  importance: number;
-  last_confirmed_at?: UtcTimestamp | null;
-  recall_weight: number;
-  related_ids: MemoryId[];
-  schema_version: number;
-  scope: MemoryScope;
-  source_events: string[];
-  source_sessions: SessionId[];
-  status: MemoryStatus;
-  supersedes_ids: MemoryId[];
-  tags: string[];
-  updated_at: UtcTimestamp;
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryProvenance".
- */
-export interface MemoryProvenance {
-  /**
-   * None means there is no reliable creation record. Source sessions alone are not proof.
-   */
-  creator?: MemoryAuthorStamp | null;
-  /**
-   * New authorship stamps plus recent known events, most recent last.
-   */
-  modifiers: MemoryAuthorStamp[];
+  standing_ids?: MemoryId[];
+  unknown_fields?: {
+    [k: string]: string[] | undefined;
+  };
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25158,24 +26035,6 @@ export interface MemoryBatchReadRequest {
 export interface MemoryVaultRequest {
   scope: MemoryScope;
   workspace_id?: WorkspaceId | null;
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryCandidateContent".
- */
-export interface MemoryCandidateContent {
-  basis: string;
-  body: string;
-  category: string;
-  /**
-   * 0 to 1: how sure the note is.
-   */
-  confidence?: number | null;
-  /**
-   * 1 to 5: 3 is ordinary, 5 is critical.
-   */
-  importance?: number | null;
-  tags?: string[];
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25210,6 +26069,13 @@ export interface MemoryCreateItem {
    */
   recall_weight?: number | null;
   related_ids?: MemoryId[];
+  /**
+   * Add when the body names a concrete person, team, service, file, code symbol or a scheduled
+   * or dated event. The structured_evidence paragraph gives its shape and rules.
+   */
+  structured_evidence?: {
+    [k: string]: any | undefined;
+  };
   supersedes_ids?: MemoryId[];
   tags?: string[];
 }
@@ -25247,6 +26113,35 @@ export interface MemoryDesktopRepairApply {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryDesktopRepairChange".
+ */
+export interface MemoryDesktopRepairChange {
+  changes: string[];
+  expected_hash?: string | null;
+  path: string;
+  proposed_hash: string;
+  title?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryDesktopRepairPreview".
+ */
+export interface MemoryDesktopRepairPreview {
+  changes: MemoryDesktopRepairChange[];
+  manual: MemoryInvalidFile[];
+  preview_token: string;
+  rebuild_index: boolean;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryInvalidFile".
+ */
+export interface MemoryInvalidFile {
+  path: string;
+  reason: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryDesktopRequest".
  */
 export interface MemoryDesktopRequest {
@@ -25257,29 +26152,8 @@ export interface MemoryDesktopRequest {
  * via the `definition` "MemoryDesktopSnapshot".
  */
 export interface MemoryDesktopSnapshot {
-  recent_runs: MemoryMaintenanceRun[];
+  schema_version: MemoryDesktopRevision;
   vaults: MemoryVaultStatus[];
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryMaintenanceRun".
- */
-export interface MemoryMaintenanceRun {
-  finished_at?: UtcTimestamp | null;
-  input_tokens: number;
-  model_profile_id?: ModelProfileId | null;
-  output_tokens: number;
-  reason?: string | null;
-  run_id: string;
-  runtime_instance_id: RuntimeInstanceId;
-  session_id: SessionId;
-  started_at: UtcTimestamp;
-  state: MemoryMaintenanceState;
-  turn_id?: string | null;
-  /**
-   * Counts observed so far; false means final Provider usage is unconfirmed.
-   */
-  usage_complete?: boolean;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25287,26 +26161,82 @@ export interface MemoryMaintenanceRun {
  */
 export interface MemoryVaultStatus {
   directory: string;
+  directory_identity?: FileIdentity | null;
   exists: boolean;
   invalid: number;
-  /**
-   * The plain text log of this Vault's finished maintenance runs, once one was written.
-   */
-  maintenance_log?: string | null;
+  last_recall_failure?: MemoryRecallFailure | null;
   rebuilding: boolean;
   recent_changes: MemoryHistory[];
+  schema_version: MemoryDesktopRevision;
   scope: MemoryScope;
   valid: number;
   watcher_error?: string | null;
+  weight_day_recovery?: MemoryWeightDayRecovery | null;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryEventCandidate".
+ * via the `definition` "MemoryRecallFailure".
  */
-export interface MemoryEventCandidate {
-  basis: string;
-  summary: string;
+export interface MemoryRecallFailure {
+  at: UtcTimestamp;
+  code: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryWeightDayRecovery".
+ */
+export interface MemoryWeightDayRecovery {
+  backup_path?: string | null;
+  message: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryEmbeddingChoices".
+ */
+export interface MemoryEmbeddingChoices {
+  local: MemoryLocalEmbeddingChoice[];
+  online: MemoryOnlineEmbeddingChoice[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryLocalEmbeddingChoice".
+ */
+export interface MemoryLocalEmbeddingChoice {
+  bytes: number;
+  files: MemoryLocalEmbeddingFile[];
+  id: string;
+  installed_bytes: number;
+  memory: MemoryLocalEmbeddingMemory;
   title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryLocalEmbeddingFile".
+ */
+export interface MemoryLocalEmbeddingFile {
+  license: string;
+  name: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryLocalEmbeddingMemory".
+ */
+export interface MemoryLocalEmbeddingMemory {
+  loaded_bytes: number;
+  peak_bytes: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryOnlineEmbeddingChoice".
+ */
+export interface MemoryOnlineEmbeddingChoice {
+  binding: ContentHash;
+  calibrated_dimensions: number[];
+  catalog_match: MemoryEmbeddingCatalogMatch;
+  endpoint: string;
+  model: string;
+  profile_id: ModelProfileId;
+  provider: string;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25364,11 +26294,176 @@ export interface MemoryExportHandle {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryInvalidFile".
+ * via the `definition` "MemoryForgetRequest".
  */
-export interface MemoryInvalidFile {
+export interface MemoryForgetRequest {
+  expected_hash: string;
+  id: MemoryId;
+  vault: MemoryVaultRequest;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryForgetResult".
+ */
+export interface MemoryForgetResult {
+  hash: string;
+  id: MemoryId;
+  status: MemoryStatus;
+  undo: MemoryForgetUndo;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryForgetUndo".
+ */
+export interface MemoryForgetUndo {
+  action: MemoryForgetAction;
+  request: MemoryForgetRequest;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryForgottenListRequest".
+ */
+export interface MemoryForgottenListRequest {
+  after?: string | null;
+  vault: MemoryVaultRequest;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryForgottenNote".
+ */
+export interface MemoryForgottenNote {
+  /**
+   * Imported files can predate the first record of a forget operation.
+   */
+  forgotten_at?: UtcTimestamp | null;
+  hash: string;
+  id: MemoryId;
   path: string;
-  reason: string;
+  restore_to: MemoryStatus;
+  title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryForgottenPage".
+ */
+export interface MemoryForgottenPage {
+  after?: string | null;
+  notes: MemoryForgottenNote[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportConfirm".
+ */
+export interface MemoryImportConfirm {
+  /**
+   * @maxItems 10000
+   */
+  exclude: number[];
+  /**
+   * @maxItems 10000
+   */
+  include: number[];
+  task_id: ArtifactId;
+  vault: MemoryVaultRequest;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportEntry".
+ */
+export interface MemoryImportEntry {
+  created_at?: UtcTimestamp | null;
+  credentials: boolean;
+  duplicate: boolean;
+  index: number;
+  issue?: string | null;
+  name: string;
+  selected: boolean;
+  similar: boolean;
+  time_unknown: boolean;
+  title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportOrigin".
+ */
+export interface MemoryImportOrigin {
+  content_hash: string;
+  filename: string;
+  task_id: ArtifactId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportPick".
+ */
+export interface MemoryImportPick {
+  kind: MemoryImportKind;
+  vault: MemoryVaultRequest;
+}
+/**
+ * The selected absolute paths originate in the authenticated Main process.
+ *
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportPrepare".
+ */
+export interface MemoryImportPrepare {
+  kind: MemoryImportKind;
+  /**
+   * @minItems 1
+   * @maxItems 10000
+   */
+  paths: [string, ...string[]];
+  vault: MemoryVaultRequest;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportProject".
+ */
+export interface MemoryImportProject {
+  name: string;
+  workspace_id: WorkspaceId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportProjects".
+ */
+export interface MemoryImportProjects {
+  projects: MemoryImportProject[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportQuery".
+ */
+export interface MemoryImportQuery {
+  after?: number | null;
+  vault: MemoryVaultRequest;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportSnapshot".
+ */
+export interface MemoryImportSnapshot {
+  task?: MemoryImportView | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportView".
+ */
+export interface MemoryImportView {
+  entries: MemoryImportEntry[];
+  imported: number;
+  next_after?: number | null;
+  phase: MemoryImportPhase;
+  selected: number;
+  task_id: ArtifactId;
+  total: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportTaskRequest".
+ */
+export interface MemoryImportTaskRequest {
+  task_id: ArtifactId;
+  vault: MemoryVaultRequest;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25382,22 +26477,23 @@ export interface MemoryLinkInput {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryMaintenanceOutput".
+ * via the `definition` "MemoryLocalEmbeddingRequest".
  */
-export interface MemoryMaintenanceOutput {
-  candidates: MemoryCandidate[];
-  events: MemoryEventCandidate[];
-  schema_version: number;
+export interface MemoryLocalEmbeddingRequest {
+  model_id: string;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryMaintenanceResult".
+ * via the `definition` "MemoryLocalEmbeddingStatus".
  */
-export interface MemoryMaintenanceResult {
-  created: number;
-  events: number;
-  ignored: number;
-  updated: number;
+export interface MemoryLocalEmbeddingStatus {
+  has_installation: boolean;
+  issue?: string | null;
+  issue_file?: string | null;
+  model_id?: string | null;
+  received_bytes: number;
+  state: MemoryLocalEmbeddingState;
+  total_bytes: number;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25416,6 +26512,15 @@ export interface MemoryReceipt {
   path: string;
   scope: MemoryScope;
   title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryOnlineEmbedding".
+ */
+export interface MemoryOnlineEmbedding {
+  binding: ContentHash;
+  dimensions: number;
+  profile_id: ModelProfileId;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25471,6 +26576,17 @@ export interface MemoryRepairResult {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryReplacementReference".
+ */
+export interface MemoryReplacementReference {
+  id: MemoryId;
+  path: string;
+  status: MemoryStatus;
+  title: string;
+  version: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryScopeInput".
  */
 export interface MemoryScopeInput {
@@ -25507,6 +26623,31 @@ export interface MemorySearchInput {
 export interface MemorySearchResult {
   hits: MemorySearchHit[];
   incomplete: boolean;
+  withheld_for_credentials?: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemorySearchToolHit".
+ */
+export interface MemorySearchToolHit {
+  excerpt: string;
+  hash: string;
+  metadata: MemoryMetadata;
+  path: string;
+  scope: MemoryScope;
+  score: number;
+  semantic_similarity?: number | null;
+  superseded_by?: MemoryReplacementReference[];
+  title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemorySearchToolResult".
+ */
+export interface MemorySearchToolResult {
+  hits: MemorySearchToolHit[];
+  incomplete: boolean;
+  withheld_for_credentials?: number;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25528,8 +26669,24 @@ export interface MemorySessionConsentView {
  * via the `definition` "MemorySettings".
  */
 export interface MemorySettings {
-  automatic_maintenance: boolean;
-  event_retention_days: number;
+  assist_recall?: boolean;
+  global_auto_recall?: boolean;
+  native_association?: NativeAssociationSettings;
+  semantic_endpoint_binding?: ContentHash | null;
+  semantic_mode?: 'off' | 'local' | 'online';
+  semantic_model?: MemorySemanticModel | null;
+  semantic_online_model?: MemoryOnlineEmbedding | null;
+}
+export interface NativeAssociationSettings {
+  associated_recall?: boolean;
+  auto_tags?: boolean;
+  cross_vault_link_owner?: 'project' | 'global';
+  ordinary_rare_words?: boolean;
+  search_related?: boolean;
+  search_related_per_result?: number;
+  search_related_total?: number;
+  similar_memory_policy?: 'block_create' | 'annotate_write';
+  weighted_recall?: boolean;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25550,11 +26707,381 @@ export interface MemorySettingsUpdate {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryShownNote".
+ */
+export interface MemoryShownNote {
+  hash: string;
+  history: MemoryHistory[];
+  note: MemoryDocument;
+  path: string;
+  provenance?: MemoryProvenance | null;
+  reference: string;
+  structured_evidence?: StructuredEvidenceView | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemorySimilarReference".
+ */
+export interface MemorySimilarReference {
+  closest_existing_passage: string;
+  closest_new_passage: string;
+  reference: string;
+  score: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryStandingListRequest".
+ */
+export interface MemoryStandingListRequest {
+  after?: string | null;
+  vault: MemoryVaultRequest;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryStandingNote".
+ */
+export interface MemoryStandingNote {
+  enabled: boolean;
+  hash: string;
+  id: MemoryId;
+  path: string;
+  status: MemoryStatus;
+  title: string;
+  withheld_for_credentials?: boolean | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryStandingPage".
+ */
+export interface MemoryStandingPage {
+  after?: string | null;
+  notes: MemoryStandingNote[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryStandingSetRequest".
+ */
+export interface MemoryStandingSetRequest {
+  enabled: boolean;
+  expected_hash: string;
+  id: MemoryId;
+  vault: MemoryVaultRequest;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryStateInput".
  */
 export interface MemoryStateInput {
   scope: MemoryScope;
   targets: MemoryTarget[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryStructuredMutationResult".
+ */
+export interface MemoryStructuredMutationResult {
+  entries: MemoryReceipt[];
+  structured_evidence_issues?: StructuredEvidenceIssue[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StructuredEvidenceIssue".
+ */
+export interface StructuredEvidenceIssue {
+  field: string;
+  memory_id: MemoryId;
+  reason: StructureIssueReason;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryTestAssociationChunk".
+ */
+export interface MemoryTestAssociationChunk {
+  span_end: number;
+  span_start: number;
+  text: string;
+  token_count: number;
+  vector: number[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryTestAssociationNote".
+ */
+export interface MemoryTestAssociationNote {
+  chunks: MemoryTestAssociationChunk[];
+  over_limit: boolean;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryTestAssociationRecording".
+ */
+export interface MemoryTestAssociationRecording {
+  dimensions: number;
+  notes: MemoryTestAssociationNote[];
+  space_id: ContentHash;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryTestAssociationRequest".
+ */
+export interface MemoryTestAssociationRequest {
+  expected_revision: number;
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  notes:
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryTestEmbedRequest".
+ */
+export interface MemoryTestEmbedRequest {
+  expected_revision: number;
+  kind: MemoryTestEmbedKind;
+  /**
+   * @minItems 1
+   * @maxItems 16
+   */
+  texts:
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryTestEmbedResponse".
+ */
+export interface MemoryTestEmbedResponse {
+  identity: MemoryTestEmbeddingIdentity;
+  /**
+   * @minItems 1
+   * @maxItems 16
+   */
+  vectors:
+    | [number[]]
+    | [number[], number[]]
+    | [number[], number[], number[]]
+    | [number[], number[], number[], number[]]
+    | [number[], number[], number[], number[], number[]]
+    | [number[], number[], number[], number[], number[], number[]]
+    | [number[], number[], number[], number[], number[], number[], number[]]
+    | [number[], number[], number[], number[], number[], number[], number[], number[]]
+    | [number[], number[], number[], number[], number[], number[], number[], number[], number[]]
+    | [
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+      ]
+    | [
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+      ]
+    | [
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+      ]
+    | [
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+      ]
+    | [
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+      ]
+    | [
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+      ]
+    | [
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+        number[],
+      ];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryTestEmbeddingIdentity".
+ */
+export interface MemoryTestEmbeddingIdentity {
+  catalog_model_id: string;
+  catalog_provider_id: string;
+  dimensions: number;
+  endpoint_fingerprint: ContentHash;
+  max_input_bytes: number;
+  model: string;
+  space_id: ContentHash;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -25573,6 +27100,7 @@ export interface MemoryTimelineEntry {
   category?: string | null;
   cursor: string;
   event: MemoryHistory;
+  import_source?: MemoryImportOrigin | null;
   session_name_at_write?: string | null;
 }
 /**
@@ -25635,6 +27163,13 @@ export interface MemoryUpdateItem {
   recall_weight?: number | null;
   related_ids?: MemoryId[] | null;
   status?: MemoryStatus | null;
+  /**
+   * Add when the body names a concrete person, team, service, file, code symbol or a scheduled
+   * or dated event. The structured_evidence paragraph gives its shape and rules.
+   */
+  structured_evidence?: {
+    [k: string]: any | undefined;
+  };
   supersedes_ids?: MemoryId[] | null;
   tags?: string[] | null;
   target: MemoryTarget;
@@ -25647,6 +27182,18 @@ export interface MemoryValidation {
   invalid: MemoryInvalidFile[];
   rebuilding: boolean;
   valid: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryVectorCoverage".
+ */
+export interface MemoryVectorCoverage {
+  covered: number;
+  failure?: MemoryRecallFailure | null;
+  pending: boolean;
+  space_id?: ContentHash | null;
+  total: number;
+  withheld: number;
 }
 /**
  * A file outside the workspace that this conversation names by its full path, in one of its
@@ -25730,6 +27277,132 @@ export interface ModelProviderConnectionsRequest {
   default_endpoint_id?: EndpointId | null;
   expected_revision: ExpectedRevision;
   provider_id: ProviderId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeAssociationSettings".
+ */
+export interface NativeAssociationSettings1 {
+  associated_recall?: boolean;
+  auto_tags?: boolean;
+  cross_vault_link_owner?: 'project' | 'global';
+  ordinary_rare_words?: boolean;
+  search_related?: boolean;
+  search_related_per_result?: number;
+  search_related_total?: number;
+  similar_memory_policy?: 'block_create' | 'annotate_write';
+  weighted_recall?: boolean;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryCreateInput".
+ */
+export interface NativeMemoryCreateInput {
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  items: [NativeMemoryCreateItem, ...NativeMemoryCreateItem[]];
+  scope?: any;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryCreateItem".
+ */
+export interface NativeMemoryCreateItem {
+  body: string;
+  changes?: string | null;
+  confidence?: any;
+  confirm_new?: boolean;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryMutation".
+ */
+export interface NativeMemoryMutation {
+  issue?: string | null;
+  item: number;
+  note?: MemoryShownNote | null;
+  reference?: string | null;
+  similar?: MemorySimilarReference[];
+  state: NativeMemoryMutationState;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryMutationResult".
+ */
+export interface NativeMemoryMutationResult {
+  entries: NativeMemoryMutation[];
+  notices?: string[];
+  scope: MemoryScope;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryReadInput".
+ */
+export interface NativeMemoryReadInput {
+  target: NativeMemorySelector;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemorySearchHit".
+ */
+export interface NativeMemorySearchHit {
+  excerpt: string;
+  hash: string;
+  metadata: MemoryMetadata;
+  path: string;
+  reference: string;
+  related?: MemoryAssociationReference[];
+  scope: MemoryScope;
+  score: number;
+  semantic_similarity?: number | null;
+  superseded_by?: MemoryReplacementReference[];
+  title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemorySearchResult".
+ */
+export interface NativeMemorySearchResult {
+  hits: NativeMemorySearchHit[];
+  incomplete: boolean;
+  notice?: string | null;
+  withheld_for_credentials?: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryTargets".
+ */
+export interface NativeMemoryTargets {
+  scope?: any;
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  targets: [string, ...string[]];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryUpdateInput".
+ */
+export interface NativeMemoryUpdateInput {
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  items: [NativeMemoryUpdateItem, ...NativeMemoryUpdateItem[]];
+  scope?: any;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "NativeMemoryUpdateItem".
+ */
+export interface NativeMemoryUpdateItem {
+  body?: string | null;
+  confidence?: any;
+  reference: string;
+  status?: NativeMemoryStatus | null;
 }
 /**
  * The actor a Native session consent is bound to, and the range it covers.
@@ -26350,6 +28023,35 @@ export interface PeerManageRequest {
   action: PeerManageAction;
   session_id?: SessionId | null;
   view?: 'all' | 'active' | 'settings';
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "PersonalInstructionsRestore".
+ */
+export interface PersonalInstructionsRestore {
+  expected_hash?: ContentHash | null;
+  previous_hash: ContentHash;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "PersonalInstructionsSave".
+ */
+export interface PersonalInstructionsSave {
+  content: string;
+  expected_hash?: ContentHash | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "PersonalInstructionsView".
+ */
+export interface PersonalInstructionsView {
+  can_edit: boolean;
+  content?: string | null;
+  directory: string;
+  directory_identity?: FileIdentity | null;
+  hash?: ContentHash | null;
+  issue?: PersonalInstructionsIssue | null;
+  previous_hash?: ContentHash | null;
 }
 /**
  * Someone on a chat platform the user lets reach Aura through one of the plugin's channels.
@@ -28122,15 +29824,23 @@ export interface StorageOverview {
    * A move asked for and waiting for the next start.
    */
   requested?: StorageMoveRequest | null;
+  /**
+   * What the data takes by what it is for, every kind once; together `data.bytes`.
+   */
+  uses: StorageUse[];
 }
 /**
  * The data's folder: the one it was moved to, or the default data folder.
  */
 export interface StoragePlace {
   /**
-   * What a move would copy from it, or what the folder holds, in bytes.
+   * What it takes on disk, in bytes.
    */
   bytes: number;
+  /**
+   * The room left on its disk, in bytes; absent when the disk does not say.
+   */
+  free?: number | null;
   path: string;
 }
 /**
@@ -28139,10 +29849,24 @@ export interface StoragePlace {
  */
 export interface StoragePlace1 {
   /**
-   * What a move would copy from it, or what the folder holds, in bytes.
+   * What it takes on disk, in bytes.
    */
   bytes: number;
+  /**
+   * The room left on its disk, in bytes; absent when the disk does not say.
+   */
+  free?: number | null;
   path: string;
+}
+/**
+ * What one kind of data takes on disk.
+ *
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "StorageUse".
+ */
+export interface StorageUse {
+  bytes: number;
+  kind: StorageUseKind;
 }
 /**
  * Aura closes so the launcher starts it again and does the move first; a development run has
@@ -28630,6 +30354,14 @@ export interface UiSettings {
   background_motion?: BackgroundMotion;
   default_terminal: DefaultTerminal;
   /**
+   * The canvases are drawn at the screen's own rate; off keeps them to 30 frames a second.
+   */
+  high_frame_rate?: boolean;
+  /**
+   * The memory page draws itself in when it opens and when another canvas opens.
+   */
+  memory_entrance?: boolean;
+  /**
    * The plugin whose theme the window uses; none is Aura's own.
    */
   plugin_theme?: string | null;
@@ -28675,6 +30407,86 @@ export interface V2KernelFixture {
   dispatch: DispatchRequest;
   grant: AuthorizationGrant;
   result: ExecutionResult;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VectorEndpoint".
+ */
+export interface VectorEndpoint {
+  endpoint: string;
+  endpoint_id: EndpointId;
+  provider: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VectorEndpoints".
+ */
+export interface VectorEndpoints {
+  endpoints: VectorEndpoint[];
+  issue?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VectorModelChoice".
+ */
+export interface VectorModelChoice {
+  calibrated_dimensions: number[];
+  calibration_key_prefix: string;
+  default_dimensions?: number | null;
+  dimensions_choices: number[];
+  dimensions_max?: number | null;
+  dimensions_min?: number | null;
+  model: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VectorModelSettings".
+ */
+export interface VectorModelSettings {
+  issue?: string | null;
+  revision?: number | null;
+  semantic_model: MemorySemanticModel;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VectorModelSettingsUpdate".
+ */
+export interface VectorModelSettingsUpdate {
+  expected_revision: number;
+  semantic_model: MemorySemanticModel;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VectorModels".
+ */
+export interface VectorModels {
+  endpoint: VectorEndpoint;
+  models: VectorModelChoice[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VectorModelsRequest".
+ */
+export interface VectorModelsRequest {
+  endpoint_id: EndpointId;
+  manual_model?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VectorProbeRequest".
+ */
+export interface VectorProbeRequest {
+  dimensions?: number | null;
+  endpoint_id: EndpointId;
+  model: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "VectorProbeResult".
+ */
+export interface VectorProbeResult {
+  dimensions: number;
+  elapsed_ms: number;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema

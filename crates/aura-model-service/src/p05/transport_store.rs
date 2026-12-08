@@ -142,6 +142,12 @@ impl PersistentTransportStore {
         operation_context: &TransportOperationContext,
     ) -> Result<(ArtifactOwnerRef, ArtifactScope), ModelTransportError> {
         match operation_context {
+            TransportOperationContext::MemoryEmbedding { .. }
+            | TransportOperationContext::MemoryEmbeddingTarget { .. } => {
+                Err(persistence_error(aura_persistence::PersistenceError::InvalidRequest(
+                    "embedding responses are derived vectors".to_owned(),
+                )))
+            }
             TransportOperationContext::AgentModelAttempt { model_step_id, .. } => {
                 let session_id =
                     self.agent_owner_resolver.session_for_model_step(*model_step_id)?;

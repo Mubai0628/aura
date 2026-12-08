@@ -165,12 +165,17 @@ test('L10.13 bubbles fit their words, a finished process folds, switching keeps 
     await wordsShown(page);
     await ring.click();
     // In a narrower window the model's whole name shows while it has room (no fixed 95px cut).
-    await width(app, 1100);
+    // The right workspace stays open beside the conversation, so at 1100px the row no longer
+    // holds every word and shows its icons; 1250px is narrower than before and still has room.
+    await width(app, 1250);
     await wordsShown(page);
     const name = page.locator('.model-select [data-adaptive-label]');
-    expect(
-      await name.evaluate((label) => label.scrollWidth - label.clientWidth),
-    ).toBeLessThanOrEqual(0);
+    const label = await name.evaluate((element) => ({
+      cut: element.scrollWidth - element.clientWidth,
+      shown: element.clientWidth,
+    }));
+    expect(label.cut).toBeLessThanOrEqual(0);
+    expect(label.shown).toBeGreaterThan(95);
     await width(app, 1400);
 
     // Item 1: switching conversations reads the permission every time, without a failure notice.
@@ -193,6 +198,11 @@ test('L10.13 bubbles fit their words, a finished process folds, switching keeps 
     // empty title, which the sidebar shows as 新会话.
     await rows.filter({ hasText: '新会话' }).first().click();
     await expect(page.locator('.agent-turn')).toHaveCount(4);
+    // A turn out of sight keeps its last size while a divider is dragged; the newest, in sight as
+    // they come, are laid out at once.
+    const held = (turn: Element) => getComputedStyle(turn).contentVisibility;
+    expect(await page.locator('.agent-turn').first().evaluate(held)).toBe('auto');
+    expect(await page.locator('.agent-turn').last().evaluate(held)).toBe('visible');
     const footer = page.locator('.agent-turn').last().locator(':scope > .agent-turn-footer');
     await footer.getByRole('button', { name: '新建分支' }).click();
     const started = Date.now();

@@ -250,6 +250,15 @@ async fn a_revoked_checkpoint_does_not_hide_events_the_fallback_did_not_cover() 
             Ok(())
         }).expect("write fixture checkpoint with unavailable authority");
     }
+    let config = crate::r03_tests::success(&runtime, "memory.settings.get", json!({})).await;
+    let mut settings = config["settings"].clone();
+    settings["global_auto_recall"] = json!(false);
+    crate::r03_tests::success(
+        &runtime,
+        "memory.settings.update",
+        json!({"expected_revision":config["revision"],"settings":settings}),
+    )
+    .await;
     let current = start(&runtime, session, model, "Continue the local task.").await;
     waiting::wait(&runtime, &current, completed).await;
     let requests = provider.requests.lock().expect("provider request log");

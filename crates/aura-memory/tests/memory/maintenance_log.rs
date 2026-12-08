@@ -1,5 +1,5 @@
 //! Each finished maintenance run is one line in a plain text log beside the Vault's records,
-//! for the owner to read in Aura or in any editor; the project Vault names the file.
+//! retained for users who have historical run records.
 use crate::support;
 use aura_domain_common::{RuntimeInstanceId, SessionId, UtcTimestamp};
 use aura_memory::*;
@@ -23,6 +23,7 @@ fn run(
         input_tokens: 120,
         output_tokens: 30,
         usage_complete: true,
+        structured_evidence_issues: vec![],
         started_at: UtcTimestamp::now(),
         finished_at: finished.then(UtcTimestamp::now),
     }
@@ -33,11 +34,11 @@ fn log_of(f: &Fixture) -> std::path::PathBuf {
 }
 
 #[test]
-fn a_finished_run_is_one_line_in_the_log_and_the_vault_names_the_file() {
+fn historical_runs_remain_readable_after_removal_from_the_desktop_projection() {
     let f = Fixture::project();
     let runtime = RuntimeInstanceId::new();
     let log = log_of(&f);
-    assert!(f.vault.desktop_status().expect("status").maintenance_log.is_none(), "no log yet");
+    assert!(!log.exists(), "no historical log yet");
 
     let mut first = run("first", runtime, MemoryMaintenanceState::Running);
     f.vault.record_maintenance_run(&first).expect("running");
@@ -60,9 +61,11 @@ fn a_finished_run_is_one_line_in_the_log_and_the_vault_names_the_file() {
     assert!(lines[1].contains("已跳过") && lines[1].contains("只读会话未整理"), "{text}");
     assert!(lines[1].contains("用量未确认"), "{text}");
 
-    let named = f.vault.desktop_status().expect("status").maintenance_log.expect("named");
-    assert!(!named.starts_with(r"\\?\"), "{named}");
-    assert!(named.ends_with(r"memory.records\maintenance.log"), "{named}");
+    let snapshot =
+        serde_json::to_value(f.vault.desktop_status().expect("status")).expect("projection");
+    assert_eq!(snapshot["schema_version"], 2);
+    assert!(snapshot.get("maintenance_log").is_none());
+    assert_eq!(std::fs::read_to_string(log).expect("retained file"), text);
 }
 
 #[test]

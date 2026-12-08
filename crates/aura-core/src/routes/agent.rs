@@ -115,7 +115,7 @@ pub(crate) async fn dispatch(
                 .terminal_request(state.options.runtime_instance_id, queue.clone(), request)
                 .await;
         }
-        // 设置 → 环境, → 网络与浏览器 and → 系统 → 存储. They start nothing a model can reach.
+        // 设置 → 通用, → 高级功能 and → 存储. They start nothing a model can reach.
         if aura_core_base::settings_routes::serves(&request.method) {
             let (settings, persistence) =
                 (services._settings.clone(), services.persistence.clone());
@@ -135,7 +135,7 @@ pub(crate) async fn dispatch(
             .await
             .map_err(|_| anyhow::anyhow!(SETTINGS_INTERRUPTED))?;
         }
-        // 设置 → 网络与浏览器 → Chrome, shared tabs and the @ menu's. Nothing a model can reach.
+        // 设置 → 高级功能 → Chrome, shared tabs and the @ menu's. Nothing a model can reach.
         if request.method.starts_with("chrome.") {
             let command = request.command_invocation_id;
             return aura_chrome_service::chrome_control::dispatch(
@@ -146,7 +146,7 @@ pub(crate) async fn dispatch(
             )
             .await;
         }
-        // 设置 → 电脑操控 and a conversation's 正在操控. They start nothing a model can reach.
+        // 设置 → 高级功能 and a conversation's 正在操控. They start nothing a model can reach.
         if request.method.starts_with("computer.") {
             let (method, params) = (request.method.as_str(), request.params.clone());
             let execution = Arc::clone(&services.agent()?.execution);

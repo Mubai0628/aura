@@ -53,7 +53,7 @@ export const customModelsPathIssue = (
   modelsPath: string,
 ): string | undefined => {
   if (discoveryMode !== 'custom' || modelsPath.startsWith('/')) return undefined;
-  return '模型目录请求路径必须以 / 开头，例如 /models';
+  return '列表路径要以 / 开头，例如 /models';
 };
 
 const isPositiveInteger = (value: number): boolean => Number.isSafeInteger(value) && value > 0;
@@ -78,7 +78,7 @@ export const endpointEditorValidationIssues = ({
 }: EndpointEditorValidationInput): EndpointEditorValidationIssue[] => {
   const issues: EndpointEditorValidationIssue[] = [];
   if (!hasLocalProvider) {
-    issues.push({ field: 'form', message: '请先创建可配置的本地 Provider' });
+    issues.push({ field: 'form', message: '请先添加这个提供商' });
   }
   if (connectionName.trim().length === 0) {
     issues.push({ field: 'display_name', message: '请输入连接名称' });
@@ -102,7 +102,7 @@ export const endpointEditorValidationIssues = ({
     });
   }
   if (baseUrl.trim().length === 0) {
-    issues.push({ field: 'base_url', message: '请输入 Base URL' });
+    issues.push({ field: 'base_url', message: '请输入地址' });
   }
   for (const parameter of urlParameters) {
     const value = Object.hasOwn(parameterValues, parameter.name)
@@ -131,30 +131,30 @@ export const endpointEditorValidationIssues = ({
     if (chatInstructionRole === '') {
       issues.push({
         field: 'chat_instruction_role',
-        message: 'OpenAI Chat Completions 必须选择 Chat Instruction Role',
+        message: '请选择指令角色',
       });
     }
     if (chatOutputTokenField === '') {
       issues.push({
         field: 'chat_output_token_field',
-        message: 'OpenAI Chat Completions 必须选择 Output Token Field',
+        message: '请选择输出字段',
       });
     }
   }
   for (const [field, value, message] of [
-    ['connect_ms', connectMs, 'Connect Timeout 必须是大于 0 的整数'],
-    ['first_event_ms', firstEventMs, 'First Event Timeout 必须是大于 0 的整数'],
-    ['stream_idle_ms', streamIdleMs, 'Stream Idle Timeout 必须是大于 0 的整数'],
+    ['connect_ms', connectMs, '连接超时要是大于 0 的整数'],
+    ['first_event_ms', firstEventMs, '首字超时要是大于 0 的整数'],
+    ['stream_idle_ms', streamIdleMs, '停顿超时要是大于 0 的整数'],
   ] as const) {
     if (!isPositiveInteger(value)) issues.push({ field, message });
   }
   if (totalMs !== '' && !isPositiveInteger(totalMs)) {
-    issues.push({ field: 'total_ms', message: 'Total Timeout 必须留空或填写大于 0 的整数' });
+    issues.push({ field: 'total_ms', message: '总时限要留空或是大于 0 的整数' });
   }
   if (!isPositiveInteger(maxParallelRequests)) {
     issues.push({
       field: 'max_parallel_model_requests',
-      message: 'Endpoint 并发上限必须是大于 0 的整数',
+      message: '同时请求要是大于 0 的整数',
     });
   }
   return issues;

@@ -30,8 +30,11 @@
   font-size: 12px;
 }
 
-.computer-controlling-all {
-  justify-self: start;
+.computer-controlling-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .computer-controlling [role='alert'] {

@@ -77,7 +77,7 @@ fn health_reports_the_snapshot_actually_saved() {
     let saved = facade
         .update(ConfigModule::Memory, 1, |values| {
             // Gave Memory real fields; a valid one keeps this test about health.
-            values.insert("automatic_maintenance".to_owned(), json!(false));
+            values.insert("global_auto_recall".to_owned(), json!(false));
         })
         .expect("save a newer Memory snapshot");
     let health = facade.health(ConfigModule::Memory);
@@ -94,7 +94,7 @@ fn health_reports_an_accepted_external_reload() {
     let facade = SettingsFacade::open(paths.clone()).expect("initial settings");
     fs::write(
         paths.config_path(ConfigModule::Memory),
-        b"schema_version = 1\nrevision = 4\nautomatic_maintenance = false\n",
+        b"schema_version = 1\nrevision = 4\nglobal_auto_recall = false\n",
     )
     .expect("write an external valid revision");
     assert!(facade.reload(ConfigModule::Memory).expect("reload the newer revision"));

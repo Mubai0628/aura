@@ -1,4 +1,7 @@
 pub(crate) use aura_context_domain::printable_context_text;
+
+pub const PERSONAL_INSTRUCTIONS_SOURCE: &str = "personal.agents.v1";
+pub const STANDING_MEMORY_SOURCE: &str = "memory.standing.v1";
 use std::collections::BTreeMap;
 
 use aura_context_domain::{
@@ -82,7 +85,7 @@ pub fn assemble_context_sections(
         return Err(ContextSectionError::NonModelVisibleSource);
     }
     let mut instruction_sources = BTreeMap::new();
-    for kind in instruction_section_order() {
+    for kind in LogicalInstructionKind::ORDER {
         let section_kind = context_kind(kind);
         let fragments =
             inputs.get(&section_kind).map(|input| input.fragments.as_slice()).unwrap_or(&[]);
@@ -90,6 +93,10 @@ pub fn assemble_context_sections(
             kind,
             fragments
                 .iter()
+                .filter(|fragment| {
+                    section_kind != ContextSectionKind::WorkspaceAgentsInstructions
+                        || workspace_instruction_kind(fragment) == kind
+                })
                 .map(|fragment| CanonicalInstructionSource {
                     content: printable_context_text(&fragment.content).into_owned(),
                     source_event_ids: source_event_ids(&fragment.source_ref),
@@ -104,11 +111,10 @@ pub fn assemble_context_sections(
         envelope.canonical_text,
     )
     .map_err(|_| ContextSectionError::Serializer)?;
-    let instruction_blocks = instruction_envelope
-        .ordered_blocks
-        .iter()
-        .map(|block| (context_kind(block.kind), block.content.clone()))
-        .collect::<BTreeMap<_, _>>();
+    let mut instruction_blocks = BTreeMap::<_, Vec<&str>>::new();
+    for block in &instruction_envelope.ordered_blocks {
+        instruction_blocks.entry(context_kind(block.kind)).or_default().push(&block.content);
+    }
 
     let mut sections = Vec::with_capacity(ContextSectionKind::PHYSICAL_ORDER.len());
     let mut egress_fragments = Vec::new();
@@ -120,11 +126,11 @@ pub fn assemble_context_sections(
             privacy_class: ContextPrivacyClass::ModelVisible,
         });
         let is_empty_marker = input.fragments.is_empty();
-        let canonical_content = instruction_blocks
-            .get(&kind)
-            .cloned()
-            .map(Ok)
-            .unwrap_or_else(|| serialize_non_instruction_section(kind, &input.fragments))?;
+        let canonical_content =
+            instruction_blocks
+                .get(&kind)
+                .map(|blocks| Ok(blocks.join("\n")))
+                .unwrap_or_else(|| serialize_non_instruction_section(kind, &input.fragments))?;
         let character_count = u64::try_from(canonical_content.chars().count())
             .map_err(|_| ContextSectionError::SizeOverflow)?;
         let byte_count = u64::try_from(canonical_content.len())
@@ -236,17 +242,15 @@ fn source_event_ids(source: &ContextSourceRef) -> Vec<EventId> {
     }
 }
 
-const fn instruction_section_order() -> [LogicalInstructionKind; 8] {
-    [
-        LogicalInstructionKind::Core,
-        LogicalInstructionKind::Permission,
-        LogicalInstructionKind::ToolSummary,
-        LogicalInstructionKind::WorkspaceAgents,
-        LogicalInstructionKind::HistoricalSnapshot,
-        LogicalInstructionKind::AgentMode,
-        LogicalInstructionKind::Hook,
-        LogicalInstructionKind::TaskState,
-    ]
+fn workspace_instruction_kind(fragment: &ContextFragment) -> LogicalInstructionKind {
+    if let ContextSourceRef::RuntimeState { state_kind, .. } = &fragment.source_ref {
+        match state_kind.as_str() {
+            PERSONAL_INSTRUCTIONS_SOURCE => return LogicalInstructionKind::PersonalInstructions,
+            STANDING_MEMORY_SOURCE => return LogicalInstructionKind::StandingMemory,
+            _ => {}
+        }
+    }
+    LogicalInstructionKind::WorkspaceAgents
 }
 
 const fn context_kind(kind: LogicalInstructionKind) -> ContextSectionKind {
@@ -254,7 +258,9 @@ const fn context_kind(kind: LogicalInstructionKind) -> ContextSectionKind {
         LogicalInstructionKind::Core => ContextSectionKind::CoreSystemPrompt,
         LogicalInstructionKind::Permission => ContextSectionKind::PermissionAndSecurity,
         LogicalInstructionKind::ToolSummary => ContextSectionKind::LoadedToolSchemas,
-        LogicalInstructionKind::WorkspaceAgents => ContextSectionKind::WorkspaceAgentsInstructions,
+        LogicalInstructionKind::PersonalInstructions
+        | LogicalInstructionKind::WorkspaceAgents
+        | LogicalInstructionKind::StandingMemory => ContextSectionKind::WorkspaceAgentsInstructions,
         LogicalInstructionKind::HistoricalSnapshot => ContextSectionKind::HistoricalSnapshotSummary,
         LogicalInstructionKind::AgentMode => ContextSectionKind::AgentModePrompt,
         LogicalInstructionKind::Hook => ContextSectionKind::HookInjections,

@@ -1,0 +1,13 @@
+[package]
+name = "aura-memory-canvas-core"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aura-memory-association-core = { path = "../aura-memory-association-core" }
+serde.workspace = true
+serde_json.workspace = true

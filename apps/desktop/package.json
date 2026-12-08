@@ -1,6 +1,6 @@
 {
   "name": "@aura/desktop",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "main": "dist/electron-main/main.js",
@@ -10,11 +10,11 @@
     "build:native": "node ../../scripts/build-main-pipe.mjs",
     "build:renderer": "vite build",
     "dev": "node ../../scripts/dev-v2.mjs --desktop-profile",
-    "dev:prepare": "cross-env RUSTFLAGS=\"-C target-feature=+crt-static -C link-arg=/Brepro\" cargo build --locked -p aura-core -p aura-command-runner -p aura-execution-helper -p aura-execution-maintainer -p aura-sandbox-host -p aura-egress-proxy -p aura-elevated-helper -p aura-desktop-control && node ../../scripts/prepare-dev-release.mjs && node ../../scripts/dev-execution-preflight.mjs",
+    "dev:prepare": "cross-env RUSTFLAGS=\"-C target-feature=+crt-static -C link-arg=/Brepro\" cargo build --locked -p aura-core -p aura-command-runner -p aura-execution-helper -p aura-execution-maintainer -p aura-sandbox-host -p aura-egress-proxy -p aura-memory-embedding-worker -p aura-elevated-helper -p aura-desktop-control && node ../../scripts/prepare-dev-release.mjs && node ../../scripts/dev-execution-preflight.mjs",
     "dev:electron": "corepack pnpm build:electron && node ../../scripts/dev/prepare-renderer.mjs && cross-env NODE_USE_ENV_PROXY=1 AURA_ALLOW_DEV_COMPONENT_MISMATCH=1 electron .",
     "dev:renderer": "vite --host 127.0.0.1 --port 5175 --strictPort",
     "package:dir": "node ../../scripts/package-desktop.mjs",
-    "test:e2e": "cargo build -p aura-core -p aura-sandbox-host -p aura-egress-proxy -p aura-elevated-helper -p aura-chrome-host -p aura-desktop-control &&node ../../scripts/verify-p08-production-surface.mjs core && cargo build -p aura-core -p aura-tool-fixtures -p aura-sandbox-host -p aura-egress-proxy -p aura-elevated-helper --bins --features aura-core/p08-contract-driver && cross-env AURA_E2E_BUILD=1 corepack pnpm build && node ../../scripts/verify-p08-production-surface.mjs desktop && cross-env NODE_USE_ENV_PROXY=1 playwright test",
+    "test:e2e": "cargo build -p aura-core -p aura-sandbox-host -p aura-egress-proxy -p aura-memory-embedding-worker -p aura-elevated-helper -p aura-chrome-host -p aura-desktop-control &&node ../../scripts/verify-p08-production-surface.mjs core && cargo build -p aura-core -p aura-tool-fixtures -p aura-sandbox-host -p aura-egress-proxy -p aura-memory-embedding-worker -p aura-elevated-helper --bins --features aura-core/p08-contract-driver && cross-env AURA_E2E_BUILD=1 corepack pnpm build && node ../../scripts/verify-p08-production-surface.mjs desktop && cross-env NODE_USE_ENV_PROXY=1 playwright test",
     "test:unit": "vitest run --configLoader native --pool=threads --maxWorkers=6",
     "typecheck": "tsc --project tsconfig.electron.json --noEmit && tsc --project tsconfig.renderer.json --noEmit && tsc --project tsconfig.tools.json --noEmit && tsc --project tsconfig.e2e.json --noEmit"
   },

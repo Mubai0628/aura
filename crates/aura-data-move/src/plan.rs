@@ -24,7 +24,7 @@ const CACHES: [&str; 8] = [
     "ShaderCache",
 ];
 
-const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+pub(crate) const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,6 +51,19 @@ pub struct Item {
     pub files: u64,
 }
 
+impl Item {
+    /// Whether `name`, directly under `from`, stays where it is.
+    pub(crate) fn stays(&self, name: &str) -> bool {
+        self.skip.iter().any(|skipped| skipped.eq_ignore_ascii_case(name))
+    }
+}
+
+/// What moves, not measured yet, and what it leaves behind.
+pub(crate) struct Moving {
+    pub items: Vec<Item>,
+    old_copies: Vec<PathBuf>,
+}
+
 /// Everything one move does.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MovePlan {
@@ -69,6 +82,32 @@ pub struct MovePlan {
 /// The move from `current` (resolved, with global memory) to `target` (the same places worked
 /// out for the destination). `production` says whether global memory moves with the data.
 pub fn plan(current: &Locations, target: &Locations, production: bool) -> io::Result<MovePlan> {
+    let Moving { mut items, old_copies } = moving(current, target, production)?;
+    let mut longest = 0;
+    let mut bytes = 0;
+    for item in &mut items {
+        let measured = measure(item)?;
+        item.bytes = measured.bytes;
+        item.files = measured.files;
+        bytes += measured.bytes;
+        let below = item_root_length(item, target);
+        longest = longest.max(below + measured.longest);
+    }
+    Ok(MovePlan {
+        from: current.location.clone(),
+        destination: target.location.clone(),
+        items,
+        old_copies,
+        bytes,
+        longest,
+    })
+}
+
+pub(crate) fn moving(
+    current: &Locations,
+    target: &Locations,
+    production: bool,
+) -> io::Result<Moving> {
     let mut items = Vec::new();
     let mut old_copies = Vec::new();
     let at_default = current.location.is_none();
@@ -153,30 +192,7 @@ pub fn plan(current: &Locations, target: &Locations, production: bool) -> io::Re
     if let Some(location) = &current.location {
         old_copies.push(location.clone());
     }
-    let mut longest = 0;
-    let mut bytes = 0;
-    for item in &mut items {
-        let measured = measure(item)?;
-        item.bytes = measured.bytes;
-        item.files = measured.files;
-        bytes += measured.bytes;
-        let below = item_root_length(item, target);
-        longest = longest.max(below + measured.longest);
-    }
-    Ok(MovePlan {
-        from: current.location.clone(),
-        destination: target.location.clone(),
-        items,
-        old_copies,
-        bytes,
-        longest,
-    })
-}
-
-/// What a move from `current` copies, in bytes: the data, Core's log, the window profile without
-/// its caches and, for the released product, global memory.
-pub fn data_size(current: &Locations, production: bool) -> io::Result<u64> {
-    Ok(plan(current, current, production)?.bytes)
+    Ok(Moving { items, old_copies })
 }
 
 /// What `folder` holds, in bytes, as far as it can be read; links are not followed.
@@ -261,7 +277,7 @@ fn measure(item: &Item) -> io::Result<Measured> {
 
 /// Whether the entry `name` (directly under the item's folder when `top`) moves.
 pub(crate) fn copied(item: &Item, name: &str, top: bool) -> bool {
-    if top && item.skip.iter().any(|skipped| skipped.eq_ignore_ascii_case(name)) {
+    if top && item.stays(name) {
         return false;
     }
     !(item.skip_caches && CACHES.iter().any(|cache| cache.eq_ignore_ascii_case(name)))

@@ -1,3 +1,5 @@
+import { AppIcon } from '../app-icons';
+import { Stone } from '../ui/Stone';
 import { memberPhase, needsUser } from './agent-team-words';
 import { useAgentTeam } from './team-store';
 
@@ -23,9 +25,9 @@ export function AgentTeamActivity({
           {working ? `${working} 个在运行` : '没有在运行的'} · 共 {members.length} 个
           {asking ? ` · ${asking} 个要你处理` : ''}
         </span>
-        <button className="activity-link" onClick={onOpen} type="button">
-          查看
-        </button>
+        <Stone label="查看" onClick={onOpen}>
+          <AppIcon name="eye" />
+        </Stone>
       </div>
     </section>
   );

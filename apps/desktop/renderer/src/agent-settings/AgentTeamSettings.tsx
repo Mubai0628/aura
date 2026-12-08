@@ -5,11 +5,10 @@ import type {
 } from '@aura/contracts/generated';
 import { useEffect, useState } from 'react';
 import { userMessage } from '../agent-session/user-message';
-import { AgentTeamPermissionsForm } from './AgentTeamPermissionsForm';
-import { AgentTeamLimitsForm } from './AgentTeamLimitsForm';
-import { PeerCollaborationSettings } from './PeerCollaborationSettings';
-import { toDraft, type Draft } from './team-limits-form';
-import './agent-team-settings.css';
+import { PageAlert, SettingsPage, Tiles } from '../ui/SettingsPage';
+import { PeerTile } from './PeerTile';
+import { TeamLimitsTile } from './TeamLimitsTile';
+import { TeamPermissionsTile } from './TeamPermissionsTile';
 
 const UNREADABLE = '读不到多 Agent 的设置，请重试。';
 const NOT_SAVED = '多 Agent 的设置没有保存，请重试。';
@@ -24,113 +23,97 @@ const readSettings = async (): Promise<Read> => {
   }
 };
 
+/**
+ * 设置 → 多 Agent: how many sub-agents run and how far each may go, what they may do, and what
+ * sessions may hand each other. Each change is saved at once.
+ */
 export function AgentTeamSettings({ coreReady }: { coreReady: boolean }) {
   const [view, setView] = useState<AgentTeamSettingsView>();
-  const [draft, setDraft] = useState<Draft>();
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const show = (next: AgentTeamSettingsView, keepLimits = false) => {
-    setView(next);
-    if (!keepLimits) setDraft(toDraft(next.limits));
+  const show = (read: Read) => {
+    if ('view' in read) {
+      setView(read.view);
+      setProblem(undefined);
+      setUncertain(false);
+    } else setProblem(read.problem);
   };
   useEffect(() => {
     if (!coreReady) return;
     let live = true;
     void readSettings().then((read) => {
-      if (!live) return;
-      if ('view' in read) {
-        setView(read.view);
-        setDraft(toDraft(read.view.limits));
-        setProblem(undefined);
-        setUncertain(false);
-      } else setProblem(read.problem);
+      if (live) show(read);
     });
     return () => {
       live = false;
     };
   }, [coreReady]);
-  const retry = async () => {
-    const read = await readSettings();
-    if ('view' in read) {
-      show(read.view);
-      setProblem(undefined);
-      setUncertain(false);
-    } else setProblem(read.problem);
-  };
-  const save = async (limits: AgentTeamLimits, permissions?: AgentTeamPermissions) => {
-    if (view === undefined || busy || uncertain || !coreReady) return;
+  const save = async (change: {
+    limits?: AgentTeamLimits;
+    permissions?: AgentTeamPermissions;
+  }): Promise<boolean> => {
+    if (view === undefined || busy || uncertain || !coreReady) return false;
     setBusy(true);
     try {
       const result = await window.aura.v1.setAgentTeamSettings({
-        limits,
-        ...(permissions === undefined ? {} : { permissions }),
+        limits: view.limits,
+        ...change,
         expected_revision: view.revision,
       });
       if (result.ok) {
-        show(result.value, permissions !== undefined);
-        setProblem(undefined);
-        return;
+        show({ view: result.value });
+        return true;
       }
+      // Changed elsewhere: the page shows what is saved now, and still says why this did not go in.
+      if (result.error.message.includes('agents.limits_changed')) show(await readSettings());
       setProblem(userMessage(result.error, NOT_SAVED));
-      if (result.error.message.includes('agents.limits_changed')) {
-        const again = await readSettings();
-        if ('view' in again) show(again.view);
-      }
+      return false;
     } catch {
       setProblem(UNCONFIRMED);
       setUncertain(true);
+      return false;
     } finally {
       setBusy(false);
     }
   };
-  const ready = coreReady && view !== undefined && draft !== undefined && !busy && !uncertain;
+  const disabled = !coreReady || view === undefined || busy || uncertain;
   return (
-    <div className="settings-page agent-team-settings">
-      <div className="settings-content-heading">
-        <div>
-          <h2>多 Agent</h2>
-        </div>
-      </div>
+    <SettingsPage title="多 Agent">
       {coreReady ? null : (
-        <p className="settings-status-line" role="status">
-          Core 尚未就绪，多 Agent 设置暂不可用。
+        <p className="page-note" role="status">
+          Aura Core 还没有就绪，现在不能修改。
         </p>
       )}
-      <AgentTeamLimitsForm
-        view={view}
-        draft={draft}
-        disabled={!ready}
-        onDraft={setDraft}
-        onSave={(limits) => void save(limits)}
-        onDefault={() => {
-          if (view) void save(view.defaults);
-        }}
-      />
-      <PeerCollaborationSettings coreReady={coreReady} />
-      <AgentTeamPermissionsForm
-        defaults={view?.permission_defaults}
-        disabled={!ready}
-        onSave={(permissions) => {
-          if (view) void save(view.limits, permissions);
-        }}
-        permissions={view?.permissions}
+      <Tiles
+        left={
+          <TeamLimitsTile disabled={disabled} view={view} onSave={(limits) => save({ limits })} />
+        }
+        right={
+          <TeamPermissionsTile
+            defaults={view?.permission_defaults}
+            disabled={disabled}
+            permissions={view?.permissions}
+            onSave={(permissions) => void save({ permissions })}
+          />
+        }
+        third={<PeerTile coreReady={coreReady} />}
       />
       {problem ? (
-        <p className="settings-status-line" role="alert">
+        <PageAlert>
           {problem}
           {view === undefined || uncertain ? (
             <button
-              className="button is-small"
+              className="button"
               disabled={busy}
-              onClick={() => void retry()}
               type="button"
+              onClick={() => void readSettings().then(show)}
             >
-              {uncertain ? '重新读取' : '重试'}
+              重新读取
             </button>
           ) : null}
-        </p>
+        </PageAlert>
       ) : null}
-    </div>
+    </SettingsPage>
   );
 }

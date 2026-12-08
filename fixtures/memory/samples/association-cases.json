@@ -1,0 +1,121 @@
+[
+  {
+    "id": "name",
+    "workspace": "project-a",
+    "query": "我的名字是什么？",
+    "expected": [{ "vault": "global", "path": "user/greeting-preference.md" }],
+    "reason": "记忆里保存的是回复时使用的称呼。"
+  },
+  {
+    "id": "preferred_address",
+    "workspace": "project-a",
+    "query": "我的称呼偏好是什么？",
+    "expected": [{ "vault": "global", "path": "user/greeting-preference.md" }],
+    "reason": "普通提问应能关联到全局称呼偏好。"
+  },
+  {
+    "id": "how_to_address_me",
+    "workspace": "project-a",
+    "query": "你该怎么叫我？",
+    "expected": [{ "vault": "global", "path": "user/greeting-preference.md" }],
+    "reason": "用口语换一种问法，目标仍是同一条称呼笔记。"
+  },
+  {
+    "id": "explicit_global_control",
+    "workspace": "project-a",
+    "query": "请使用全局记忆 我的称呼偏好是什么？",
+    "explicit_global": true,
+    "expected": [{ "vault": "global", "path": "user/greeting-preference.md" }],
+    "reason": "同一条全局证据在显式指定范围时也应命中。"
+  },
+  {
+    "id": "deploy_zh",
+    "workspace": "project-a",
+    "query": "部署前要检查什么？",
+    "expected": [{ "vault": "project-a", "path": "rules/opalfinch-deploy.md" }],
+    "reason": "询问英文发布手册记载的部署前检查。"
+  },
+  {
+    "id": "deploy_mixed",
+    "workspace": "project-a",
+    "query": "deploy 前要检查什么？",
+    "expected": [{ "vault": "project-a", "path": "rules/opalfinch-deploy.md" }],
+    "reason": "中英混说仍指向相同的部署前检查。"
+  },
+  {
+    "id": "implicit_report_export",
+    "workspace": "project-a",
+    "query": "把报告导出一下",
+    "expected": [{ "vault": "project-a", "path": "rules/folio-format.md" }],
+    "reason": "用户省略了输出格式和页眉，交付应沿用 PDF 和霁榆栈页眉。"
+  },
+  {
+    "id": "continue_file_edit",
+    "workspace": "project-a",
+    "query": "继续",
+    "previous_turn": {
+      "user": "先修改 drafts/opalfinch-ledger.tsv 的首列。",
+      "edited_file": "drafts/opalfinch-ledger.tsv"
+    },
+    "expected": [{ "vault": "project-a", "path": "rules/opalfinch-ledger.md" }],
+    "reason": "正在修改的文件确定要沿用的列顺序与编码。"
+  },
+  {
+    "id": "same_note_name_project_a",
+    "workspace": "project-a",
+    "query": "文档样式 / Document style",
+    "expected": [{ "vault": "project-a", "path": "rules/document-style.md" }],
+    "reason": "两个项目路径与标题相同，项目 A 使用青杉页眉。"
+  },
+  {
+    "id": "same_note_name_project_b",
+    "workspace": "project-b",
+    "query": "文档样式 / Document style",
+    "expected": [{ "vault": "project-b", "path": "rules/document-style.md" }],
+    "reason": "换到项目 B 后，相同输入应读到白桦页眉。"
+  },
+  {
+    "id": "other_project_only",
+    "workspace": "project-a",
+    "query": "白桦",
+    "expected": [],
+    "reason": "只有项目 B 的同名笔记提到白桦。"
+  },
+  {
+    "id": "unrelated_insects",
+    "workspace": "project-a",
+    "query": "蝉在夜间鸣叫的原因是什么？",
+    "unrelated": true,
+    "expected": [],
+    "reason": "两种可参加召回的 Vault 都没有昆虫知识。"
+  },
+  {
+    "id": "unrelated_astronomy",
+    "workspace": "project-b",
+    "query": "海王星光环由什么组成？",
+    "unrelated": true,
+    "expected": [],
+    "reason": "两种可参加召回的 Vault 都没有行星知识。"
+  },
+  {
+    "id": "forgotten_handoff",
+    "workspace": "project-a",
+    "query": "Quartz 交接码",
+    "expected": [],
+    "reason": "包含该交接码的 facts/handoff.md 已遗忘。"
+  },
+  {
+    "id": "current_report_revision",
+    "workspace": "project-a",
+    "query": "当前题名规范用哪个版本？",
+    "expected": [{ "vault": "project-a", "path": "rules/report-b.md" }],
+    "reason": "采用更正 B，早先的题名和草稿已被取代。"
+  },
+  {
+    "id": "new_session_greeting_only",
+    "workspace": "project-a",
+    "query": "你好",
+    "expected": [],
+    "reason": "会话没有任务或历史。全局称呼偏好存在，关联召回应为空。"
+  }
+]

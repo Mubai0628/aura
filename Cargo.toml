@@ -49,6 +49,7 @@ members = [
     "crates/aura-approval",
     "crates/aura-artifact-contract",
     "crates/aura-config",
+    "crates/aura-personal-instructions",
     "crates/aura-context-domain",
     "crates/aura-context-runtime",
     "crates/aura-context-tools",
@@ -85,7 +86,11 @@ members = [
     "crates/aura-model-adapter-anthropic",
     "crates/aura-model-fixtures",
     "crates/aura-memory-domain",
+    "crates/aura-memory-canvas-core",
+    "crates/aura-memory-association-core",
     "crates/aura-memory",
+    "crates/aura-memory-embedding",
+    "crates/aura-memory-embedding-worker",
     "crates/aura-secret-scanner",
     "crates/aura-network-control",
     "crates/aura-net-tools",
@@ -113,7 +118,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 rust-version = "1.97.1"
 

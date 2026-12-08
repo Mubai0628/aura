@@ -130,12 +130,13 @@ fn attempts(runtime: &crate::RuntimeState) -> Vec<TransportAttemptRecord> {
     let mut q = j
         .database
         .connection()
-        .prepare("SELECT payload FROM transport_attempts ORDER BY id")
+        .prepare("SELECT id FROM transport_attempts ORDER BY id")
         .expect("persisted recovery fixture and evidence");
     q.query_map([], |r| r.get::<_, String>(0))
         .expect("persisted recovery fixture and evidence")
         .map(|r| {
-            serde_json::from_str(&r.expect("persisted recovery fixture and evidence"))
+            let id = r.expect("attempt ID").parse().expect("valid attempt ID");
+            aura_persistence_v2::model::agent_transport::attempt(j.database.connection(), id)
                 .expect("persisted recovery fixture and evidence")
         })
         .collect()

@@ -4,6 +4,7 @@ pub fn finish_compaction_command(
     tx: &Transaction<'_>,
     step_id: ModelStepId,
     at: UtcTimestamp,
+    publish_inspection: impl FnOnce() -> StoreResult<()>,
 ) -> StoreResult<bool> {
     let step = turns::step(tx, step_id)?;
     let run = turns::load_run(tx, step.agent_run_id)?;
@@ -30,6 +31,7 @@ pub fn finish_compaction_command(
         "当前没有需要压缩的历史，已保留现有会话背景。"
     };
     let previous = lineage::load(tx, turn.lineage_id)?;
+    publish_inspection()?;
     // The preparation slot never dispatched a normal model request. Close it with no invented
     // model response, then complete the command's own lineage using the durable summary receipt.
     let mut unused = step.clone();

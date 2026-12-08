@@ -8,6 +8,9 @@ use aura_persistence_v2::{
 };
 use rusqlite::Connection;
 
+mod term_counts;
+mod tool_window;
+
 fn inventory(c: &Connection) -> Vec<(String, String)> {
     c.prepare("SELECT type,name FROM sqlite_master ORDER BY type,name")
         .expect("schema")
@@ -43,19 +46,73 @@ fn mixed_length_queries_find_old_short_terms_and_synonyms_in_the_body()
             hash: "sample".into(),
             note: Some(MemoryDocument { metadata, body: body.into() }),
             invalid_reason: None,
+            stamp: None,
         }
     };
     let mut files = vec![note("first.md".into(), "# 资料\n手册里有封面和题名。", true)];
     files.extend((0..140).map(|i| note(format!("new-{i}.md"), "# 其他\n无关", false)));
     index.replace_all(&files)?;
     let request = MemorySearch { query: "unmatched 封面 题名".into(), ..Default::default() };
-    let hits = index.search_related(&request)?.hits;
+    let ranked = |index: &MemoryIndex, request: &MemorySearch| {
+        let terms = aura_persistence_v2::retrieval::QueryTerms::new(&request.query).with_synonyms();
+        index.ranked_candidates(request, &terms, 64)
+    };
+    let hits = ranked(&index, &request)?;
     assert_eq!(hits.first().map(|hit| hit.path.as_str()), Some("first.md"));
     let synonym = MemorySearch { query: "指南".into(), ..Default::default() };
-    assert_eq!(index.search_related(&synonym)?.hits[0].path, "first.md");
+    assert_eq!(ranked(&index, &synonym)?[0].path, "first.md");
     index.update_files(&[note("first.md".into(), "# 资料\n更新后的无关文字。", false)], &[])?;
-    assert!(index.search_related(&request)?.hits.is_empty());
-    assert!(index.search_related(&synonym)?.hits.is_empty());
+    assert!(ranked(&index, &request)?.is_empty());
+    assert!(ranked(&index, &synonym)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn ranked_search_reaches_eligible_notes_past_a_filtered_prefix()
+-> Result<(), Box<dyn std::error::Error>> {
+    use aura_memory_domain::{MemoryDocument, MemoryMetadata, MemoryScope, MemoryStatus};
+    use aura_persistence_v2::{
+        memory::{IndexedFile, MemorySearch},
+        retrieval::QueryTerms,
+    };
+    let temp = tempfile::tempdir()?;
+    let mut index = MemoryIndex::open(&temp.path().join("owned.db"), "vault", VaultScope::Global)?;
+    let files = (0..180)
+        .map(|ordinal| {
+            let eligible = ordinal >= 170;
+            let mut metadata = MemoryMetadata::new(
+                MemoryScope::Global,
+                if eligible { "facts" } else { "notes" }.into(),
+            );
+            if !eligible {
+                metadata.status = MemoryStatus::Archived;
+            }
+            IndexedFile {
+                path: format!("example-{ordinal:03}.md"),
+                hash: format!("fixture-{ordinal:03}"),
+                note: Some(MemoryDocument {
+                    metadata,
+                    body: "# Signature\nEqual lexical weight.".into(),
+                }),
+                invalid_reason: None,
+                stamp: None,
+            }
+        })
+        .collect::<Vec<_>>();
+    index.replace_all(&files)?;
+    let search = MemorySearch {
+        query: "Signature".into(),
+        category: Some("facts".into()),
+        ..Default::default()
+    };
+    let candidates = index.ranked_candidates(&search, &QueryTerms::new(&search.query), 16)?;
+    assert_eq!(candidates.len(), 10);
+    assert!(candidates.iter().all(|hit| hit.path.as_str() >= "example-170.md"));
+    let expected = candidates.iter().map(|c| &c.path).collect::<Vec<_>>();
+    for _ in 0..2 {
+        let tool = index.ranked_tool_candidates(&search, &QueryTerms::new(&search.query), 16)?;
+        assert_eq!(tool.iter().map(|c| &c.path).collect::<Vec<_>>(), expected);
+    }
     Ok(())
 }
 
@@ -80,44 +137,111 @@ fn cache_schema_version_tracks_memory_sql() {
         .to_string();
     assert_eq!(
         (CACHE_SCHEMA_VERSION, digest.as_str()),
-        (2, "4ae52805c4ad015ab0dce02d51d95a228d9c3fd89de5d7fe0652307ccd62f52b"),
+        (8, "8a454a09aaf31f5cec118c43f5706c5adf0d37a662c9c21b059dc17ededeb53a"),
         "bump CACHE_SCHEMA_VERSION together with memory.sql"
     );
 }
 
 #[test]
-fn a_v1_vault_upgrades_its_index_only_after_checking_ownership()
+fn owned_old_caches_are_discarded_only_after_checking_the_vault_and_scope()
 -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
-    let path = temp.path().join("old.db");
     let workspace_id = WorkspaceId::new();
     let scope = VaultScope::Project { workspace_id };
-    let db = Connection::open(&path)?;
-    db.execute_batch(include_str!("../../src/memory.sql"))?;
-    db.execute_batch("CREATE VIRTUAL TABLE memory_fts USING fts5(relative_path UNINDEXED,title,body,tokenize='trigram');
-                      PRAGMA user_version=1; INSERT INTO memory_fts VALUES('old.md','old','早期的题名');")?;
-    db.execute(
-        "INSERT INTO memory_vaults VALUES('right',1,'project',?1,NULL,'ready')",
-        [workspace_id.to_string()],
-    )?;
-    db.execute("INSERT INTO memory_history(record_hash,relative_path,action,actor,title,at) VALUES('record','old.md','edit','user','old','2026-01-01')", [])?;
+    for version in [1, 2, 3, 4] {
+        let path = temp.path().join(format!("old-{version}.db"));
+        let db = Connection::open(&path)?;
+        db.execute_batch(
+            "CREATE TABLE memory_vaults(vault_id TEXT,scope TEXT,workspace_id TEXT);
+             CREATE TABLE memory_entries(relative_path TEXT,content_hash TEXT);
+             INSERT INTO memory_entries VALUES ('stale.md','obsolete');",
+        )?;
+        db.execute(
+            "INSERT INTO memory_vaults VALUES('right','project',?1)",
+            [workspace_id.to_string()],
+        )?;
+        db.pragma_update(None, "user_version", version)?;
+        drop(db);
+        assert!(MemoryIndex::open(&path, "wrong", scope).is_err());
+        assert!(MemoryIndex::open(&path, "right", VaultScope::Global).is_err());
+        assert!(
+            MemoryIndex::open(
+                &path,
+                "right",
+                VaultScope::Project { workspace_id: WorkspaceId::new() },
+            )
+            .is_err()
+        );
+        let db = Connection::open(&path)?;
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?,
+            version
+        );
+        assert_eq!(
+            db.query_row("SELECT relative_path FROM memory_entries", [], |r| r
+                .get::<_, String>(0))?,
+            "stale.md",
+        );
+        drop(db);
+        let rebuilt = MemoryIndex::open(&path, "right", scope)?;
+        assert!(rebuilt.files()?.is_empty());
+        let db = Connection::open(&path)?;
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?,
+            CACHE_SCHEMA_VERSION
+        );
+    }
+    let orphan = temp.path().join("unowned-v4.db");
+    let db = Connection::open(&orphan)?;
+    db.execute_batch("CREATE TABLE memory_entries(relative_path TEXT); PRAGMA user_version=4;")?;
     drop(db);
-    assert!(MemoryIndex::open(&path, "wrong", scope).is_err());
-    let db = Connection::open(&path)?;
-    assert_eq!(db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?, 1);
-    drop(db);
-    drop(MemoryIndex::open(&path, "right", scope)?);
-    let db = Connection::open(&path)?;
-    let file: String = db.query_row(
-        "SELECT relative_path FROM memory_fts WHERE memory_fts MATCH 'short_terms:\"_题名\"'",
-        [],
-        |r| r.get(0),
-    )?;
-    assert_eq!(file, "old.md");
+    assert!(MemoryIndex::open(&orphan, "right", scope).is_err());
     assert_eq!(
-        db.query_row("SELECT record_hash FROM memory_history", [], |r| r.get::<_, String>(0))?,
-        "record"
+        Connection::open(&orphan)?
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?,
+        4
     );
+    Ok(())
+}
+
+#[test]
+fn body_hash_and_alias_rows_follow_the_entry_revision() -> Result<(), Box<dyn std::error::Error>> {
+    use aura_memory_domain::{MemoryDocument, MemoryMetadata, MemoryScope};
+    use aura_persistence_v2::memory::{IndexedFile, IndexedFileStamp};
+    use aura_persistence_v2::retrieval::QueryTerms;
+
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("notes.db");
+    let mut index = MemoryIndex::open(&path, "fixture", VaultScope::Global)?;
+    let body = "# Export\n交付清单又称 Release Manifest。\n";
+    let note = |path: &str, body: String| IndexedFile {
+        path: path.into(),
+        hash: format!("revision-{path}"),
+        note: Some(MemoryDocument {
+            metadata: MemoryMetadata::new(MemoryScope::Global, "notes".into()),
+            body,
+        }),
+        invalid_reason: None,
+        stamp: Some(IndexedFileStamp { size: 230, modified_ns: Some(800) }),
+    };
+    index
+        .replace_all(&[note("lf.md", body.into()), note("crlf.md", body.replace('\n', "\r\n"))])?;
+    let terms = QueryTerms::new("交付清单");
+    assert_eq!(index.candidate_aliases("lf.md", &terms)?, vec!["Release Manifest"]);
+    let db = Connection::open(&path)?;
+    let bodies: u32 =
+        db.query_row("SELECT count(DISTINCT body_hash) FROM memory_entries", [], |row| row.get(0))?;
+    assert_eq!(bodies, 1);
+    let stamps: u32 = db.query_row(
+        "SELECT count(*) FROM memory_entries WHERE file_size=230 AND file_mtime=800",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(stamps, 2);
+    index.update_files(&[note("lf.md", "# Unrelated update\n".into())], &["crlf.md".into()])?;
+    assert!(index.candidate_aliases("lf.md", &terms)?.is_empty());
+    let aliases: u32 = db.query_row("SELECT count(*) FROM memory_aliases", [], |row| row.get(0))?;
+    assert_eq!(aliases, 0);
     Ok(())
 }
 

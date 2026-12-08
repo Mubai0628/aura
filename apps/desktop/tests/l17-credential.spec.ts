@@ -240,9 +240,9 @@ test('plugin secret reaches Windows credentials and its service, stays out of lo
     }
     const updated = await pluginSettings(page);
     const details = await pluginDialog(page, pluginRow(updated, name), name);
-    await details.getByRole('button', { name: '卸载', exact: true }).click();
-    await page
-      .getByRole('alertdialog', { name: `卸载 ${name}` })
+    await details.getByRole('button', { name: `卸载 ${name}`, exact: true }).click();
+    await details
+      .getByRole('group', { name: `卸载 ${name}？` })
       .getByRole('button', { name: '卸载', exact: true })
       .click();
     await expect.poll(() => credentials(owner, [...seen], 'inspect')).toBe(0);

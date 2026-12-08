@@ -1,9 +1,6 @@
-//! `aura.db` keeps what nothing reads again: a write-ahead log that a big write left large, a text
-//! index whose replaced entries were never merged away, every version of the model catalog, and the
-//! pages all of these left free. A normal exit writes the log back and empties it, and notes a run
-//! owed when enough of the file is free or in use beyond the last run; the run before the next start
-//! (the launcher's `aura-core --store-slim`) rewrites the index, keeps only the current catalog and
-//! rebuilds the file.
+//! A normal exit writes back the log and notes eligible cleanup. Startup
+//! maintenance retires old workspace text and superseded projections and
+//! catalog versions, then gives free pages back to the disk when appropriate.
 #![allow(clippy::unwrap_used)]
 
 use std::{
@@ -18,7 +15,9 @@ use tempfile::TempDir;
 
 mod catalog;
 mod exit;
+mod projection_retention;
 mod rebuild;
+mod retired_runtime;
 mod text_index;
 
 const MIB: u64 = 1024 * 1024;

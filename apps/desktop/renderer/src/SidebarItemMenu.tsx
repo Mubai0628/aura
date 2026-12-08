@@ -1,7 +1,8 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { AppIcon } from './app-icons';
 import { copyText } from './clipboard';
-import { ModalDialog } from './ModalDialog';
+import { QuestionDialog } from './ui/QuestionDialog';
+import { SmallDialog } from './ui/SmallDialog';
 import { useDismissablePopover } from './useDismissablePopover';
 import type { SessionNavigationItem, WorkspaceNavigationItem } from './app-shell-types';
 import { removeComposerDraft } from './agent-session/composer-drafts';
@@ -61,11 +62,7 @@ export function SidebarItemMenu({
       setOpen(true);
     }
   });
-  const titleId = useId();
   const local = session?.id.startsWith('draft_');
-  const close = () => {
-    if (!busy) setDialog(undefined);
-  };
   const rename = async () => {
     if (!session || !title.trim() || busy) return;
     setBusy(true);
@@ -213,78 +210,50 @@ export function SidebarItemMenu({
           {error && <p role="alert">{error}</p>}
         </div>
       )}
-      {(dialog === 'rename' || dialog === 'workspace' || dialog === 'discard') && (
-        <ModalDialog className="sidebar-edit-dialog" titleId={titleId} onClose={close}>
-          <header className="modal-header">
-            <h2 id={titleId}>
-              {dialog === 'rename'
-                ? '重命名会话'
-                : dialog === 'discard'
-                  ? '删除这份草稿？'
-                  : workspace.name}
-            </h2>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="关闭"
-              disabled={busy}
-              onClick={close}
-            >
-              <AppIcon name="close" />
-            </button>
-          </header>
-          {dialog === 'rename' ? (
-            <form
-              className="sidebar-dialog-body"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void rename();
-              }}
-            >
-              <label>
-                会话名称
-                <input
-                  value={title}
-                  maxLength={200}
-                  onChange={(event) => setTitle(event.target.value)}
-                />
-              </label>
-              {error && <p role="alert">{error}</p>}
-              <div className="sidebar-dialog-actions">
-                <button type="button" onClick={close} disabled={busy}>
-                  取消
-                </button>
-                <button type="submit" disabled={busy || !title.trim()}>
-                  {busy ? '正在保存…' : '保存'}
-                </button>
-              </div>
-            </form>
-          ) : dialog === 'discard' ? (
-            <div className="sidebar-dialog-body">
-              <p>草稿中的未发送文字将被删除。</p>
-              <div className="sidebar-dialog-actions">
-                <button type="button" onClick={close}>
-                  保留
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    removeComposerDraft(session!.id);
-                    close();
-                  }}
-                >
-                  删除草稿
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="sidebar-dialog-body">
-              <span className="sidebar-field-label">本地文件夹</span>
-              <p className="workspace-directory-value">{workspace.root}</p>
-            </div>
-          )}
-        </ModalDialog>
-      )}
+      {dialog === 'rename' ? (
+        <QuestionDialog
+          typing
+          busy={busy}
+          error={error}
+          ready={Boolean(title.trim())}
+          title="重命名会话"
+          yes="保存"
+          onNo={() => setDialog(undefined)}
+          onYes={() => void rename()}
+        >
+          <input
+            aria-label="会话名称"
+            className="line-field"
+            maxLength={200}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </QuestionDialog>
+      ) : dialog === 'discard' ? (
+        <QuestionDialog
+          no="保留"
+          title="删除这份草稿？"
+          tone="danger"
+          yes="删除草稿"
+          onNo={() => setDialog(undefined)}
+          onYes={() => {
+            removeComposerDraft(session!.id);
+            setDialog(undefined);
+          }}
+        >
+          <p>草稿中的未发送文字将被删除。</p>
+        </QuestionDialog>
+      ) : dialog === 'workspace' ? (
+        <SmallDialog
+          named
+          className="workspace-dialog"
+          title={workspace.name}
+          onClose={() => setDialog(undefined)}
+        >
+          <p className="is-path">{workspace.root}</p>
+        </SmallDialog>
+      ) : null}
       {relocation.question && (
         <RelocateQuestionDialog
           busy={relocation.busy}

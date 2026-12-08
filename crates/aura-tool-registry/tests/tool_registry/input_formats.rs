@@ -176,7 +176,6 @@ fn nested_builtin_formats_and_external_schemas_keep_their_own_semantics() {
     let hash = |hex: &str| json!({"algorithm":"blake3","hex":hex});
     let stale = "a".repeat(60);
     let expected = |h: Value| json!({"expected_kind":"file_hash","hash":h});
-    let target = json!({"kind":"id","id":aura_domain_common::MemoryId::new()});
     let init = json!({"language":"chinese","expected":{"expected_kind":"absent"},"project_structure":"ROOT","commands":{"entries":[]},"coding_style":"style","testing":"tests","commits_and_pull_requests":"commits","guides":[{"name":"guide","title":"Title","body":"Body","expected":expected(hash(&digest))}]});
     let mut root_init = init.clone();
     root_init["expected"] = hash(&digest);
@@ -212,22 +211,6 @@ fn nested_builtin_formats_and_external_schemas_keep_their_own_semantics() {
             json!(digest),
             json!("a".repeat(82)),
             "logical_hash",
-        ),
-        (
-            "memory.update",
-            json!({"scope":"project","items":[{"target":target,"expected_hash":digest}]}),
-            "/items/0/expected_hash",
-            json!(digest),
-            json!("A".repeat(64)),
-            "memory.read",
-        ),
-        (
-            "memory.delete",
-            json!({"scope":"project","items":[{"target":target,"expected_hash":digest}]}),
-            "/items/0/expected_hash",
-            json!(digest),
-            json!("wrong"),
-            "memory.read",
         ),
         (
             "todo.replace",

@@ -6,13 +6,16 @@ const NO_STATE = { 'data-state': undefined };
 
 export function ToggleSwitch({
   checked,
+  describedBy,
   disabled,
   label,
   onCheckedChange,
 }: {
   /** `undefined` while the value is still being read: the switch shows no thumb and is disabled. */
   checked: boolean | undefined;
-  disabled?: boolean;
+  /** The id of the text that explains it. */
+  describedBy?: string | undefined;
+  disabled?: boolean | undefined;
   label: string;
   onCheckedChange: (checked: boolean) => void;
 }) {
@@ -20,6 +23,7 @@ export function ToggleSwitch({
   return (
     <Switch.Root
       aria-busy={unknown || undefined}
+      aria-describedby={describedBy}
       aria-label={label}
       checked={checked ?? false}
       disabled={disabled || unknown}

@@ -5,3 +5,10 @@ CREATE TABLE model_outputs(snapshot_id TEXT PRIMARY KEY REFERENCES model_executi
 CREATE TABLE model_catalog_cache(cache_key TEXT PRIMARY KEY, revision INTEGER NOT NULL CHECK(revision>0), etag TEXT, artifact_id TEXT NOT NULL REFERENCES artifacts(id)) STRICT;
 CREATE TABLE provider_continuation_refs(session_id TEXT PRIMARY KEY REFERENCES sessions(id), snapshot_id TEXT NOT NULL REFERENCES model_execution_snapshots(id), payload TEXT NOT NULL CHECK(json_valid(payload))) STRICT;
 CREATE TABLE provider_tool_call_bindings(snapshot_id TEXT NOT NULL REFERENCES model_execution_snapshots(id), ordinal INTEGER NOT NULL CHECK(ordinal>0), payload TEXT NOT NULL CHECK(json_valid(payload)), PRIMARY KEY(snapshot_id,ordinal)) STRICT;
+CREATE TABLE model_evidence_frames(id INTEGER PRIMARY KEY AUTOINCREMENT, codec INTEGER NOT NULL, raw_length INTEGER NOT NULL CHECK(raw_length>=0), raw_sha256 TEXT NOT NULL, frame BLOB NOT NULL) STRICT;
+CREATE TABLE model_event_evidence(event_id TEXT PRIMARY KEY REFERENCES events(event_id) ON DELETE CASCADE, evidence_id INTEGER NOT NULL REFERENCES model_evidence_frames(id), packed INTEGER NOT NULL CHECK(packed IN(0,1))) STRICT;
+CREATE INDEX model_event_evidence_by_frame ON model_event_evidence(evidence_id);
+CREATE TABLE model_attempt_evidence(attempt_id TEXT PRIMARY KEY REFERENCES transport_attempts(id) ON DELETE CASCADE, evidence_id INTEGER NOT NULL REFERENCES model_evidence_frames(id)) STRICT;
+CREATE INDEX model_attempt_evidence_by_frame ON model_attempt_evidence(evidence_id);
+CREATE TABLE model_packed_manifests(object_hash TEXT PRIMARY KEY REFERENCES artifact_objects(hash) ON DELETE CASCADE, raw_length INTEGER NOT NULL CHECK(raw_length>=0)) STRICT;
+CREATE TABLE model_payload_conversion(id INTEGER PRIMARY KEY CHECK(id=1), phase INTEGER NOT NULL CHECK(phase BETWEEN 0 AND 3), last_key TEXT NOT NULL) STRICT;

@@ -1,87 +1,46 @@
-.active-peer-work {
-  display: grid;
-  gap: 6px;
+/* One or two fit, and their buttons' names may reach past the edge. */
+.active-peer-work[data-long] {
   max-height: min(34vh, 300px);
+  margin-bottom: 4px;
+  padding-right: 4px;
   overflow: auto;
-  padding: 3px 4px;
 }
-.active-peer-entry {
-  display: grid;
+.active-peer-work > .dock-card {
+  margin-bottom: 8px;
+}
+.active-peer-work > [role='alert'] {
+  margin: 0 0 8px;
+  color: var(--danger);
+}
+.peer-budget-form,
+.peer-review-form > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  padding: 10px;
+}
+.active-peer-work :is(input, textarea) {
+  padding: 5px 9px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
-  box-shadow: var(--shadow-xs);
+  color: inherit;
+  font: inherit;
 }
-.active-peer-entry header,
-.active-peer-actions,
-.peer-budget-form {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+.peer-budget-form input {
+  width: 6em;
 }
-.active-peer-status {
-  margin-inline-start: auto;
+.peer-budget-form > [role='alert'],
+.peer-review-form > p {
+  margin: 0;
+  color: var(--danger);
 }
-.active-peer-entry.is-outgoing {
-  container-type: inline-size;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-}
-.active-peer-entry.is-outgoing > header,
-.active-peer-entry.is-outgoing > .active-peer-actions {
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-.active-peer-entry.is-outgoing > header strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.active-peer-entry.is-outgoing > header :is(svg, span),
-.active-peer-entry.is-outgoing > .active-peer-actions button {
-  flex: none;
-  white-space: nowrap;
-}
-.active-peer-entry.is-outgoing > .active-peer-actions {
-  justify-content: safe flex-end;
-  overflow-x: auto;
-  padding: 1px 2px 2px;
-}
-@container (width < 200px) {
-  .active-peer-entry.is-outgoing > header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 3px 6px;
-  }
-  .active-peer-entry.is-outgoing > header svg {
-    display: none;
-  }
-  .active-peer-entry.is-outgoing > header .active-peer-status {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    margin-inline-start: 0;
-  }
-  .active-peer-entry.is-outgoing > header .active-peer-quota {
-    grid-column: 2;
-    grid-row: 1;
-  }
-}
-.active-peer-entry form:not(.peer-budget-form) {
+.peer-review-form {
   display: grid;
-  justify-items: start;
-  gap: 6px;
+  gap: 8px;
+  padding-bottom: 6px;
 }
-.active-peer-entry textarea {
+.peer-review-form textarea {
   width: 100%;
   min-height: 4rem;
   resize: vertical;
-}
-.active-peer-entry p {
-  margin: 0;
-}
-.peer-budget-form input {
-  width: 7em;
 }

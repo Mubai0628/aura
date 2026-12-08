@@ -63,18 +63,37 @@ test('workspace sidebars resize, collapse, recover preferences, and never overla
           rightSeparator: readRect(selectors.rightSeparator),
         };
       });
-    const expectAdjacentPanes = async () => {
-      const bounds = await paneBounds();
-      expect(bounds.left.x + bounds.left.width).toBeLessThanOrEqual(bounds.leftSeparator.x + 1);
-      expect(bounds.leftSeparator.x + bounds.leftSeparator.width).toBeLessThanOrEqual(
-        bounds.conversation.x + 1,
+    // Read again while a pane is still sliding to its place.
+    const expectAdjacentPanes = () =>
+      expect(async () => {
+        const bounds = await paneBounds();
+        expect(bounds.left.x + bounds.left.width).toBeLessThanOrEqual(bounds.leftSeparator.x + 1);
+        expect(bounds.leftSeparator.x + bounds.leftSeparator.width).toBeLessThanOrEqual(
+          bounds.conversation.x + 1,
+        );
+        expect(bounds.conversation.x + bounds.conversation.width).toBeLessThanOrEqual(
+          bounds.rightSeparator.x + 1,
+        );
+        expect(bounds.rightSeparator.x + bounds.rightSeparator.width).toBeLessThanOrEqual(
+          bounds.right.x + 1,
+        );
+      }).toPass({ timeout: 3_000 });
+    // Where the conversation and the right workspace do not both fit, opening the right
+    // workspace gives it the whole area beside the navigation; the conversation stays mounted
+    // underneath, hidden, until the workspace is closed.
+    const expectFullAreaRightWorkspace = async () => {
+      await expect(window.locator('.workspace-main')).toHaveAttribute(
+        'data-right-expanded',
+        'true',
       );
-      expect(bounds.conversation.x + bounds.conversation.width).toBeLessThanOrEqual(
-        bounds.rightSeparator.x + 1,
-      );
-      expect(bounds.rightSeparator.x + bounds.rightSeparator.width).toBeLessThanOrEqual(
-        bounds.right.x + 1,
-      );
+      await expect(window.locator('.conversation-workspace')).toBeHidden();
+      const main = await window.locator('.workspace-main').boundingBox();
+      const right = await window.locator('.right-workspace').boundingBox();
+      if (main === null || right === null) {
+        throw new Error('The main area and the right workspace must be measurable');
+      }
+      expect(Math.abs(right.x - main.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(right.width - main.width)).toBeLessThanOrEqual(1);
     };
     await expectAdjacentPanes();
 
@@ -152,22 +171,20 @@ test('workspace sidebars resize, collapse, recover preferences, and never overla
     await expect(window.getByRole('complementary', { name: '右侧工作区' })).toHaveCount(0);
     await window.getByRole('button', { name: '展开右侧边栏' }).click();
     await expect(window.getByRole('complementary', { name: '右侧工作区' })).toBeVisible();
-    await expectAdjacentPanes();
-    const narrowConversation = await window.locator('.conversation-workspace').boundingBox();
-    const narrowDock = await window.locator('.conversation-dock').boundingBox();
-    if (narrowConversation === null || narrowDock === null) {
-      throw new Error('Narrow conversation and dock must be measurable');
-    }
-    expect(narrowDock.x).toBeGreaterThanOrEqual(narrowConversation.x);
-    expect(narrowDock.x + narrowDock.width).toBeLessThanOrEqual(
-      narrowConversation.x + narrowConversation.width,
-    );
+    await expectFullAreaRightWorkspace();
     await expect(window.locator('.todo-dock')).toHaveCount(0);
 
+    // A workspace the user opened stays open across widths: beside the conversation once both
+    // fit again, over the whole area when they do not.
     await setCandidateConversationWidth(544);
     await expect(window.getByRole('complementary', { name: '右侧工作区' })).toBeVisible();
+    await expect(window.locator('.workspace-main')).not.toHaveAttribute(
+      'data-right-expanded',
+      'true',
+    );
+    await expectAdjacentPanes();
     await setCandidateConversationWidth(479);
-    await expect(window.getByRole('complementary', { name: '右侧工作区' })).toHaveCount(0);
+    await expectFullAreaRightWorkspace();
 
     await setCandidateConversationWidth(544);
     await expect(window.getByRole('complementary', { name: '右侧工作区' })).toBeVisible();
@@ -181,19 +198,10 @@ test('workspace sidebars resize, collapse, recover preferences, and never overla
     await expect(window.getByRole('complementary', { name: '工作区导航' })).toBeVisible();
     await window.getByRole('button', { name: '展开右侧边栏' }).click();
     await expect(window.getByRole('complementary', { name: '右侧工作区' })).toBeVisible();
-    await expectAdjacentPanes();
-    const squeezedConversation = await window.locator('.conversation-workspace').boundingBox();
-    const squeezedDock = await window.locator('.conversation-dock').boundingBox();
-    if (squeezedConversation === null || squeezedDock === null) {
-      throw new Error('Squeezed conversation and dock must be measurable');
-    }
-    expect(squeezedDock.x).toBeGreaterThanOrEqual(squeezedConversation.x);
-    expect(squeezedDock.x + squeezedDock.width).toBeLessThanOrEqual(
-      squeezedConversation.x + squeezedConversation.width,
-    );
-    const narrowScreenshot = testInfo.outputPath('workspace-three-pane-squeezed.png');
+    await expectFullAreaRightWorkspace();
+    const narrowScreenshot = testInfo.outputPath('workspace-right-full-area-800.png');
     await window.screenshot({ path: narrowScreenshot });
-    await testInfo.attach('Three adjacent panes at the 800px minimum window', {
+    await testInfo.attach('Right workspace over the whole area at the 800px minimum window', {
       contentType: 'image/png',
       path: narrowScreenshot,
     });
@@ -201,6 +209,11 @@ test('workspace sidebars resize, collapse, recover preferences, and never overla
     await application.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1_400, 800);
     });
+    await expect(window.locator('.workspace-main')).not.toHaveAttribute(
+      'data-right-expanded',
+      'true',
+    );
+    await expectAdjacentPanes();
     const wideLeftSeparator = window.getByRole('separator', { name: '调整左侧工作区宽度' });
     const leftWidth = Number(await wideLeftSeparator.getAttribute('aria-valuenow'));
     const leftMinimum = Number(await wideLeftSeparator.getAttribute('aria-valuemin'));

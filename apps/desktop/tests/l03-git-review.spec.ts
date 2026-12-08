@@ -210,7 +210,7 @@ test('review explains old or missing Git and recovers after explicit redetection
     await page.keyboard.press('Control+Shift+G');
     const review = page.getByRole('region', { name: 'Git 审查', exact: true });
     await expect(review).toContainText('本机 Git 版本低于 2.40');
-    await expect(review.getByRole('button', { name: '打开 Git 安装页面' })).toBeVisible();
+    await expect(review.getByRole('button', { name: '打开 Git 安装页' })).toBeVisible();
     const refresh = async () => {
       await review.getByRole('button', { name: '更多审查选项' }).click();
       await review.getByRole('menuitem', { name: '刷新' }).click();
@@ -220,7 +220,7 @@ test('review explains old or missing Git and recovers after explicit redetection
     await expect(review).toContainText('未找到本机 Git');
     await f.select(process.env.AURA_GIT_TEST_BINARY ?? 'C:/Program Files/Git/cmd/git.exe');
     await refresh();
-    await expect(review).toContainText('当前没有未提交的改动。', { timeout: 15_000 });
+    await expect(review).toContainText('没有未提交的改动', { timeout: 15_000 });
   } finally {
     await app.close();
   }

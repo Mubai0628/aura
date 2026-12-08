@@ -6,7 +6,7 @@ import { applyThemeSheet, themeCss } from './theme-css';
 const REFUSED = /^plugins\./u;
 
 /**
- * The theme chosen in 设置 → 环境, while its plugin can give it. It is read again each time the
+ * The theme chosen in 设置 → 通用, while its plugin can give it. It is read again each time the
  * window comes back to the front, so a theme being written shows its changes; when it cannot be
  * used, Aura's own shows.
  */

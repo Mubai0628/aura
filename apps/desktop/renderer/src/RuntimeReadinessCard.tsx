@@ -47,7 +47,7 @@ const causeOf = (reason: string): string =>
     ? '这台电脑暂不支持或还没有准备好'
     : '原因记在 Core 日志里');
 
-const SETTINGS = '设置 → 权限与沙箱';
+const SETTINGS = '设置 → 通用';
 
 /** A service's state, with why it cannot run and where it is prepared or repaired. */
 const backendState = (backend: BackendStatus): string => {
@@ -96,7 +96,7 @@ export function RuntimeReadinessCard() {
             <p>模型配置、文件和历史可用。执行能力在使用时检查权限与环境。</p>
           )}
           {state.value.backends.some((backend) => backend.lifecycle === 'degraded') && (
-            <p>部分执行服务不可用。可在安全设置中查看环境准备状态。</p>
+            <p>部分执行服务不可用，兼容环境的状态在 设置 → 通用。</p>
           )}
           {state.value.backends.some(
             (backend) =>

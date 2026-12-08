@@ -1,12 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type {
-  MemoryDesktopSnapshot,
-  MemoryMutationResult,
-  MemoryMaintenanceRun,
-} from '@aura/contracts/generated';
+import type { MemoryDesktopSnapshot, NativeMemoryMutationResult } from '@aura/contracts/generated';
 import { armReadOnlyWrite } from './s06/setup';
 import { answer, changeMode, finished, launch, pending, submit, absent } from './s06/harness';
 import {
@@ -29,25 +25,8 @@ async function snapshot(page: Page, workspace_id: string): Promise<MemoryDesktop
     return result.value;
   }, workspace_id);
 }
-async function settledRun(
-  page: Page,
-  workspace: string,
-  session: string,
-  state: MemoryMaintenanceRun['state'],
-) {
-  await expect
-    .poll(
-      async () => {
-        const view = await snapshot(page, workspace);
-        return view.recent_runs.find((run) => run.session_id === session && run.state === state)
-          ?.state;
-      },
-      { timeout: 60_000 },
-    )
-    .toBe(state);
-}
 // eslint-disable-next-line no-empty-pattern -- real Electron/Core and TEMP files; scripted loopback model only.
-test('L05 Memory asks in ReadOnly, deletes once, consolidates work, and manages Vaults from settings', async ({}, info) => {
+test('L05 Memory asks in ReadOnly, deletes once, archives without consolidation, and manages Vaults from settings', async ({}, info) => {
   test.setTimeout(300_000);
   const root = await mkdtemp(join(tmpdir(), 'aura-l05-memory-'));
   await info.attach('isolated-data-root', { body: root, contentType: 'text/plain' });
@@ -60,49 +39,23 @@ test('L05 Memory asks in ReadOnly, deletes once, consolidates work, and manages 
       scope: 'project',
       items: [
         {
-          path: 'rules/owner.md',
-          category: 'rules',
           body: '# 项目构建约定\n使用本机临时夹具。',
-          tags: [],
           confidence: 1,
-          importance: 3,
-          recall_weight: 1,
-          related_ids: [],
-          supersedes_ids: [],
-          conflicts_with_ids: [],
         },
       ],
     },
   };
-  let receipt: MemoryMutationResult | undefined;
+  let receipt: NativeMemoryMutationResult | undefined;
   const model = await writeProvider({
     path: 'unused',
     text: '',
-    maintenanceOutput: {
-      schema_version: 1,
-      candidates: [
-        {
-          action: 'create',
-          scope: 'project',
-          path: 'experience/automatic.md',
-          content: {
-            category: 'experience',
-            body: '# 已验证的自动整理\n本机文件写入已完成。',
-            basis: '本轮 fs.write 成功回执',
-            tags: [],
-            confidence: 1,
-            importance: 3,
-          },
-        },
-      ],
-      events: [{ title: '完成临时工作', summary: '已写入结果文件', basis: '真实工具回执' }],
-    },
     planAction(request) {
       const phase = phases.get(request.turn);
       if (phase === 'called') {
         if (action.tool === 'memory.create')
-          receipt = (lastTool(request)?.outcome as { payload?: { value: MemoryMutationResult } })
-            ?.payload?.value;
+          receipt = (
+            lastTool(request)?.outcome as { payload?: { value: NativeMemoryMutationResult } }
+          )?.payload?.value;
         return { tool: null, arguments: {} };
       }
       if (
@@ -151,12 +104,11 @@ test('L05 Memory asks in ReadOnly, deletes once, consolidates work, and manages 
     expect(await absent(join(workspace, '.memories'))).toBe(true);
     await answer(page, session, 'allow_once');
     await finished(page, session);
-    await settledRun(page, workspaceId, session, 'skipped');
-    expect(await readFile(join(workspace, '.memories/rules/owner.md'), 'utf8')).toContain(
-      '项目构建约定',
-    );
+    expect(
+      await readFile(join(workspace, '.memories/experience/项目构建约定.md'), 'utf8'),
+    ).toContain('项目构建约定');
     expect(model.maintenanceRequests).toHaveLength(0);
-    expect(receipt?.entries[0]?.hash).toBeTruthy();
+    expect(receipt?.entries[0]).toMatchObject({ state: 'applied', reference: 'n1' });
     await changeMode(page, session, 'workspace_read_write');
     action = {
       tool: 'fs.write',
@@ -168,25 +120,10 @@ test('L05 Memory asks in ReadOnly, deletes once, consolidates work, and manages 
     };
     await submit(page, session, '执行实际临时工作');
     await finished(page, session);
-    await settledRun(page, workspaceId, session, 'completed');
-    expect(model.maintenanceRequests).toHaveLength(1);
-    expect(await readFile(join(workspace, '.memories/experience/automatic.md'), 'utf8')).toContain(
-      '已验证的自动整理',
-    );
-    expect(await readFile(join(workspace, '.memories/events/recent.md'), 'utf8')).toContain(
-      '完成临时工作',
-    );
+    expect(model.maintenanceRequests).toHaveLength(0);
     action = {
       tool: 'memory.delete',
-      arguments: {
-        scope: 'project',
-        items: [
-          {
-            target: { kind: 'path', path: 'rules/owner.md' },
-            expected_hash: receipt!.entries[0]!.hash,
-          },
-        ],
-      },
+      arguments: { scope: 'project', targets: [receipt!.entries[0]!.reference] },
     };
     await submit(page, session, '删除先前项目约定');
     const deletion = await pending(page, session);
@@ -194,32 +131,62 @@ test('L05 Memory asks in ReadOnly, deletes once, consolidates work, and manages 
     expect(deletion.approval.allowed_decisions).toEqual(['allow_once', 'deny']);
     await answer(page, session, 'allow_once');
     await finished(page, session);
-    expect(await absent(join(workspace, '.memories/rules/owner.md'))).toBe(true);
-    // Select the real workspace in navigation before opening its settings.
+    expect(await absent(join(workspace, '.memories/experience/项目构建约定.md'))).toBe(true);
+    await page.evaluate(async (session_id) => {
+      const archived = await window.aura.v1.archiveSession({ session_id });
+      if (!archived.ok) throw new Error(JSON.stringify(archived.error));
+    }, session);
+    expect(await snapshot(page, workspaceId)).not.toHaveProperty('recent_runs');
+    expect(model.maintenanceRequests).toHaveLength(0);
+    expect(await absent(join(workspace, '.memories/events/recent.md'))).toBe(true);
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page
       .locator('.settings-navigation')
       .getByRole('button', { name: '记忆', exact: true })
       .click();
     const memory = page.getByRole('region', { name: '记忆设置' });
+    // The canvas opens on the global memories; the project's are one step in.
+    await expect(memory.getByRole('region', { name: '全局记忆', exact: true })).toBeVisible();
+    await memory.getByRole('button', { name: '列表', exact: true }).click();
+    await memory.getByRole('list', { name: '记忆列表' }).getByRole('button').first().click();
+    await memory.getByRole('button', { name: '进入项目记忆' }).click();
     const project = memory.getByRole('region', { name: '项目记忆', exact: true });
-    await expect(project).toBeVisible();
-    await expect(project).toContainText(workspace);
-    await expect(memory).toContainText('只读会话未整理');
-    const toggle = memory.getByRole('switch', { name: '任务完成后自动整理记忆' });
-    await toggle.uncheck();
-    await memory.getByRole('button', { name: '保存记忆设置' }).click();
-    await expect(memory).toContainText('记忆设置已保存');
+    await expect(project.getByRole('button', { name: workspace })).toBeVisible();
+    const choose = async (action: string) => {
+      await project.getByRole('button', { name: '更多', exact: true }).click();
+      await page.getByRole('menuitem', { name: action, exact: true }).click();
+    };
+    // The memory settings sit in the drawer behind the gear.
+    await memory.getByRole('button', { name: '记忆设置', exact: true }).click();
+    const assist = memory.getByRole('switch', { name: '辅助召回' });
+    await expect(assist).toBeChecked();
+    await assist.uncheck();
+    await expect(memory.getByRole('switch', { name: '任务完成后自动整理记忆' })).toHaveCount(0);
+    // A switch saves as it is changed.
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const result = await window.aura.v1.memory.invoke('memory.settings.get', {});
+          if (!result.ok) throw new Error(JSON.stringify(result.error));
+          return result.value.settings.assist_recall;
+        }),
+      )
+      .toBe(false);
+    await mkdir(join(workspace, '.memories/rules'), { recursive: true });
     await writeFile(join(workspace, '.memories/rules/bad.md'), '# invalid manual note\n');
-    await project.getByRole('button', { name: '校验', exact: true }).click();
-    await expect(project).toContainText('rules/bad.md');
+    await choose('校验');
+    const found = page.getByRole('dialog', { name: '校验结果' });
+    await expect(found).toContainText('rules/bad.md');
+    await found.getByRole('button', { name: '关闭', exact: true }).click();
     const before = await readFile(join(workspace, '.memories/rules/bad.md'), 'utf8');
-    await project.getByRole('button', { name: '预览修复', exact: true }).click();
-    await expect(project.getByRole('button', { name: '应用此预览' })).toBeVisible();
+    await choose('预览修复');
+    const repair = page.getByRole('dialog', { name: '修复预览' });
+    await expect(repair.getByRole('button', { name: '应用此预览' })).toBeVisible();
+    await expect(repair).toContainText('按修复时间占位');
     expect(await readFile(join(workspace, '.memories/rules/bad.md'), 'utf8')).toBe(before);
-    await project.getByRole('button', { name: '应用此预览' }).click();
+    await repair.getByRole('button', { name: '应用此预览' }).click();
     await expect(memory).toContainText('修复已应用');
-    await project.getByRole('button', { name: '重建索引', exact: true }).click();
+    await choose('重建索引');
     await expect(memory).toContainText('索引已从文件重建');
     await app.evaluate(
       ({ dialog, shell }, destination) => {
@@ -231,9 +198,9 @@ test('L05 Memory asks in ReadOnly, deletes once, consolidates work, and manages 
       },
       join(root, 'vault.zip'),
     );
-    await project.getByRole('button', { name: '打开目录', exact: true }).click();
-    await expect(project).toContainText('已打开 Vault 目录');
-    await project.getByRole('button', { name: '导出 ZIP', exact: true }).click();
+    await project.getByRole('button', { name: /^打开目录/u }).click();
+    await expect(project).toContainText(/已打开\s*Vault 目录/u);
+    await choose('导出 ZIP');
     await expect(project).toContainText('Vault 已完整导出为 ZIP');
     expect((await readFile(join(root, 'vault.zip'))).readUInt32LE(0)).toBe(0x04034b50);
     expect(model.errors).toEqual([]);
@@ -247,5 +214,6 @@ test('L05 Memory asks in ReadOnly, deletes once, consolidates work, and manages 
   } finally {
     await current.app.close();
     await model.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

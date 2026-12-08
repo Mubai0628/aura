@@ -178,6 +178,43 @@ fn a_denied_access_names_the_path() {
     assert!(text.contains("ask the user"), "{text}");
 }
 
+#[test]
+fn a_nonempty_folder_rejection_explains_what_to_check_before_retrying() {
+    let folder = tempfile::tempdir().expect("isolated folder");
+    let nested = folder.path().join("中".repeat(80)).join("文".repeat(80));
+    let path = nested.join(format!(".{}-缓存", "数据".repeat(56)));
+    std::fs::create_dir_all(&path).expect("create long folder path");
+    std::fs::write(path.join("child.txt"), b"fixture").expect("child");
+    let error = anyhow::Error::from(std::fs::remove_dir(&path).expect_err("folder is not empty"));
+    let refusal = rejection("fs.delete", &Value::Null, &error).expect("named");
+    assert_eq!(refusal["code"], "fs.directory_not_empty");
+    assert_eq!(refusal["category"], "conflict");
+    let text = message(&refusal);
+    assert!(text.contains("folder is not empty"), "{text}");
+    assert!(text.contains("fs.list"), "{text}");
+    assert!(text.contains("Nothing was deleted"), "{text}");
+    assert!(path.join("child.txt").is_file());
+}
+
+#[test]
+fn a_recycle_failure_uses_the_shell_cause_when_available() {
+    use super::super::super::deletion::RecycleFailure;
+
+    for (error, code) in [
+        (std::io::Error::from_raw_os_error(5), "fs.permission_denied"),
+        (std::io::Error::from_raw_os_error(32), "fs.file_in_use"),
+        (
+            std::io::Error::other("the Recycle Bin did not take the item"),
+            "fs.delete.recycle_failed",
+        ),
+    ] {
+        let refused = rejection("fs.delete", &Value::Null, &RecycleFailure(error).into())
+            .expect("the retained target gets a reason");
+        assert_eq!(refused["code"], code);
+        assert!(message(&refused).contains("Nothing was deleted."), "{refused}");
+    }
+}
+
 /// An operating-system error of a less common kind is named too, its own text quoted on one
 /// line after Aura's sentence.
 #[test]

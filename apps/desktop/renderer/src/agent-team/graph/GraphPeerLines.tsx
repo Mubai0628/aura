@@ -6,6 +6,7 @@ import { CanvasFlow } from '../canvas/CanvasFlow';
 import { pathOf, type Positions } from '../canvas/layout';
 import { peerEdgeActivity } from './peer-activity';
 import { peerRoutes } from './peer-routes';
+import { sessionName } from './session-name';
 
 export function GraphPeerLines({
   view,
@@ -19,7 +20,7 @@ export function GraphPeerLines({
   onDisconnect: (edge: AgentGraphEdge) => void;
 }) {
   const marker = `peer-arrow-${useId().replaceAll(':', '')}`;
-  const names = new Map(view.profiles.map((profile) => [profile.session_id, profile.name]));
+  const names = new Map(view.profiles.map((profile) => [profile.session_id, sessionName(profile)]));
   const routes = useMemo(
     () => peerRoutes(positions, view.graph.sessions, view.graph.edges),
     [positions, view.graph.sessions, view.graph.edges],

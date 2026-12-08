@@ -108,8 +108,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const row = async (id: string) => {
-  const name = await screen.findByText(id, { selector: 'small' });
-  return name.closest('article')!;
+  const name = await screen.findByTitle(new RegExp(`^${id}`, 'u'));
+  return name.closest('li')!;
 };
 
 test('a catalog page that was not read says why and shows no empty list', async () => {
@@ -131,7 +131,7 @@ test('a catalog page that was not read says why and shows no empty list', async 
   expect((await screen.findByRole('alert')).textContent).toBe(
     '目录模型没有读到（Aura Core 没有及时回复），请稍后点“搜索”重试。',
   );
-  expect(screen.queryByText('没有匹配的目录模型')).toBeNull();
+  expect(screen.queryByText('没有符合的模型')).toBeNull();
 });
 
 test('each model goes to the connection of its own route', async () => {
@@ -154,23 +154,21 @@ test('each model goes to the connection of its own route', async () => {
   expect(within(minimax).getByText('Anthropic 连接')).toBeTruthy();
   const luna = await row('gpt-6-luna');
   expect(within(luna).getByText('OpenCode Go responses')).toBeTruthy();
-  expect((within(luna).getByRole('button', { name: '未连接' }) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect(within(luna).getByText('未连接')).toBeTruthy();
+  expect(within(luna).queryByRole('button')).toBeNull();
   const gemini = await row('gemini-4-argon');
-  expect(
-    (within(gemini).getByRole('button', { name: '不支持' }) as HTMLButtonElement).disabled,
-  ).toBe(true);
-  expect(screen.queryByRole('combobox', { name: /目标 Endpoint/u })).toBeNull();
+  expect(within(gemini).getByText('不支持')).toBeTruthy();
+  expect(within(gemini).queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '添加到连接' })).toBeNull();
 
-  await user.click(within(minimax).getByRole('button', { name: '添加' }));
+  await user.click(within(minimax).getByRole('button', { name: /^添加/u }));
   await waitFor(() =>
     expect(window.aura.v1.createModelProfileFromCatalog).toHaveBeenCalledTimes(1),
   );
   expect(window.aura.v1.createModelProfileFromCatalog).toHaveBeenLastCalledWith(
     expect.objectContaining({ catalog_model_id: 'minimax-m3', endpoint_id: ANTHROPIC_ID }),
   );
-  await user.click(within(glm).getByRole('button', { name: '添加' }));
+  await user.click(within(glm).getByRole('button', { name: /^添加/u }));
   await waitFor(() =>
     expect(window.aura.v1.createModelProfileFromCatalog).toHaveBeenCalledTimes(2),
   );
@@ -208,16 +206,14 @@ test('a model already on another of its connections is shown as added there', as
   const glm = await row('glm-5.3');
   expect(within(glm).getByText('Responses 连接')).toBeTruthy();
   expect(within(glm).queryByText('OpenCode Go chat-completions')).toBeNull();
-  expect((within(glm).getByRole('button', { name: '已添加' }) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect(within(glm).getByText('已添加')).toBeTruthy();
+  expect(within(glm).queryByRole('button')).toBeNull();
   const luna = await row('gpt-6-luna');
   expect(within(luna).getByText('Responses 连接')).toBeTruthy();
-  expect((within(luna).getByRole('button', { name: '添加' }) as HTMLButtonElement).disabled).toBe(
+  expect((within(luna).getByRole('button', { name: /^添加/u }) as HTMLButtonElement).disabled).toBe(
     false,
   );
   const minimax = await row('minimax-m3');
-  expect(
-    (within(minimax).getByRole('button', { name: '未连接' }) as HTMLButtonElement).disabled,
-  ).toBe(true);
+  expect(within(minimax).getByText('未连接')).toBeTruthy();
+  expect(within(minimax).queryByRole('button')).toBeNull();
 });

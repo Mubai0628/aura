@@ -1,6 +1,7 @@
-//! A branch is sent exactly the history its source would be sent at the branch point,
-//! shows the carried turns with their texts, tool calls and results, carries nothing that acts, and
-//! stays whole when the conversation it came from is deleted.
+//! A branch is sent exactly the history its source would be sent at the branch point, each with
+//! the task state of its own conversation, shows the carried turns with their texts, tool calls
+//! and results, carries nothing that acts, and stays whole when the conversation it came from is
+//! deleted.
 use super::*;
 use provider_fixture::Scenario;
 // A long conversation's branch opens with its newest turns; nested here for its helpers.
@@ -118,11 +119,36 @@ fn services(runtime: &crate::RuntimeState) -> &crate::RuntimeServices {
 }
 
 /// What the model is sent before the new turn's own message — the instructions, any compaction
-/// summary and the history — and the tools it is offered.
+/// summary and the history — and the tools it is offered. The current task state is cut out: it
+/// names the conversation, its turn and its lineages, so each session's is its own.
 fn history_part(body: &Value) -> (Vec<Value>, Value) {
     let messages = body["messages"].as_array().expect("chat messages");
     let end = messages.iter().rposition(|m| m["role"] == "user").expect("the new turn's message");
-    (messages[..end].to_vec(), body["tools"].clone())
+    let mut sent = messages[..end].to_vec();
+    for message in &mut sent {
+        if let Some((before, state)) =
+            message["content"].as_str().and_then(|text| text.split_once("<Current-Task-State>\n"))
+        {
+            let (_, after) = state.split_once("</Current-Task-State>").expect("end of task state");
+            message["content"] = Value::String(format!("{before}{after}"));
+        }
+    }
+    (sent, body["tools"].clone())
+}
+
+/// The current task state a request's instructions end with.
+fn task_state(body: &Value) -> &str {
+    let text = body["messages"][0]["content"].as_str().expect("instructions");
+    let (_, state) = text.split_once("<Current-Task-State>\n").expect("task state");
+    state.split_once("</Current-Task-State>").expect("end of task state").0
+}
+
+/// The branch and its source each carry the task state of their own conversation.
+fn assert_own_states(branch: &Value, made: SessionId, source: &Value, from: SessionId) {
+    for (body, session) in [(branch, made), (source, from)] {
+        let state = task_state(body);
+        assert!(state.contains(&session.to_string()), "{session} in {state}");
+    }
 }
 
 fn requests(provider: &Provider) -> Vec<Value> {
@@ -191,6 +217,7 @@ async fn a_branch_is_sent_its_sources_history_shows_it_and_outlives_it() {
     assert_eq!(sent.len(), 6, "four requests for the first turn, one for each continuation");
     let carried = history_part(&sent[4]);
     assert_eq!(carried, history_part(&sent[5]), "the branch is sent its source's history");
+    assert_own_states(&sent[4], made.session_id, &sent[5], source);
     assert!(carried.0.iter().any(|m| m["role"] == "tool"), "with the tool results: {carried:?}");
     assert!(carried.0.iter().any(|m| m["content"].as_str().is_some_and(|t| t.contains(FIRST))));
 
@@ -342,6 +369,7 @@ async fn a_branch_carries_its_sources_compaction() {
     let (branch_request, source_request) = (&sent[sent.len() - 2], &sent[sent.len() - 1]);
     assert!(summary(branch_request), "the branch is sent the summary");
     assert_eq!(history_part(branch_request), history_part(source_request));
+    assert_own_states(branch_request, made.session_id, source_request, source);
 
     // The model reads the summary back by the identity it was told.
     {

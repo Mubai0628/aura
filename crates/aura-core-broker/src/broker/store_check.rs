@@ -137,6 +137,16 @@ impl StoreCheck {
         Ok(recorded)
     }
 
+    /// Asks whether the Store is sound: `None` while a check runs or is owed.
+    pub(super) fn verdict(&self) -> impl Fn() -> Option<bool> + Send + Sync + 'static {
+        let state = Arc::clone(&self.state);
+        move || match state.load(Ordering::Acquire) {
+            SOUND => Some(true),
+            FAILED => Some(false),
+            _ => None,
+        }
+    }
+
     /// A check found the Store damaged.
     pub(super) fn damaged(&self) -> bool {
         self.state.load(Ordering::Acquire) == FAILED

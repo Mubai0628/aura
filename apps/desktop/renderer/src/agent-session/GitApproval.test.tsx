@@ -2,6 +2,7 @@ import type { ExecutionApprovalView } from '@aura/contracts/generated';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApprovalPanel } from './ApprovalPanel';
+import { approvalDetails } from './approval-test';
 
 const get = vi.fn();
 beforeEach(() => {
@@ -45,11 +46,14 @@ test('a Git commit approval states the selected files and truthful Native execut
     }),
   });
   render(<ApprovalPanel sessionId="fixture" approvalId="approval" onChanged={() => {}} />);
-  expect(await screen.findByText('与在终端运行 git 相同，Aura 不隔离它的文件写入')).toBeTruthy();
-  expect(screen.getByText('修复本机夹具')).toBeTruthy();
-  expect(screen.getByText('汉字 space.txt')).toBeTruthy();
-  expect(screen.getByText(/不跳过 hook/)).toBeTruthy();
-  expect(screen.queryByText(/覆盖这一类操作在本会话内的后续调用/)).toBeNull();
+  const facts = await approvalDetails();
+  expect(facts).toMatchObject({
+    说明: '修复本机夹具',
+    文件: '汉字 space.txt',
+    方式: '与在终端运行 git 相同，Aura 不隔离它的文件写入',
+  });
+  expect(facts.保留).toContain('不跳过 hook');
+  expect(facts.本会话允许).toBeUndefined();
 });
 
 test('a branch approval shows its start and switch choice without claiming file isolation', async () => {
@@ -63,8 +67,11 @@ test('a branch approval shows its start and switch choice without claiming file 
     }),
   });
   render(<ApprovalPanel sessionId="fixture" approvalId="approval" onChanged={() => {}} />);
-  expect(await screen.findByText('新建并切换分支')).toBeTruthy();
-  expect(screen.getByText('feature/local')).toBeTruthy();
-  expect(screen.getByText('main')).toBeTruthy();
-  expect(screen.getByText('与在终端运行 git 相同，Aura 不隔离它的文件写入')).toBeTruthy();
+  expect((await screen.findByText('feature/local')).tagName).toBe('CODE');
+  expect(await approvalDetails()).toMatchObject({
+    操作: '新建并切换分支',
+    分支: 'feature/local',
+    起点: 'main',
+    方式: '与在终端运行 git 相同，Aura 不隔离它的文件写入',
+  });
 });

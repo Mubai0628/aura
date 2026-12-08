@@ -2,6 +2,7 @@
 #define _WIN32_WINNT 0x0A00
 
 #include "connection_io.hpp"
+#include "held_directory.hpp"
 #include "napi_errors.hpp"
 #include "process_activity.hpp"
 #include <node_api.h>
@@ -725,6 +726,7 @@ napi_value Initialize(napi_env env, napi_value exports) {
   napi_property_descriptor exports_descriptors[] = {
       {"connect", nullptr, Connect, nullptr, nullptr, nullptr, napi_default,
        nullptr},
+      {"holdDirectory", nullptr, HoldDirectory, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"getBridgeInfo", nullptr, BridgeInfo, nullptr, nullptr, nullptr,
        napi_default, nullptr},
       {"processActivity", nullptr, ProcessActivity, nullptr, nullptr, nullptr,

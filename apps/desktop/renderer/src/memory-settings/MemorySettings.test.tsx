@@ -1,11 +1,43 @@
-import { cleanup, render, screen, within, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { MemoryDesktopSnapshot, MemorySettingsSnapshot } from '@aura/contracts/generated';
+import type {
+  MemoryDesktopSnapshot,
+  MemorySettingsSnapshot,
+  MemorySettingsUpdate,
+} from '@aura/contracts/generated';
 import { MemorySettings } from './MemorySettings';
+import { useMemory } from './useMemory';
+import { dayTime } from '../ui/dates';
+import { backend, node } from '../memory-canvas/memory-page.test-support';
+
+function withProject(invoke: (command: string, input: never) => unknown) {
+  return backend(
+    () => ({
+      nodes: [node({ kind: 'workspace', workspace_id: 'workspace-test' }, '样本项目')],
+      links: [],
+    }),
+    (command, input) => (command.startsWith('memory.canvas.') ? undefined : invoke(command, input)),
+  );
+}
+
+async function projectCard() {
+  await userEvent.click(screen.getByRole('button', { name: '列表' }));
+  const list = await screen.findByRole('list', { name: '记忆列表' });
+  await userEvent.click(within(list).getByRole('button', { name: /样本项目/u }));
+  await userEvent.click(screen.getByRole('button', { name: '进入项目记忆' }));
+  return screen.findByRole('region', { name: '项目记忆' });
+}
+
+/** Chooses something from the Vault card's 更多 menu. */
+async function choose(card: HTMLElement, action: string) {
+  await userEvent.click(within(card).getByRole('button', { name: '更多' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: action }));
+}
+
 const configuration: MemorySettingsSnapshot = {
   revision: 1,
-  settings: { automatic_maintenance: true, event_retention_days: 30 },
+  settings: { assist_recall: true },
   issue: null,
 };
 const snapshot: MemoryDesktopSnapshot = {
@@ -18,6 +50,7 @@ const snapshot: MemoryDesktopSnapshot = {
       invalid: 0,
       rebuilding: false,
       watcher_error: null,
+      schema_version: 2,
       recent_changes: [],
     },
     {
@@ -28,26 +61,30 @@ const snapshot: MemoryDesktopSnapshot = {
       invalid: 1,
       rebuilding: false,
       watcher_error: null,
+      schema_version: 2,
       recent_changes: [],
     },
   ],
-  recent_runs: [],
+  schema_version: 2,
 };
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 test('settings shows real counts, validates, previews before repair, exports and saves with revision', async () => {
-  const invoke = vi.fn(async (command: string) => {
+  let stored = configuration;
+  const invoke = withProject(async (command: string, input: MemorySettingsUpdate) => {
     if (command === 'memory.vaults.get') return { ok: true, value: snapshot };
+    if (command === 'memory.settings.update')
+      stored = { ...stored, revision: (stored.revision ?? 0) + 1, settings: input.settings };
     if (command === 'memory.settings.get' || command === 'memory.settings.update')
-      return { ok: true, value: configuration };
+      return { ok: true, value: stored };
     if (command === 'memory.vault.validate')
       return {
         ok: true,
         value: {
           valid: 2,
-          invalid: [{ path: 'rules/bad.md', reason: 'missing id' }],
+          invalid: [{ path: 'rules/bad.md', reason: 'invalid UTF-8, frontmatter or scope' }],
           rebuilding: false,
         },
       };
@@ -59,59 +96,106 @@ test('settings shows real counts, validates, previews before repair, exports and
           changes: [
             {
               path: 'rules/bad.md',
+              title: '灯罩规格',
               expected_hash: 'old',
               proposed_hash: 'new',
-              changes: ['补充 ID'],
+              changes: ['补充 ID', '补全 created_at（按修复时间占位）'],
             },
           ],
-          manual: [],
+          manual: [{ path: 'rules/binary.md', reason: '不是 UTF-8 文本' }],
           rebuild_index: true,
         },
       };
     if (command === 'memory.vault.repair.apply') return { ok: true, value: { applied: true } };
     return { ok: true, value: { completed: true, message: '已完成' } };
   });
-  vi.stubGlobal('aura', { v1: { memory: { invoke } } });
-  render(<MemorySettings coreReady workspaceId="workspace-test" />);
-  const project = await screen.findByRole('region', { name: '项目记忆' });
-  const global = screen.getByRole('region', { name: '全局记忆' });
-  expect(within(project).getByText('2 条 · 1 个无效文件')).toBeTruthy();
+  render(<MemorySettings coreReady />);
+  const global = await screen.findByRole('region', { name: '全局记忆' });
   // No explanations of retention or export limits.
   expect(screen.queryByText(/超出保留天数|ZIP 包含完整 Vault/u)).toBeNull();
   expect(
-    (within(global).getByRole('button', { name: '打开目录' }) as HTMLButtonElement).disabled,
+    (within(global).getByRole('button', { name: '打开目录 C:/TEMP/global' }) as HTMLButtonElement)
+      .disabled,
   ).toBe(true);
+  const project = await projectCard();
+  expect(within(project).getByText('2')).toBeTruthy();
+  expect(within(project).getByText('1 个无效文件')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '应用此预览' })).toBeNull();
-  await userEvent.click(within(project).getByRole('button', { name: '校验' }));
-  await screen.findByText('missing id', { exact: false });
-  await userEvent.click(within(project).getByRole('button', { name: '预览修复' }));
+  await choose(project, '校验');
+  const found = await screen.findByRole('dialog', { name: '校验结果' });
+  expect(within(found).getByText('不是 UTF-8 文本，或属性、范围不对')).toBeTruthy();
+  await userEvent.click(within(found).getByRole('button', { name: '关闭' }));
+  await choose(project, '预览修复');
   await screen.findByText('补充 ID', { exact: false });
+  expect(screen.getByText(/created_at（按修复时间占位）/u)).toBeTruthy();
+  const listed = screen.getByRole('list', { name: '会修改的文件' });
+  expect(within(listed).getByText('灯罩规格')).toBeTruthy();
+  expect(within(listed).getByText('rules/bad.md')).toBeTruthy();
+  expect(screen.getByText('rules/binary.md')).toBeTruthy();
   expect(invoke.mock.calls.filter((call) => call[0] === 'memory.vault.repair.apply')).toHaveLength(
     0,
   );
   await userEvent.click(screen.getByRole('button', { name: '应用此预览' }));
   await screen.findByText('修复已应用');
-  await waitFor(() => expect(screen.getByRole('button', { name: '保存记忆设置' })).toBeTruthy());
-  await userEvent.click(screen.getByRole('switch', { name: '任务完成后自动整理记忆' }));
-  const days = screen.getByRole('spinbutton', { name: '事件保留天数' });
-  await userEvent.clear(days);
-  await userEvent.type(days, '12');
-  await userEvent.click(screen.getByRole('button', { name: '保存记忆设置' }));
+  // The memory settings sit behind the gear.
+  await userEvent.click(screen.getByRole('button', { name: '记忆设置' }));
+  const assist = await screen.findByRole('switch', { name: '辅助召回' });
+  expect(assist.getAttribute('aria-checked')).toBe('true');
+  await userEvent.click(assist);
+  const globalRecall = screen.getByRole('switch', { name: '自动带上全局记忆' });
+  expect(globalRecall.getAttribute('aria-checked')).toBe('true');
+  await userEvent.click(globalRecall);
+  expect(globalRecall.getAttribute('aria-checked')).toBe('false');
+  expect(screen.queryByRole('switch', { name: '任务完成后自动整理记忆' })).toBeNull();
+  expect(screen.queryByRole('spinbutton', { name: '事件保留天数' })).toBeNull();
   await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith('memory.settings.update', {
-      expected_revision: 1,
-      settings: { automatic_maintenance: false, event_retention_days: 12 },
-    }),
+    expect(stored.settings).toEqual({ assist_recall: false, global_auto_recall: false }),
   );
   await waitFor(() => expect(screen.queryByText('正在读取记忆…')).toBeNull());
-  await userEvent.click(
-    within(screen.getByRole('region', { name: '项目记忆' })).getByRole('button', {
-      name: '导出 ZIP',
-    }),
-  );
+  await choose(screen.getByRole('region', { name: '项目记忆' }), '导出 ZIP');
   await screen.findByText('已完成');
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+test.each([
+  ['memory.recall_busy', '索引正忙', '稍后重试'],
+  ['memory.embedding_uncalibrated', '尚未标定', '请选择已标定的嵌入模型'],
+  ['memory.embedding_worker_unverified', '未通过发布校验', '请修复或重新安装 Aura'],
+])(
+  'the Vault shows %s, its local time, and the next step until it clears',
+  async (code, message, action) => {
+    const at = '2026-11-28T08:09:10Z';
+    const failed = {
+      ...snapshot,
+      vaults: [
+        snapshot.vaults[0]!,
+        {
+          ...snapshot.vaults[1]!,
+          last_recall_failure: { code, at },
+        },
+      ],
+    };
+    let current = failed as MemoryDesktopSnapshot;
+    withProject(async (command: string) =>
+      command === 'memory.vaults.get'
+        ? { ok: true, value: current }
+        : { ok: true, value: configuration },
+    );
+    render(<MemorySettings coreReady />);
+    const project = await projectCard();
+    const reason = within(project).getByRole('status');
+    expect(reason.textContent).toContain(message);
+    expect(reason.textContent).toContain(action);
+    const time = reason.querySelector('time');
+    expect(time?.dateTime).toBe(at);
+    expect(time?.textContent).toBe(dayTime(at));
+    expect(screen.queryByRole('region', { name: '全局记忆' })).toBeNull();
+    current = snapshot;
+    await choose(project, '刷新记忆状态');
+    const refreshed = await screen.findByRole('region', { name: '项目记忆' });
+    expect(within(refreshed).queryByText(new RegExp(message, 'u'))).toBeNull();
+  },
+);
 test('late data from a previous workspace cannot replace the current Vault', async () => {
   let oldResolve!: (value: unknown) => void;
   const invoke = vi.fn((command: string, input: { workspace_id?: string }) => {
@@ -130,14 +214,16 @@ test('late data from a previous workspace cannot replace the current Vault', asy
     });
   });
   vi.stubGlobal('aura', { v1: { memory: { invoke } } });
-  const ui = render(<MemorySettings coreReady workspaceId="first" />);
+  const ui = renderHook(({ view }) => useMemory(true, view), { initialProps: { view: 'first' } });
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith('memory.vaults.get', { workspace_id: 'first' }),
   );
-  ui.rerender(<MemorySettings coreReady workspaceId="second" />);
-  await screen.findByText('C:/TEMP/second/.memories');
-  oldResolve({ ok: true, value: snapshot });
-  await waitFor(() => expect(screen.queryByText('C:/TEMP/project/.memories')).toBeNull());
+  ui.rerender({ view: 'second' });
+  await waitFor(() =>
+    expect(ui.result.current.snapshot?.vaults[0]?.directory).toBe('C:/TEMP/second/.memories'),
+  );
+  await act(async () => oldResolve({ ok: true, value: snapshot }));
+  expect(ui.result.current.snapshot?.vaults[0]?.directory).toBe('C:/TEMP/second/.memories');
 });
 test('recent changes say what happened and who did it, in local time', async () => {
   const at = '2026-10-16T02:03:04Z';
@@ -168,26 +254,30 @@ test('recent changes say what happened and who did it, in local time', async () 
         ],
       },
     ],
-    recent_runs: [],
+    schema_version: 2,
   };
-  const invoke = vi.fn(async (command: string) =>
+  withProject(async (command: string) =>
     command === 'memory.vaults.get'
       ? { ok: true, value: changed }
-      : { ok: true, value: configuration },
+      : command === 'memory.vault.timeline'
+        ? { ok: false, error: { code: 'memory.index_failed', message: 'index failed' } }
+        : { ok: true, value: configuration },
   );
-  vi.stubGlobal('aura', { v1: { memory: { invoke } } });
-  render(<MemorySettings coreReady workspaceId="workspace-test" />);
-  const project = await screen.findByRole('region', { name: '项目记忆' });
-  expect(within(project).getByText(/撤回中断的写入/)).toBeTruthy();
-  expect(within(project).getByText(/Aura 恢复/)).toBeTruthy();
-  expect(within(project).getByText(/在外部修改/)).toBeTruthy();
-  expect(project.textContent).not.toMatch(/interrupted_undo|external_edit|recovery/);
-  expect(project.textContent).not.toMatch(/ses_|哈希|bbbb/u);
-  expect(project.textContent).toContain(new Date(at).toLocaleString());
+  render(<MemorySettings coreReady />);
+  await choose(await projectCard(), '最近修改与时间线');
+  const timeline = await screen.findByRole('dialog', { name: '最近修改与时间线' });
+  // The changes Core reported with the Vault stay readable when the timeline itself is not.
+  await within(timeline).findByRole('alert');
+  expect(within(timeline).getByText(/撤回中断的写入/)).toBeTruthy();
+  expect(within(timeline).getByText(/Aura 恢复/)).toBeTruthy();
+  expect(within(timeline).getByText(/在外部修改/)).toBeTruthy();
+  expect(timeline.textContent).not.toMatch(/interrupted_undo|external_edit|recovery/);
+  expect(timeline.textContent).not.toMatch(/ses_|哈希|bbbb/u);
+  expect(timeline.textContent).toContain(dayTime(at));
 });
 
 test('each memory action that did not go through names itself and what did not change', async () => {
-  const invoke = vi.fn(async (command: string) => {
+  withProject(async (command: string) => {
     if (command === 'memory.vaults.get') return { ok: true, value: snapshot };
     if (command === 'memory.settings.get') return { ok: true, value: configuration };
     if (command === 'memory.vault.rebuild')
@@ -207,17 +297,16 @@ test('each memory action that did not go through names itself and what did not c
       };
     return { ok: true, value: null };
   });
-  vi.stubGlobal('aura', { v1: { memory: { invoke } } });
-  render(<MemorySettings coreReady workspaceId="workspace-test" />);
-  const project = await screen.findByRole('region', { name: '项目记忆' });
-  await userEvent.click(within(project).getByRole('button', { name: '重建索引' }));
+  render(<MemorySettings coreReady />);
+  const project = await projectCard();
+  await choose(project, '重建索引');
   expect(await screen.findByText('索引没有重建，记忆内容没有改变；请稍后重试。')).toBeTruthy();
-  await userEvent.click(within(project).getByRole('button', { name: '校验' }));
+  await choose(project, '校验');
   expect(
     await screen.findByText(
       '校验没有完成（Aura Core 没有及时回复），记忆内容没有改变；请稍后重试。',
     ),
   ).toBeTruthy();
-  await userEvent.click(within(project).getByRole('button', { name: '导出 ZIP' }));
+  await choose(project, '导出 ZIP');
   expect(await screen.findByText('磁盘空间不够，Vault 没有导出；腾出空间后再试。')).toBeTruthy();
 });

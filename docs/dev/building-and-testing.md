@@ -27,7 +27,9 @@
 
 ## 只运行受影响的部分
 
-日常改动只跑受影响 crate 的测试和相关检查；`check-all` 在发布前运行。
+日常改动运行受影响 crate 的测试和相关检查。发布候选复用开发阶段有效的验证，在调整版本后执行[发布流程](releasing.md)列出的检查，并分别记录私有 CI 和公开 CI 的结果。
+
+验证旧工作区全文退役和投影合并可用 `cargo xtask test -p aura-persistence --tests -- store_slimming::`，用 `cargo xtask test -p aura-workspace --tests -- catalog_retention::` 检查目录初建和增量后的持久数据。Core 的 `store_slim::` 集成测试检查启动前命令报告。测量实际旧库时，先关闭安装版并将数据库和存在的日志文件复制到临时目录，再在副本上运行 `aura-core --store-slim <隔离的数据根>`。没有可清内容的样本以 500 毫秒为进度窗口阈值。
 
 ## Rust 构建产物的复用与磁盘
 
@@ -57,3 +59,10 @@ cargo 给每个编译单元起名时，把包、feature、配置（调试信息�
 - 测试程序 571 个变成 192 个，程序和调试文件 88.6 GiB 变成 7.6 GiB，最大的是 Core 的库测试（977 MiB）；测试构建在 `deps` 里 94.2 GiB 变成 10.9 GiB。
 - 改配置后跑过一次 `cargo xtask clippy` 和 `cargo xtask test`，`sweep-target --unused --apply` 删了 266.4 GiB（源码已变的旧单元 194.0、两份记录都没用到的 66.9、被取代的增量会话 5.5），`--idle-hours 1 --apply` 又删了改配置前的增量目录 35.9 GiB。`target/debug` 剩约 36 GiB（`deps` 15.0、增量 17.1）。之后改一个 crate 只重编它和依赖它的：改完 xtask 再跑 `cargo xtask test -p xtask -p aura-data-move` 用 13 秒，`cargo xtask clippy` 2 秒。
 - 全部 Rust 测试一轮 31 分钟，其中改配置后 106 个工作区包全部重编用了 4 分 35 秒；各程序里测试本身的时间合计 1,114 秒，改前 1,140 秒。改前跑的测试改后都还在跑：除 15 个新加的 xtask 测试外一一对上，名字前面多了文件名那一层模块（`store_slimming` 的 22 个原来就有这一层，名字不变）。
+
+<details>
+<summary>过时表述（保留原文）</summary>
+
+> 日常改动只跑受影响 crate 的测试和相关检查；`check-all` 在发布前运行。
+
+</details>

@@ -1,4 +1,5 @@
 import type { McpServerConfig, McpServerState, McpServerView } from '@aura/contracts/generated';
+import type { StateMark } from '../ui/Mark';
 
 export const mcpStateLabel = (server: McpServerView): string => {
   const state: McpServerState = server.state;
@@ -22,24 +23,28 @@ export const mcpStateLabel = (server: McpServerView): string => {
   }
 };
 
-/** The colour a server's state is shown in. */
-export const mcpStateTone = (
-  state: McpServerState,
-): 'success' | 'warning' | 'danger' | 'muted' | 'active' => {
-  switch (state) {
+/** A server's state in its line, when its switch does not say it. */
+export const mcpMark = (server: McpServerView): StateMark | undefined => {
+  const about = mcpStateLabel(server);
+  switch (server.state) {
     case 'ready':
-      return 'success';
-    case 'starting':
-      return 'active';
+      return server.tool_count == null
+        ? undefined
+        : { label: `${server.tool_count} 个工具`, about };
     case 'disabled':
-      return 'muted';
-    case 'failed':
-    case 'invalid':
-      return 'danger';
+      return undefined;
     case 'not_trusted':
+      return { label: '未信任', tone: 'warning', about };
     case 'config_changed':
+      return { label: '有变化', tone: 'warning', about };
+    case 'invalid':
+      return { label: '不能用', tone: 'danger', about };
+    case 'starting':
+      return { label: '正在启动', about };
+    case 'failed':
+      return { label: '没启动', tone: 'danger', about };
     case 'sign_in_required':
-      return 'warning';
+      return { label: '需要登录', tone: 'warning', about };
   }
 };
 
@@ -55,9 +60,6 @@ export const mcpNeedsTrust = (server: McpServerView) =>
 export const mcpSwitchable = (server: McpServerView) =>
   server.state === 'disabled' ||
   (server.config.enabled && !mcpNeedsTrust(server) && server.state !== 'invalid');
-
-export const mcpTransport = (server: McpServerView) =>
-  `${server.config.transport.type === 'stdio' ? '本机程序：' : 'HTTP：'}${transportSummary(server.config)}`;
 
 /** How a server signs in, as trust covers it: where a secret goes or the OAuth client and
  * scopes, or a program's secret variable names. Never a secret. */

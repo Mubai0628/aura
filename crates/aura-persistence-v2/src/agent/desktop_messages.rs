@@ -154,35 +154,40 @@ pub(crate) fn sealed_text(
 /// context snapshot or the model outputs.
 /// A step's frozen context meter, whether its compaction was running, and what its preparation
 /// gave back.
+#[derive(Default)]
 struct FrozenMeter {
     usage: Option<aura_context_domain::ContextUsageSummaryView>,
     compaction_running: bool,
     reduction: Option<aura_context_domain::PromptInspectorReductionView>,
+    snapshot_id: Option<ContextProjectionSnapshotId>,
+    model_profile_id: Option<ModelProfileId>,
 }
 
 fn frozen_context_meter(db: &Connection, step: &str) -> FrozenMeter {
-    let row: Option<(Option<String>, Option<String>, Option<String>)> = db
-        .query_row(
-            // One inspection per step, frozen before its output streams: the first of
-            // the step's events, not the last of its thousands of streamed pieces.
-            "SELECT json_extract(payload, '$.context_usage'), \
-             json_extract(payload, '$.compaction.state'), json_extract(payload, '$.reduction') \
-             FROM events WHERE owner=?1 AND kind='agent.prompt_inspector' AND version=1 \
-             ORDER BY sequence ASC LIMIT 1",
-            [step],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    let Some((usage, state, reduction)) = row else {
-        return FrozenMeter { usage: None, compaction_running: false, reduction: None };
-    };
-    FrozenMeter {
-        usage: parsed(usage),
-        compaction_running: state.as_deref() == Some("running"),
-        reduction: parsed(reduction),
-    }
+    db.query_row(
+        // One inspection per step, frozen before its output streams: the first of
+        // the step's events, not the last of its thousands of streamed pieces.
+        "SELECT json_extract(payload, '$.context_usage'), \
+         json_extract(payload, '$.compaction.state'), json_extract(payload, '$.reduction'), \
+         json_extract(payload, '$.context_snapshot_id'), json_extract(payload, '$.model_profile_id') \
+         FROM events WHERE owner=?1 AND kind='agent.prompt_inspector' AND version=1 \
+         ORDER BY sequence ASC LIMIT 1",
+        [step],
+        |row| {
+            let state: Option<String> = row.get(1)?;
+            Ok(FrozenMeter {
+                usage: parsed(row.get(0)?),
+                compaction_running: state.as_deref() == Some("running"),
+                reduction: parsed(row.get(2)?),
+                snapshot_id: row.get::<_, Option<String>>(3)?.and_then(|id| id.parse().ok()),
+                model_profile_id: row.get::<_, Option<String>>(4)?.and_then(|id| id.parse().ok()),
+            })
+        },
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .unwrap_or_default()
 }
 
 /// A step's frozen context meter, when its request was measured.
@@ -377,8 +382,8 @@ fn assistant(
     let context_cleared = cleared_before(&meter);
     Ok(AgentAssistantView {
         model_step_id: step.model_step_id,
-        model_profile_id: snapshot.as_ref().map(|s| s.model_profile_id),
-        context_snapshot_id: snapshot.map(|s| s.context_snapshot_id),
+        model_profile_id: snapshot.as_ref().map(|s| s.model_profile_id).or(meter.model_profile_id),
+        context_snapshot_id: snapshot.map(|s| s.context_snapshot_id).or(meter.snapshot_id),
         text_total_bytes: text.total_bytes,
         reasoning_total_bytes: reasoning.total_bytes,
         text: text.text,

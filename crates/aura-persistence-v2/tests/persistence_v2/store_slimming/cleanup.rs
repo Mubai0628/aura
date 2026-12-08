@@ -15,12 +15,13 @@ fn room(_: &std::path::Path) -> std::io::Result<u64> {
 }
 
 fn attempt(db: &rusqlite::Connection, id: &str) -> (TransportAttemptRecord, i64) {
-    let (payload, revision): (String, i64) = db
-        .query_row("SELECT payload, revision FROM transport_attempts WHERE id=?1", [id], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
+    let revision = db
+        .query_row("SELECT revision FROM transport_attempts WHERE id=?1", [id], |row| row.get(0))
         .unwrap();
-    (record::decode(&payload).unwrap(), revision)
+    (
+        aura_persistence_v2::model::agent_transport::attempt(db, id.parse().unwrap()).unwrap(),
+        revision,
+    )
 }
 
 fn artifact_exists(db: &rusqlite::Connection, id: impl ToString) -> bool {

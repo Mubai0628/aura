@@ -36,17 +36,16 @@ export const McpSecretInput = forwardRef<
     };
   }, []);
   return (
-    <label>
-      {label}
-      <input
-        ref={input}
-        type="password"
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        disabled={disabled}
-        placeholder={saved ? '已设置；留空保持不变' : '只保存在 Windows 凭据管理器'}
-      />
-    </label>
+    <input
+      ref={input}
+      aria-label={label}
+      autoCapitalize="none"
+      autoComplete="off"
+      className="small-field"
+      disabled={disabled}
+      placeholder={saved ? '已设置；留空保持不变' : '只保存在 Windows 凭据管理器'}
+      spellCheck={false}
+      type="password"
+    />
   );
 });

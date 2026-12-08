@@ -8,12 +8,11 @@ type Surface =
   | 'workspace'
   | 'models'
   | 'tools'
-  | 'environment'
-  | 'browser'
-  | 'computer'
-  | 'security'
+  | 'advanced'
+  | 'general'
   | 'terminal'
   | 'memory'
+  | 'personal-instructions'
   | 'commands'
   | 'agents'
   | 'plugins'
@@ -54,12 +53,12 @@ export function ProjectionCompatibilityNotice({
         );
       if (key.projection_kind === 'session_permission')
         return (
-          (surface === 'security' || surface === 'workspace') &&
+          (surface === 'general' || surface === 'workspace') &&
           key.projection_scope.type === 'session' &&
           key.projection_scope.session_id === sessionId
         );
       if (key.projection_kind === 'security_runtime' || key.projection_kind === 'pending_approval')
-        return surface === 'security' || surface === 'workspace';
+        return surface === 'general' || surface === 'workspace';
       if (key.projection_kind === 'core_health') return true;
       if (key.projection_scope.type === 'global') {
         if (surface === 'archive') return key.projection_kind === 'workspace_session';

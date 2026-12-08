@@ -1,8 +1,6 @@
+import { frameDue } from '../motion/frame-rate';
 import { SPLASH_INTRO_MS, SPLASH_LEAVE_MS } from '../startup-splash';
 import { createRainLake } from './rain-lake';
-
-/** No more frames than this each second: the window is starting, and has other work. */
-const FRAMES_PER_SECOND = 30;
 
 /**
  * Starts the rain on the startup screen index.html shows, as soon as the first script
@@ -45,7 +43,7 @@ export function startSplashLake(
   const loop = (now: number) => {
     if (!splash.isConnected) return end();
     raf = view.requestAnimationFrame(loop);
-    if (last && now - last < 1000 / FRAMES_PER_SECOND) return;
+    if (!frameDue(now, last)) return;
     last = now;
     const at = clock();
     if (begin === undefined) {

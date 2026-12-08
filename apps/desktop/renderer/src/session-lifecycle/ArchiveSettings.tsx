@@ -1,151 +1,178 @@
 import { useState } from 'react';
+import { ToolIcon } from '../tool-icon';
+import { PickList, type PickRow } from '../ui/PickList';
+import { PageAlert, SettingsPage } from '../ui/SettingsPage';
 import { useWorkspaceSessions } from '../workspace-session-store';
 import { worktreeParents } from '../worktree-links';
-import { DeleteSessionDialog, DeleteWorkspaceDialog } from './LifecycleDialogs';
-import './archive-settings.css';
-import { restoreFailure } from './failure-words';
+import { deleteFailure, restoreFailure } from './failure-words';
+import { deleteArchivedWorkspace } from './workspace-lifecycle';
 
-type Confirm =
-  { kind: 'session'; id: string; title: string } | { kind: 'workspace'; id: string; name: string };
+const settled = async (asked: Promise<{ ok: boolean; error?: unknown }>) => {
+  const result = await asked;
+  if (!result.ok) throw result.error;
+};
+
+/** How many failures are told one by one. */
+const TOLD = 3;
 
 /**
- * Settings → 归档: archived Workspaces and conversations,
- * each restored to the sidebar or deleted for good.
+ * 设置 → 归档: the archived conversations and Workspaces, put back in the sidebar or deleted for
+ * good, several at once.
  */
 export function ArchiveSettings() {
   const projection = useWorkspaceSessions().projection?.payload;
-  const [busy, setBusy] = useState<string>();
-  const [error, setError] = useState<string>();
-  const [confirm, setConfirm] = useState<Confirm>();
-  const workspaces = projection?.workspaces ?? [];
+  const [problems, setProblems] = useState<readonly string[]>([]);
+  // Done here, and not yet taken off the list by Core.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const all = projection?.workspaces ?? [];
   // A worktree's workspace is archived with the worktree; it is not the user's to restore.
   const worktrees = worktreeParents(projection);
-  const archivedWorkspaces = workspaces.filter(
+  const workspaces = all.filter(
     (workspace) => workspace.state === 'archived' && !worktrees.has(workspace.workspace_id),
   );
-  const archivedSessions = (projection?.sessions ?? []).filter(
-    (session) => session.state === 'archived',
-  );
-  const sessionCount = (workspaceId: string) =>
+  const sessions = (projection?.sessions ?? []).filter((session) => session.state === 'archived');
+  const archived = new Set([
+    ...workspaces.map((workspace) => workspace.workspace_id),
+    ...sessions.map((session) => session.session_id),
+  ]);
+  if ([...gone].some((id) => !archived.has(id)))
+    setGone(new Set([...gone].filter((id) => archived.has(id))));
+  const within = (workspaceId: string) =>
     (projection?.sessions ?? []).filter(
       (session) => session.workspace_id === workspaceId && session.state !== 'subagent',
     ).length;
-  const restore = async (key: string, run: () => Promise<{ ok: boolean; error?: unknown }>) => {
-    setBusy(key);
-    setError(undefined);
-    try {
-      const result = await run();
-      if (!result.ok) throw result.error;
-    } catch (reason) {
-      setError(restoreFailure(reason));
-    } finally {
-      setBusy(undefined);
+  const nameOf = (id: string) =>
+    workspaces.find((workspace) => workspace.workspace_id === id)?.display_name ??
+    (sessions.find((session) => session.session_id === id)?.title || '新会话');
+  const isWorkspace = (id: string) => workspaces.some((item) => item.workspace_id === id);
+
+  const each = async (
+    ids: readonly string[],
+    work: (id: string) => Promise<void>,
+    failed: (error: unknown) => string,
+  ) => {
+    setProblems([]);
+    const done: string[] = [];
+    const said: string[] = [];
+    for (const id of ids) {
+      try {
+        await work(id);
+        done.push(id);
+      } catch (reason) {
+        said.push(`${nameOf(id)}：${failed(reason)}`);
+      }
     }
+    setProblems(said);
+    return { done, settle: () => setGone((now) => new Set([...now, ...done])) };
   };
+  // A conversation goes before its Workspace, which would take it along; it comes back after it.
+  const ordered = (ids: readonly string[], first: 'sessions' | 'workspaces') => {
+    const places = ids.filter(isWorkspace);
+    const talks = ids.filter((id) => !isWorkspace(id));
+    return first === 'sessions' ? [...talks, ...places] : [...places, ...talks];
+  };
+  const question = (ids: readonly string[]) => {
+    const places = ids.filter(isWorkspace);
+    const talks = ids.length - places.length;
+    const inside = places.reduce((sum, id) => sum + within(id), 0);
+    const what = [
+      places.length ? `${places.length} 个工作区（${inside} 个会话）` : '',
+      talks ? `${talks} 个会话` : '',
+    ].filter(Boolean);
+    return `永久删除 ${what.join('和 ')}？不能恢复`;
+  };
+  const rows: PickRow[] = [
+    ...workspaces.map((workspace) => ({
+      id: workspace.workspace_id,
+      words: `${workspace.display_name} ${workspace.selected_root}`,
+      group: 'workspace',
+      label: `工作区 ${workspace.display_name}`,
+      content: (
+        <>
+          <span className="is-wide" title={workspace.selected_root}>
+            {workspace.display_name}
+          </span>
+          <small>
+            {within(workspace.workspace_id)} 个会话 · {workspace.selected_root}
+          </small>
+        </>
+      ),
+    })),
+    ...sessions.map((session) => {
+      const title = session.title || '新会话';
+      const place =
+        all.find((workspace) => workspace.workspace_id === session.workspace_id)?.display_name ??
+        '';
+      return {
+        id: session.session_id,
+        words: `${title} ${place}`,
+        group: 'session',
+        label: `会话 ${title}`,
+        content: (
+          <>
+            <span className="is-wide" title={title}>
+              {title}
+            </span>
+            <small>{place}</small>
+          </>
+        ),
+      };
+    }),
+  ].filter((row) => !gone.has(row.id));
   return (
-    <div className="settings-page archive-settings">
-      <div className="settings-content-heading">
-        <div>
-          <h2>归档</h2>
-        </div>
+    <SettingsPage title="归档">
+      <div className="tile">
+        <PickList
+          filters={[
+            ['session', '会话'],
+            ['workspace', '工作区'],
+          ]}
+          label="归档"
+          noun="归档"
+          rows={rows}
+          size={20}
+          actions={[
+            {
+              name: '恢复',
+              icon: <ToolIcon name="undo-2" size={16} />,
+              run: (ids) =>
+                each(
+                  ordered(ids, 'workspaces'),
+                  (id) =>
+                    settled(
+                      isWorkspace(id)
+                        ? window.aura.v1.restoreWorkspace({ workspace_id: id })
+                        : window.aura.v1.restoreSession({ session_id: id }),
+                    ),
+                  restoreFailure,
+                ),
+            },
+            {
+              name: '永久删除',
+              icon: <ToolIcon name="trash" size={16} />,
+              tone: 'danger',
+              ask: (_, ids) => question(ids),
+              about:
+                '会删除对话、过程与审计记录；删除工作区还会删除它的记忆索引。文件夹里的内容（包括 .memories）不受影响。',
+              run: (ids) =>
+                each(
+                  ordered(ids, 'sessions'),
+                  (id) =>
+                    isWorkspace(id)
+                      ? deleteArchivedWorkspace(id)
+                      : settled(window.aura.v1.deleteSession({ session_id: id })),
+                  deleteFailure,
+                ),
+            },
+          ]}
+        />
       </div>
-      {error ? <p role="alert">{error}</p> : null}
-      <section aria-label="已归档的工作区" className="settings-surface">
-        <h3>工作区</h3>
-        {archivedWorkspaces.length === 0 ? (
-          <p className="archive-empty">没有归档的工作区。</p>
-        ) : (
-          <ul className="archive-list">
-            {archivedWorkspaces.map((workspace) => (
-              <li key={workspace.workspace_id}>
-                <div>
-                  <strong>{workspace.display_name}</strong>
-                  <code>{workspace.selected_root}</code>
-                  <span>{`${sessionCount(workspace.workspace_id)} 个会话`}</span>
-                </div>
-                <div className="archive-actions">
-                  <button
-                    type="button"
-                    className="button is-small"
-                    disabled={busy !== undefined}
-                    onClick={() =>
-                      void restore(workspace.workspace_id, () =>
-                        window.aura.v1.restoreWorkspace({ workspace_id: workspace.workspace_id }),
-                      )
-                    }
-                  >
-                    {busy === workspace.workspace_id ? '正在恢复…' : '恢复'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button is-small is-danger"
-                    disabled={busy !== undefined}
-                    onClick={() =>
-                      setConfirm({
-                        kind: 'workspace',
-                        id: workspace.workspace_id,
-                        name: workspace.display_name,
-                      })
-                    }
-                  >
-                    删除
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section aria-label="已归档的会话" className="settings-surface">
-        <h3>会话</h3>
-        {archivedSessions.length === 0 ? (
-          <p className="archive-empty">没有归档的会话。</p>
-        ) : (
-          <ul className="archive-list">
-            {archivedSessions.map((session) => (
-              <li key={session.session_id}>
-                <div>
-                  <strong>{session.title || '新会话'}</strong>
-                  <span>
-                    {workspaces.find((w) => w.workspace_id === session.workspace_id)
-                      ?.display_name ?? ''}
-                  </span>
-                </div>
-                <div className="archive-actions">
-                  <button
-                    type="button"
-                    className="button is-small"
-                    disabled={busy !== undefined}
-                    onClick={() =>
-                      void restore(session.session_id, () =>
-                        window.aura.v1.restoreSession({ session_id: session.session_id }),
-                      )
-                    }
-                  >
-                    {busy === session.session_id ? '正在恢复…' : '恢复'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button is-small is-danger"
-                    disabled={busy !== undefined}
-                    onClick={() =>
-                      setConfirm({ kind: 'session', id: session.session_id, title: session.title })
-                    }
-                  >
-                    删除
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      {confirm?.kind === 'session' ? (
-        <DeleteSessionDialog session={confirm} onClose={() => setConfirm(undefined)} />
+      {problems.slice(0, TOLD).map((problem) => (
+        <PageAlert key={problem}>{problem}</PageAlert>
+      ))}
+      {problems.length > TOLD ? (
+        <PageAlert>另有 {problems.length - TOLD} 项没有完成。</PageAlert>
       ) : null}
-      {confirm?.kind === 'workspace' ? (
-        <DeleteWorkspaceDialog workspace={confirm} onClose={() => setConfirm(undefined)} />
-      ) : null}
-    </div>
+    </SettingsPage>
   );
 }

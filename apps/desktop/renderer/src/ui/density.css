@@ -1,0 +1,67 @@
+/* How large settings pages and dialogs are drawn. The parts (ui/) carry their smallest sizes
+   themselves, so the side panels and the memory drawer keep those; a page or a dialog in a wider
+   window gets larger lines, controls and spaces. */
+@media (min-width: 1180px) {
+  .settings-page:not(.memory-settings),
+  .modal-dialog {
+    --row-h: 35px;
+    --row-dense: 31px;
+    --row-text: 13px;
+    --note-text: 12.5px;
+    --code-text: 12px;
+    --name-text: 14px;
+    --field-h: 25px;
+    --segment-pad: 11px;
+    --switch-w: 38px;
+    --switch-h: 20px;
+    --stone-w: 28px;
+    --tile-pad: 10px 16px 13px;
+    --tile-gap: 14px;
+    --head-h: 31px;
+    --head-text: 14px;
+    --item-h: 54px;
+    --item-pad: 0 12px 0 15px;
+    --line-note: 20px;
+    --dialog-scale: 1.14;
+    --dialog-type: 1.06;
+    --dialog-name: 16px;
+    --dialog-head: 12px 18px 5px;
+    --dialog-body: 0 18px 17px;
+    --question-head: 18px 20px 8px;
+    --question-side: 20px;
+    --form-h: 38px;
+    --button-h: 32px;
+  }
+}
+@media (min-width: 1560px) {
+  .settings-page:not(.memory-settings),
+  .modal-dialog {
+    --row-h: 44px;
+    --row-dense: 38px;
+    --row-text: 14.5px;
+    --note-text: 13.5px;
+    --code-text: 13px;
+    --name-text: 15px;
+    --field-h: 30px;
+    --segment-pad: 15px;
+    --switch-w: 44px;
+    --switch-h: 24px;
+    --stone-w: 32px;
+    --tile-pad: 14px 22px 18px;
+    --tile-gap: 20px;
+    --head-h: 40px;
+    --head-text: 16px;
+    --item-h: 68px;
+    --item-pad: 0 16px 0 20px;
+    --line-note: 22px;
+    --dialog-scale: 1.4;
+    --dialog-type: 1.18;
+    --dialog-name: 18px;
+    --dialog-head: 18px 26px 8px;
+    --dialog-body: 0 26px 24px;
+    --question-head: 24px 28px 10px;
+    --question-side: 28px;
+    --form-h: 46px;
+    --button-h: 36px;
+  }
+}

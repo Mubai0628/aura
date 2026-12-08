@@ -61,6 +61,42 @@
   content: '';
   animation: splash-dots 1.5s steps(4, end) 1100ms infinite;
 }
+/* The interface did not load: why, and the button that loads it again (public/startup-guard.js). */
+#aura-splash[data-failed='true'] .splash-lake {
+  display: none;
+}
+#aura-splash[data-failed='true'] .splash-caption {
+  bottom: 50%;
+  padding: 0 24px 12px;
+  color: #1c1c1b;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+  animation: none;
+  opacity: 1;
+}
+#aura-splash[data-failed='true'] .splash-caption::after {
+  content: none;
+}
+#aura-splash > button {
+  position: absolute;
+  top: calc(50% + 10px);
+  left: 50%;
+  min-height: 32px;
+  padding: 0 16px;
+  border: 1px solid #1c1c1b;
+  border-radius: 0;
+  color: #ffffff;
+  background: #1c1c1b;
+  font-family: 'Fusion Pixel 12', 'Microsoft YaHei UI', sans-serif;
+  font-size: 12px;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+#aura-splash > button:focus-visible {
+  outline: 2px solid #1c1c1b;
+  outline-offset: 2px;
+}
 @keyframes splash-appear {
   to {
     opacity: 1;

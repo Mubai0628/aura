@@ -86,7 +86,7 @@ function renderComposer(running: boolean) {
   return screen.getByRole('textbox', { name: '输入消息' }) as HTMLTextAreaElement;
 }
 
-// Where a turn operates programs is chosen on Settings → 电脑操控, never in the composer.
+// Where a turn operates programs is chosen on Settings → 高级功能, never in the composer.
 test('with computer control on, the composer offers no desktop and its message names none', async () => {
   Object.assign(window.aura.v1, {
     computer: {

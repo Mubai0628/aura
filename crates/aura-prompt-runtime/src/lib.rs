@@ -343,20 +343,14 @@ pub fn activate_prompt_sources(
 pub fn compile_instruction_envelope(
     mut sources: BTreeMap<LogicalInstructionKind, Vec<CanonicalInstructionSource>>,
 ) -> Result<CompiledInstructionEnvelope, PromptCompilerFault> {
-    let order = [
-        LogicalInstructionKind::Core,
-        LogicalInstructionKind::Permission,
-        LogicalInstructionKind::ToolSummary,
-        LogicalInstructionKind::WorkspaceAgents,
-        LogicalInstructionKind::HistoricalSnapshot,
-        LogicalInstructionKind::AgentMode,
-        LogicalInstructionKind::Hook,
-        LogicalInstructionKind::TaskState,
-    ];
+    let order = LogicalInstructionKind::ORDER;
     let mut blocks = Vec::with_capacity(order.len());
     for kind in order {
         let tag = instruction_tag(kind);
         let inputs = sources.remove(&kind).unwrap_or_default();
+        if kind.optional() && inputs.is_empty() {
+            continue;
+        }
         let mut source_event_ids = inputs
             .iter()
             .flat_map(|input| input.source_event_ids.iter().copied())
@@ -419,7 +413,9 @@ const fn instruction_tag(kind: LogicalInstructionKind) -> &'static str {
         LogicalInstructionKind::Core => "Core-System-Prompt",
         LogicalInstructionKind::Permission => "Permission-And-Security-Rules",
         LogicalInstructionKind::ToolSummary => "Loaded-Tool-Schemas",
+        LogicalInstructionKind::PersonalInstructions => "Personal-AGENTS-Instructions",
         LogicalInstructionKind::WorkspaceAgents => "Workspace-AGENTS-Instructions",
+        LogicalInstructionKind::StandingMemory => "Standing-Memory",
         LogicalInstructionKind::HistoricalSnapshot => "Historical-Snapshot-Summary",
         LogicalInstructionKind::AgentMode => "Agent-Mode-Prompt",
         LogicalInstructionKind::Hook => "Hook-Injections",

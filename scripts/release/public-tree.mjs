@@ -5,6 +5,7 @@
 // changelog, the security policy, the CI workflow).
 
 export const OVERLAY = 'public/';
+const DOCUMENTATION_ARCHIVE = /^docs\/archive(?:\/|$)/iu;
 
 const ROOT_FILES = new Set([
   '.cargo/config.toml',
@@ -36,6 +37,7 @@ const INCLUDE = [
 
 /** Paths inside the included folders that stay in the development repository, with why. */
 export const EXCLUDE = [
+  [DOCUMENTATION_ARCHIVE, 'private documentation archive'],
   // Per-stage contract ledgers and the gates that read them; contract-baseline.mjs replaces them.
   [/^scripts\/architecture\/[^/]*-contract-migration(\.test)?\.mjs$/u, 'stage contract ledger'],
   [
@@ -58,6 +60,11 @@ export const EXCLUDE = [
     /^apps\/desktop\/tests\/(l13-3-[^/]*\.spec\.ts|l13-3\/)/u,
     'needs a locally built media host and isolated Core',
   ],
+  // Measurements on a development Core and recorded model answers.
+  [
+    /^apps\/desktop\/tests\/memory-(canvas-ipc|online-calibration|release-canvas)\.spec\.mjs$/u,
+    'development memory measurement',
+  ],
 ];
 
 /** Whether a tracked path of the development repository goes to the public tree. */
@@ -65,6 +72,17 @@ export function isPublic(path) {
   if (path.startsWith(OVERLAY)) return false;
   if (!ROOT_FILES.has(path) && !INCLUDE.some((rule) => rule.test(path))) return false;
   return !EXCLUDE.some(([rule]) => rule.test(path));
+}
+
+/** The final paths and their sources, with public documents taking precedence. */
+export function selectPublicFiles(entries) {
+  const selected = new Map(entries.filter(([path]) => isPublic(path)));
+  for (const [path, source] of entries) {
+    if (!path.startsWith(OVERLAY)) continue;
+    const destination = path.slice(OVERLAY.length);
+    if (!DOCUMENTATION_ARCHIVE.test(destination)) selected.set(destination, source);
+  }
+  return selected;
 }
 
 /** Rewrites of exported files, by path; each gets the text and the set of exported paths. */

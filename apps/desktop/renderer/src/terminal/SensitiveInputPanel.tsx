@@ -1,5 +1,6 @@
 import type { TerminalSensitiveRequestV1 } from '@aura/contracts/generated';
 import { useEffect, useRef, useState } from 'react';
+import { DockCard } from '../agent-session/DockCard';
 import { toolTabs } from '../right-workspace/tool-tabs';
 import { terminalApi } from './store';
 import './sensitive-input.css';
@@ -7,6 +8,7 @@ import { SENSITIVE_UNCONFIRMED, sensitiveFailure } from './failure-words';
 
 /** Core's refusal when the terminal no longer shows the prompt the request was opened at. */
 const PROMPT_GONE = 'terminal.sensitive.prompt_gone';
+const SEEN_BY = '这段输入不会显示给模型，也不会被记录；如果程序会回显输入，终端里仍可能看到。';
 
 export function SensitiveInputPanel({ sessionId }: { sessionId: string }) {
   const [requests, setRequests] = useState<TerminalSensitiveRequestV1[]>([]);
@@ -125,33 +127,46 @@ export function SensitiveInputForm({
     }
   };
   return (
-    <form
-      className="terminal-sensitive-input"
-      aria-label="终端安全输入"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send(false);
-      }}
+    <DockCard
+      about={<span title={SEEN_BY}>模型看不到，也不记录</span>}
+      answers={
+        <>
+          <input
+            aria-description={SEEN_BY}
+            aria-label="安全输入"
+            autoComplete="off"
+            className="sensitive-input"
+            disabled={busy}
+            maxLength={2560}
+            ref={input}
+            type="password"
+          />
+          <button
+            aria-busy={busy || undefined}
+            className="button is-primary"
+            disabled={busy}
+            type="submit"
+          >
+            提交
+          </button>
+          <button
+            className="button is-ghost"
+            disabled={busy}
+            onClick={() => void send(true)}
+            type="button"
+          >
+            取消
+          </button>
+        </>
+      }
+      error={error}
+      icon="terminal"
+      label="终端安全输入"
+      onSubmit={() => void send(false)}
+      title="终端 · 安全输入"
     >
-      <strong>终端 · 安全输入</strong>
       <p>{request.prompt}</p>
-      <label>
-        安全输入
-        <input ref={input} type="password" autoComplete="off" maxLength={2560} disabled={busy} />
-      </label>
-      <p className="terminal-sensitive-note">
-        这段输入不会显示给模型，也不会被记录；如果程序会回显输入，终端里仍可能看到。
-      </p>
-      <div>
-        <button type="submit" disabled={busy}>
-          {busy ? '提交中…' : '提交'}
-        </button>
-        <button type="button" disabled={busy} onClick={() => void send(true)}>
-          取消
-        </button>
-      </div>
-      {error ? <p role="alert">{error}</p> : null}
-    </form>
+    </DockCard>
   );
 }
 /** The terminal had moved on from the prompt when the user answered, so nothing was typed. */
@@ -163,21 +178,27 @@ function SensitivePromptGone({
   onClose: () => void;
 }) {
   return (
-    <section className="terminal-sensitive-input" aria-label="终端安全输入">
-      <strong>终端 · 安全输入</strong>
+    <DockCard
+      answers={
+        <>
+          <button
+            className="button is-primary"
+            onClick={() => toolTabs.revealTerminal(request.session_id, request.terminal_id)}
+            type="button"
+          >
+            查看终端
+          </button>
+          <button className="button is-ghost" onClick={onClose} type="button">
+            关闭
+          </button>
+        </>
+      }
+      error="终端已不在等这次输入，没有输入。请查看终端，需要时让模型再请求一次。"
+      icon="terminal"
+      label="终端安全输入"
+      title="终端 · 安全输入"
+    >
       <p>{request.prompt}</p>
-      <p role="alert">终端已不在等这次输入，没有输入。请查看终端，需要时让模型再请求一次。</p>
-      <div>
-        <button
-          type="button"
-          onClick={() => toolTabs.revealTerminal(request.session_id, request.terminal_id)}
-        >
-          查看终端
-        </button>
-        <button type="button" onClick={onClose}>
-          关闭
-        </button>
-      </div>
-    </section>
+    </DockCard>
   );
 }

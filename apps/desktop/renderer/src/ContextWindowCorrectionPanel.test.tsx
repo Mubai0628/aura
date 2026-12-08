@@ -140,7 +140,7 @@ test('manual correction uses P05 authority then explicitly rechecks the bound fa
 
 test('cancelling manual correction requests candidates without writing model configuration', async () => {
   render(<ContextWindowCorrectionPanel {...props} />);
-  fireEvent.click(screen.getByRole('button', { name: '取消手工修正，尝试较小窗口' }));
+  fireEvent.click(screen.getByRole('button', { name: '自动尝试较小窗口' }));
   await waitFor(() =>
     expect(resolve).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'try_smaller_windows', expected_revision: '7' }),

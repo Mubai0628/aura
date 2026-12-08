@@ -70,8 +70,18 @@ async fn a_large_arrival_preserves_adopted_results_and_supports_a_bounded_read()
         .expect("durable result length")
         .try_into()
         .expect("nonnegative durable result length");
+    let tool_call_id = tool_call_id.parse().expect("persisted tool call ID");
+    assert_eq!(
+        aura_persistence_v2::context::read::tool_result_byte_length(
+            store.database.connection(),
+            session,
+            tool_call_id,
+        )
+        .expect("the saved result's original byte length"),
+        bytes,
+    );
     let input = AgentContextReadToolResultInput {
-        tool_call_id: tool_call_id.parse().expect("persisted tool call ID"),
+        tool_call_id,
         include_input: false,
         offset_bytes: Some(bytes - 64),
         max_bytes: Some(128),

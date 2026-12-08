@@ -87,7 +87,9 @@ export function useNativeViewOver(
     };
     const place = () => {
       pending = undefined;
-      const rect = shownRect(element);
+      // A pane still sliding in carries only its own drawing; the view joins it at rest.
+      const sliding = element.closest('[data-sliding]') !== null;
+      const rect = sliding ? new DOMRect() : shownRect(element);
       const covered = [...document.querySelectorAll(COVERING)].some(
         (layer) => !element.contains(layer) && overlaps(layer.getBoundingClientRect(), rect),
       );
@@ -140,7 +142,7 @@ export function useNativeViewOver(
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['role', 'class'],
+      attributeFilter: ['role', 'class', 'data-sliding'],
     });
     // A divider dragged, or a panel sliding, can move the area without resizing it.
     const dragging = (event: PointerEvent) => {

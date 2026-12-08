@@ -9,7 +9,7 @@ use rusqlite::Transaction;
 
 /// What a purge deletes past.
 pub(crate) const PURGE: &[&str] = &["immutable_event_delete", "immutable_execution_result_delete"];
-/// What a slimming rewrites past: an older version's `model.transport` events.
+/// What a verified storage rewrite of an existing event lifts.
 pub(crate) const EVENT_UPDATE: &[&str] = &["immutable_event_update"];
 /// What dropping a sealed reply's streamed deltas deletes past.
 pub(crate) const EVENT_DELETE: &[&str] = &["immutable_event_delete"];

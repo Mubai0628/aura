@@ -59,12 +59,11 @@ const app = { id: NOTEPAD, name: '记事本', kind: 'packaged' };
 test('a call on a program names it on the card with its icon and offers 本会话允许, 总是允许 and 拒绝', async () => {
   install('computer.act', { op: 'act', app, window: 'w1', steps: [], timeout_ms: 20000 });
   render(<ApprovalPanel sessionId="ses" approvalId="apr" onChanged={() => undefined} />);
-  await screen.findByRole('region', { name: '电脑操控' });
-  expect(screen.getByText('操作程序')).toBeTruthy();
-  // On the card itself, not behind 查看详情.
+  expect(await screen.findByText('操作程序')).toBeTruthy();
+  // On the card itself, not behind 详情.
+  expect(screen.queryByLabelText('审批详情')).toBeNull();
   const program = screen.getByText('记事本');
   expect(program.closest('.agent-approval-program')).toBeTruthy();
-  expect(program.closest('details')).toBeNull();
   expect(program.getAttribute('title')).toBe(NOTEPAD);
   await vi.waitFor(() =>
     expect(program.querySelector('img')?.getAttribute('src')).toBe(
@@ -77,6 +76,10 @@ test('a call on a program names it on the card with its icon and offers 本会�
       .map((button) => button.textContent)
       .filter((text) => ['本会话允许', '总是允许', '拒绝'].includes(text ?? '')),
   ).toEqual(['本会话允许', '总是允许', '拒绝']);
+  const covers = (name: string) =>
+    screen.getByRole('button', { name }).getAttribute('aria-description');
+  expect(covers('本会话允许')).toBe('本会话里读取和操作这个程序，停止操控后再问');
+  expect(covers('总是允许')).toBe('记进设置里的名单，以后的会话也不再问');
 });
 
 test('总是允许 puts the program on the list, then answers for this session', async () => {

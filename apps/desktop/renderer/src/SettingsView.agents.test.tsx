@@ -5,7 +5,6 @@ import type { ComponentProps } from 'react';
 import { SettingsView } from './SettingsView';
 vi.mock('./ModelSettings', () => ({ ModelSettings: () => null }));
 vi.mock('./ToolSettings', () => ({ ToolSettings: () => null }));
-vi.mock('./SecuritySettings', () => ({ SecuritySettings: () => null }));
 vi.mock('./settings-recovery/ConfigRecoveryPanel', () => ({ ConfigRecoveryPanel: () => null }));
 vi.mock('./ProjectionCompatibilityNotice', () => ({ ProjectionCompatibilityNotice: () => null }));
 vi.mock('./agent-settings/AgentTeamSettings', () => ({
@@ -31,7 +30,7 @@ test('多 Agent follows 命令 in 智能能力, the search finds it by token, an
     node.textContent?.trim(),
   );
   const at = group.indexOf('智能能力');
-  expect(group.slice(at, at + 4)).toEqual(['智能能力', '记忆', '命令', '多 Agent']);
+  expect(group.slice(at, at + 5)).toEqual(['智能能力', '个人指令', '记忆', '命令', '多 Agent']);
   await userEvent.click(screen.getByRole('button', { name: '多 Agent' }));
   expect(change).toHaveBeenCalledWith('agents');
   await userEvent.type(screen.getByRole('searchbox'), 'token');

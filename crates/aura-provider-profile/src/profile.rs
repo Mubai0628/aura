@@ -118,6 +118,10 @@ pub struct RequestRules {
     /// conversation the Provider keeps nothing of carries it. A Provider that does not document
     /// it is not asked, and its reasoning does not go back where it keeps nothing.
     pub encrypted_reasoning: bool,
+    /// A reasoning model's earlier tool calls go back only with the reasoning it returned with
+    /// them, so history whose reasoning cannot be replayed is sent as readable archived results
+    /// instead (DeepSeek's protocol, also served through OpenCode's Chat Completions).
+    pub reasoning_replay_required: bool,
 }
 
 /// A key the Provider routes requests by, so that the steps of one conversation reach the same

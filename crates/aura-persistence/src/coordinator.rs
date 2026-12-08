@@ -111,6 +111,7 @@ pub enum PersistenceFaultPoint {
     BeforeCommit,
 }
 
+mod lifecycle;
 mod permission_gates;
 mod worktree_links;
 use permission_gates::{AuthorityWrite, PermissionGates};
@@ -130,6 +131,7 @@ struct PersistenceInner {
     database_path: PathBuf,
     readers: ReadPool,
     runtime_instance_id: RuntimeInstanceId,
+    projection_cleanup_scheduled: std::sync::atomic::AtomicBool,
     writer: Writer,
     /// The index lane's own budget. It is [`INDEX_DEADLINE`] in every production
     /// configuration; a test or the acceptance driver may inject a shorter one so that
@@ -227,18 +229,6 @@ impl PersistenceDispatchGate {
     }
 }
 
-impl Drop for PersistenceInner {
-    fn drop(&mut self) {
-        // The writer's own `Drop` closes admission once, waits a bounded time and
-        // records what it found. Nothing here blocks indefinitely on a writer that is
-        // still inside a job, and no unbounded number of shutdown messages is sent.
-        let health = self.writer.health();
-        if !health.joined {
-            let _ = self.writer.shutdown(crate::writer::SHUTDOWN_JOIN_BUDGET);
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct PersistenceCoordinator {
     inner: Arc<PersistenceInner>,
@@ -315,6 +305,7 @@ impl PersistenceCoordinator {
                 database_path: options.database_path,
                 readers,
                 runtime_instance_id: options.runtime_instance_id,
+                projection_cleanup_scheduled: Default::default(),
                 writer,
                 index_deadline_millis: std::sync::atomic::AtomicU64::new(
                     u64::try_from(INDEX_DEADLINE.as_millis()).unwrap_or(u64::MAX),
@@ -585,11 +576,7 @@ impl PersistenceCoordinator {
         self.publish_workspace_session(committed.clone())?;
         let outbox_id = committed.outbox_id;
         let _ = self.dispatch(move |connection| {
-            connection.execute(
-                "UPDATE projection_outbox SET published_at=?1 WHERE outbox_id=?2",
-                params![UtcTimestamp::now().to_string(), outbox_id],
-            )?;
-            Ok(())
+            crate::projection_retention::mark_workspace_published(connection, outbox_id)
         });
         Ok(committed)
     }
@@ -623,11 +610,7 @@ impl PersistenceCoordinator {
         self.publish_workspace_session(committed.clone())?;
         let outbox_id = committed.outbox_id;
         let _ = self.dispatch(move |connection| {
-            connection.execute(
-                "UPDATE projection_outbox SET published_at=?1 WHERE outbox_id=?2",
-                params![UtcTimestamp::now().to_string(), outbox_id],
-            )?;
-            Ok(())
+            crate::projection_retention::mark_workspace_published(connection, outbox_id)
         });
         Ok(committed)
     }
@@ -660,11 +643,7 @@ impl PersistenceCoordinator {
             };
             self.publish_workspace_session(committed)?;
             self.dispatch(move |connection| {
-                connection.execute(
-                    "UPDATE projection_outbox SET published_at=?1 WHERE outbox_id=?2",
-                    params![UtcTimestamp::now().to_string(), outbox_id],
-                )?;
-                Ok(())
+                crate::projection_retention::mark_workspace_published(connection, outbox_id)
             })?;
         }
         Ok(count)
@@ -1496,6 +1475,7 @@ pub(crate) fn next_projection_revision(
          DO UPDATE SET revision=revision+1",
         params![kind, key],
     )?;
+    crate::projection_retention::before_append(transaction, kind, key)?;
     let revision = transaction.query_row(
         "SELECT revision FROM projection_revisions
          WHERE projection_kind=?1 AND projection_key=?2",

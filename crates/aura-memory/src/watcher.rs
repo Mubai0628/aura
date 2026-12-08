@@ -69,7 +69,7 @@ impl VaultWatcher {
                         }
                         watched = nearest.to_path_buf();
                         recursive = next_recursive;
-                        let _ = vault.rebuild();
+                        let _ = vault.reconcile();
                     }
                 }
                 match events.recv_timeout(Duration::from_millis(100)) {
@@ -140,7 +140,7 @@ fn update(weak: &Weak<Vault>, events: Vec<notify::Result<notify::Event>>) {
         return;
     }
     let result = if rescan {
-        vault.rebuild()
+        vault.reconcile()
     } else {
         vault.refresh_paths(&paths.into_iter().collect::<Vec<_>>())
     };

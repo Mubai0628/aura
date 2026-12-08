@@ -20,6 +20,7 @@ import {
 } from './l14/chrome';
 import { refOf } from './l14/model';
 import { throughEntry } from './tool-entry';
+import { lastFsReadText } from './fs-read-text';
 
 // Real Electron and Core, the relay as Chrome starts it, and the test build of the extension in
 // Chrome for Testing (Playwright's Chromium); only the model is scripted. The user picks a tab of
@@ -56,18 +57,6 @@ function attachedPath(text: string): string | undefined {
   return text.slice(from, text.indexOf('`', from));
 }
 
-/** What the model's last read gave it. */
-function readText(request: ProviderRequest): string | undefined {
-  const message = request.messages
-    .filter((one) => (one as { role?: string }).role === 'tool')
-    .at(-1) as { content: string } | undefined;
-  if (message === undefined) return undefined;
-  const result = JSON.parse(message.content) as {
-    outcome?: { payload?: { value?: { text?: string } } };
-  };
-  return result.outcome?.payload?.value?.text;
-}
-
 /** The model reads the tab the message attaches, then clicks in it by the name it is given. */
 function clickInHandedTab(request: ProviderRequest) {
   if (request.step === 0) {
@@ -79,7 +68,7 @@ function clickInHandedTab(request: ProviderRequest) {
     };
   }
   if (request.step !== 1) return { tool: null, arguments: {} };
-  const tab = readText(request);
+  const tab = lastFsReadText(request);
   if (tab === undefined || !tab.includes('Chrome tab "'))
     throw new Error(`the attached file is not the tab: ${String(tab).slice(0, 400)}`);
   return throughEntry({
@@ -304,7 +293,7 @@ test('L21 a Chrome tab picked from "@" is shared with the conversation, the mode
       ),
     ).toBe(true);
     // The file is the page as it was, named as Chrome's tools take it.
-    const carried = readText(provider.requests.find((request) => request.step === 1)!);
+    const carried = lastFsReadText(provider.requests.find((request) => request.step === 1)!);
     expect(carried).toContain('Chrome tab "甲页面"');
     expect(carried).toContain('as tab `t1`');
     expect(carried).toContain(sites.a);

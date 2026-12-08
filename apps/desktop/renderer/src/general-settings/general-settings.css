@@ -1,0 +1,19 @@
+/* What preparing the isolation is about to change. */
+.host-plan {
+  margin-top: 4px;
+  padding: 5px 10px;
+  background: var(--surface-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.host-plan > span {
+  color: var(--muted);
+}
+.host-plan > strong {
+  margin-right: 8px;
+  font-weight: 600;
+}
+.host-plan > ul {
+  margin: 0;
+  padding-left: 16px;
+}

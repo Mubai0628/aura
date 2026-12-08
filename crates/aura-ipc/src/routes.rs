@@ -88,6 +88,8 @@ mod computer;
 mod git;
 mod media;
 mod memory;
+mod memory_canvas;
+mod memory_embedding;
 mod model;
 mod package;
 mod runtime;
@@ -115,6 +117,8 @@ pub fn registry() -> impl Iterator<Item = &'static RouteDescriptor> {
         .chain(git::ROUTES)
         .chain(package::ROUTES)
         .chain(memory::ROUTES)
+        .chain(memory_embedding::ROUTES)
+        .chain(memory_canvas::ROUTES)
         .chain(tool::ROUTES)
         .chain(runtime::ROUTES)
         .chain(terminal::ROUTES)
@@ -126,7 +130,49 @@ pub fn registry() -> impl Iterator<Item = &'static RouteDescriptor> {
         .chain(media::ROUTES)
         .chain(storage::ROUTES)
 }
+#[cfg(feature = "memory-test-profile")]
+pub fn isolated_memory_embed() -> Option<&'static RouteDescriptor> {
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    return Some(&RouteDescriptor {
+        method: "memory.test.embed",
+        owner: RouteOwner::Memory,
+        surface: RouteSurface::Core,
+        auth: RouteAuth::AuthenticatedMain,
+        request_type: "MemoryTestEmbedRequest",
+        response_type: "MemoryTestEmbedResponse",
+        idempotency: RouteIdempotency::TransientInput,
+        cancellation: RouteCancellation::None,
+        test_only: true,
+    });
+    #[cfg(any(test, feature = "test-hooks"))]
+    None
+}
+
+#[cfg(feature = "memory-test-profile")]
+pub fn isolated_memory_association() -> Option<&'static RouteDescriptor> {
+    isolated_memory_embed()?;
+    Some(&RouteDescriptor {
+        method: "memory.test.association.encode",
+        owner: RouteOwner::Memory,
+        surface: RouteSurface::Core,
+        auth: RouteAuth::AuthenticatedMain,
+        request_type: "MemoryTestAssociationRequest",
+        response_type: "MemoryTestAssociationRecording",
+        idempotency: RouteIdempotency::TransientInput,
+        cancellation: RouteCancellation::None,
+        test_only: true,
+    })
+}
+
 pub fn core_route(method: &str) -> Option<&'static RouteDescriptor> {
+    #[cfg(feature = "memory-test-profile")]
+    if let Some(route) = isolated_memory_association().filter(|route| route.method == method) {
+        return Some(route);
+    }
+    #[cfg(feature = "memory-test-profile")]
+    if let Some(route) = isolated_memory_embed().filter(|route| route.method == method) {
+        return Some(route);
+    }
     registry().find(|route| route.surface == RouteSurface::Core && route.method == method)
 }
 pub fn owned_by(method: &str, owner: RouteOwner) -> bool {
@@ -148,6 +194,28 @@ pub fn records_command_outcome(method: &str) -> bool {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn canvas_place_replaces_pin_on_both_memory_surfaces() {
+        let routes: Vec<_> =
+            registry().filter(|route| route.method == "memory.canvas.place").collect();
+        assert_eq!(routes.len(), 2);
+        for (route, surface) in routes.into_iter().zip([RouteSurface::Main, RouteSurface::Core]) {
+            assert_eq!(route.surface, surface);
+            assert_eq!(route.request_type, "GraphPlaceRequest");
+            assert_eq!(route.response_type, "GraphPlaceResult");
+            assert_eq!(route.owner, RouteOwner::Memory);
+        }
+        assert!(!registry().any(|route| route.method == "memory.canvas.pin"));
+    }
+
+    #[test]
+    fn unit_test_hooks_do_not_expose_calibration_capture() {
+        for method in ["memory.test.embed", "memory.test.association.encode"] {
+            assert!(core_route(method).is_none());
+            assert!(!registry().any(|route| route.method == method));
+        }
+    }
 
     #[test]
     fn l03_b0_terminal_keys_remain_authenticated_effects_without_command_history() {
@@ -196,17 +264,17 @@ mod tests {
     /// against the declarations, against the generated
     /// `resources/ipc/routes.v1.json` (301 entries = this registry minus the single
     /// test-only driver route) and against the generated preload bindings.
-    const MAIN_PER_MODULE: [(&str, usize); 24] = [
+    const MAIN_PER_MODULE: [(&str, usize); 26] = [
         // `agent.attachments.text` (ReadOnly, both surfaces), the preload's
         // `readAttachmentText`: the text of a text file one of the conversation's messages
         // carried, found by its artifact in that session. Where an outside attachment is now
         // (`agent.attachments.locate`) stays Core-only; the renderer never learns the place.
         ("media", 1),
-        // Settings → 网络与浏览器: read and save the browser settings (ReadOnly and
+        // Settings → 高级功能: read and save the browser settings (ReadOnly and
         // CommandInvocation, both surfaces). They open no page; a model cannot reach them.
         // And read a screenshot of the conversation's own browser calls.
         ("browser", 3),
-        // Settings → 网络与浏览器 → Chrome: status, the switch, a pairing code, forgetting the
+        // Settings → 高级功能 → Chrome: status, the switch, a pairing code, forgetting the
         // paired extension, opening the extension's folder (Main only), and stopping everything
         // Chrome does for Aura; a conversation's shared tabs and the user's "done" for a tab
         // handed to them; the user's tabs for the composer's 「@」 (titles and addresses only) and
@@ -214,12 +282,17 @@ mod tests {
         // (`chrome.tabs.list` ReadOnly, `chrome.tabs.hand_over` CommandInvocation). A model
         // reaches none of them.
         ("chrome", 10),
-        // Settings → 电脑操控: read and save the settings, the programs for the composer's 「@」 and
+        // Settings → 高级功能: read and save the settings, the programs for the composer's 「@」 and
         // their icons, a conversation's programs under control, the user's Stop and giving the
         // desktop back after a takeover, and the approval card's 总是允许 (ReadOnly and
         // CommandInvocation, both surfaces). None of them acts on the desktop or reaches a model.
         ("computer", 8),
-        ("memory", 11),
+        // Settings → 记忆: includes `memory.vault.timeline` and `memory.vault.read_many`
+        // (ReadOnly; TrustedRenderer on Main, AuthenticatedMain on Core), which the timeline view
+        // reads. Neither writes a Vault or reaches a model.
+        ("memory", 34),
+        ("memory_embedding", 5),
+        ("memory_canvas", 12),
         // desktop-only user terminals: explicit Main/Core binding, no model authority. The user's
         // 「@」 on one (`terminal.user.hand_over`, CommandInvocation) gives it to the conversation's
         // model until the user takes it back.
@@ -291,8 +364,10 @@ mod tests {
         // (both surfaces), the preload's `listAgentTeam`: the sub-agents a conversation started,
         // their state and the approvals they wait for. Adds `agent.team.stop`
         // (CommandInvocation, both surfaces), the preload's `stopAgentTeamMember`: the user stops
-        // one of them from the 多 Agent page.
-        ("agent", 44),
+        // one of them from the 多 Agent page. Adds `agent.wait.activity` (TransientInput, both
+        // surfaces), the preload's `updateAgentWait`: the window reports activity during a wait,
+        // which neither runs a tool nor reaches a model.
+        ("agent", 45),
         // Worktrees: what one changed (ReadOnly), where new ones go and choosing that folder
         // (ReadOnly and CommandInvocation), all on both surfaces; the preload's
         // `readAgentTeamChanges`, `readWorktreeLocation` and `setWorktreeLocation`. Main's own
@@ -308,7 +383,13 @@ mod tests {
         // `readAgentTeamSettings` and `setAgentTeamSettings`. Adds `agent.team.allowance.revoke`
         // (CommandInvocation, both surfaces), the preload's `revokeAgentTeamAllowance`: the user
         // takes back one thing a sub-agent's commands could do without asking; it never grants.
-        ("agent_team_settings", 8),
+        // Session agents add, both surfaces: the collaboration graph (`readAgentGraph` ReadOnly,
+        // `mutateAgentGraph` CommandInvocation), the peer mailbox (`readPeerMailbox`,
+        // `managePeerMailbox`), the session's agent policy (`readSessionAgentPolicy`,
+        // `setSessionAgentPolicy`) and the agent profile (`readAgentProfile`, `setAgentProfile`,
+        // and `previewAgentProfile`, CommandInvocation). None of them dispatches work or reaches
+        // a model.
+        ("agent_team_settings", 12),
         // Adds Settings → Hook in its own module: list, preview and invocation records
         // (ReadOnly), trust, untrust, enable, remove and reorder (CommandInvocation, both
         // surfaces), and the Main-only folder picker. None of them runs a Hook; trust is
@@ -362,7 +443,7 @@ mod tests {
         // restart of a Core that sends no heartbeat.
         ("runtime", 11),
         ("terminal_input", 5),
-        // 设置 → 环境: read (ReadOnly) and save (CommandInvocation, at the revision shown)
+        // 设置 → 通用: read (ReadOnly) and save (CommandInvocation, at the revision shown)
         // the interface settings — the session's debugging information and the default
         // terminal. `TrustedRenderer` on Main, `AuthenticatedMain` on Core; they start nothing.
         ("ui", 2),
@@ -382,7 +463,7 @@ mod tests {
     /// a Core command: the native directory dialog and folder operations, the local
     /// read models, and attaching the file the user picked as a read-only external
     /// grant.
-    const MAIN_ONLY: [&str; 31] = [
+    const MAIN_ONLY: [&str; 32] = [
         "agent.commands.open_directory",
         // Main opens the Chrome extension's folder in the file manager.
         "chrome.extension.open_folder",
@@ -400,9 +481,10 @@ mod tests {
         "agent.team.worktrees.location.select",
         // Main opens a sub-agent's worktree folder that Core names.
         "agent.team.worktree.open",
+        "memory.instructions.open_directory",
         "memory.vault.open_directory",
-        "memory.maintenance.open_log",
         "memory.vault.export",
+        "memory.import.choose",
         "git.installation.open",
         "core.health.get",
         "core.restart",
@@ -422,7 +504,7 @@ mod tests {
     /// The Core surface holds the authoritative commands. These have no renderer
     /// entry: internal broker channels, the runtime ledger, host preparation,
     /// and lifecycle handshakes. Git reads use the authenticated Main bridge.
-    const CORE_ONLY: [&str; 35] = [
+    const CORE_ONLY: [&str; 36] = [
         "media.host.read",
         "media.host.result",
         // Where an attached file outside the workspace is now, for Main to stream or open
@@ -436,6 +518,7 @@ mod tests {
         "memory.export.entry",
         "memory.export.chunk",
         "memory.export.close",
+        "memory.import.prepare",
         "aura.cancel",
         "broker.context",
         "broker.http_read",
@@ -482,6 +565,55 @@ mod tests {
     ];
 
     #[test]
+    fn memory_settings_use_the_audited_surfaces() {
+        for (method, idempotency) in [
+            ("memory.instructions.get", RouteIdempotency::ReadOnly),
+            ("memory.instructions.save", RouteIdempotency::CommandInvocation),
+            ("memory.instructions.restore", RouteIdempotency::CommandInvocation),
+            ("memory.vault.forget", RouteIdempotency::CommandInvocation),
+            ("memory.vault.restore", RouteIdempotency::CommandInvocation),
+            ("memory.vault.forgotten", RouteIdempotency::ReadOnly),
+            ("memory.vault.standing.list", RouteIdempotency::ReadOnly),
+            ("memory.vault.standing.set", RouteIdempotency::CommandInvocation),
+            ("memory.semantic.retry", RouteIdempotency::CommandInvocation),
+            ("memory.import.projects", RouteIdempotency::ReadOnly),
+            ("memory.import.get", RouteIdempotency::ReadOnly),
+            ("memory.import.confirm", RouteIdempotency::CommandInvocation),
+            ("memory.import.advance", RouteIdempotency::CommandInvocation),
+            ("memory.import.cancel", RouteIdempotency::CommandInvocation),
+        ] {
+            for (surface, auth) in [
+                (RouteSurface::Main, RouteAuth::TrustedRenderer),
+                (RouteSurface::Core, RouteAuth::AuthenticatedMain),
+            ] {
+                let route = registry()
+                    .find(|route| route.method == method && route.surface == surface)
+                    .expect("the requested settings bridge exists");
+                assert_eq!(route.owner, RouteOwner::Memory);
+                assert_eq!(route.auth, auth);
+                assert_eq!(route.idempotency, idempotency);
+            }
+        }
+        let open = "memory.instructions.open_directory";
+        assert!(core_route(open).is_none());
+        let route = registry().find(|route| route.method == open).expect("Main opens the folder");
+        assert_eq!(route.surface, RouteSurface::Main);
+        assert_eq!(route.auth, RouteAuth::TrustedRenderer);
+
+        let main = |method| {
+            registry().find(|route| route.surface == RouteSurface::Main && route.method == method)
+        };
+        let choose = main("memory.import.choose").expect("Main owns the source picker");
+        assert_eq!(choose.auth, RouteAuth::TrustedRenderer);
+        assert_eq!(choose.request_type, "MemoryImportPick");
+        assert!(core_route(choose.method).is_none());
+        let prepare = core_route("memory.import.prepare").expect("only Main sends selected paths");
+        assert_eq!(prepare.auth, RouteAuth::AuthenticatedMain);
+        assert_eq!(prepare.request_type, "MemoryImportPrepare");
+        assert!(main(prepare.method).is_none());
+    }
+
+    #[test]
     fn r03_registry_is_closed_and_secret_routes_remain_separate() {
         let mut keys = BTreeSet::new();
         for route in registry() {
@@ -510,12 +642,14 @@ mod tests {
         // to be accepted here on purpose. A stale count is how this inventory went
         // unnoticed before, so the per-module table is compared rather than the
         // total alone.
-        let modules: [(&str, &[RouteDescriptor]); 24] = [
+        let modules: [(&str, &[RouteDescriptor]); 26] = [
             ("media", media::ROUTES),
             ("browser", browser::ROUTES),
             ("chrome", chrome::ROUTES),
             ("computer", computer::ROUTES),
             ("memory", memory::ROUTES),
+            ("memory_embedding", memory_embedding::ROUTES),
+            ("memory_canvas", memory_canvas::ROUTES),
             ("workspace", workspace::ROUTES),
             ("git", git::ROUTES),
             ("package", package::ROUTES),

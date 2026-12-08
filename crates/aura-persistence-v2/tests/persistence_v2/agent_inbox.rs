@@ -414,7 +414,10 @@ fn a_restart_pause_gates_only_input_that_is_already_queued() {
         .expect("remove");
     store.database.unit_of_work(|tx| inbox::startup(tx, f.at)).expect("startup");
     let restarted = inbox::load(store.database.connection(), session).expect("durable queue");
-    assert!(restarted.paused, "the restart still records its pause");
+    assert!(
+        !restarted.paused,
+        "an empty queue has nothing to protect, so a restart leaves it open"
+    );
     assert!(restarted.messages.is_empty());
     let resumed = store
         .database

@@ -50,7 +50,7 @@ test('S07 N13 network Session consent survives restart and both mode changes, re
     await expect(dialog).toContainText('普通网络工具');
     await dialog.getByRole('button', { name: '撤销联网批准' }).click();
     await expect(dialog).toContainText('已撤销');
-    await dialog.getByRole('button', { name: '关闭授权管理' }).click();
+    await dialog.getByRole('button', { name: '关闭' }).click();
     const before = http.requests.length;
     await submit(current.page, session, '撤销后继续');
     const view = await pending(current.page, session);

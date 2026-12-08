@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { finished, launch, pending } from './s06/harness';
 import { writeProvider, type ProviderRequest } from './s06-file-write-provider.mjs';
 import { throughEntry } from './tool-entry';
 import { expectSecureSurface } from './electron-shell/renderer-api';
+import { settingsPage } from './settings-page';
 
 const ECHO = 'mcp.web.echo';
 const STREAM = 'mcp.web.stream';
@@ -89,15 +90,6 @@ async function httpProvider() {
   return { provider, facts };
 }
 
-async function mcpSettings(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page
-    .locator('.settings-navigation')
-    .getByRole('button', { name: 'MCP', exact: true })
-    .click();
-  return page.getByRole('region', { name: 'MCP 设置' });
-}
-
 // eslint-disable-next-line no-empty-pattern -- real Electron/Core and network gateway, the repo's HTTP MCP server on 127.0.0.1 and isolated settings; scripted loopback model only.
 test('L08 an HTTP MCP server is added by address, trusted and called through the gateway', async ({}, info) => {
   test.setTimeout(300_000);
@@ -113,37 +105,36 @@ test('L08 an HTTP MCP server is added by address, trusted and called through the
     await expectSecureSurface(page);
 
     // Settings → MCP: add the server by its address, trust exactly that, test the connection.
-    const settings = await mcpSettings(page);
+    const settings = await settingsPage(page, 'MCP');
     await settings.getByRole('button', { name: '添加服务器' }).click();
-    const form = settings.getByRole('form', { name: '添加 MCP 服务器' });
-    await form.getByLabel('服务器 ID').fill('web');
+    const form = page.getByRole('form', { name: '添加 MCP 服务器' });
+    await form.getByLabel('ID', { exact: true }).fill('web');
     await form.getByLabel('显示名').fill('测试网络');
-    await form.getByLabel('HTTP 地址（Streamable HTTP）').check();
+    await form.getByRole('radio', { name: 'HTTP', exact: true }).click();
     await form.getByLabel('地址', { exact: true }).fill(url);
-    await form.getByLabel('请求头（每行 名字: 值，不要写密钥）').fill('X-Team: docs');
+    await form.getByLabel('请求头', { exact: true }).fill('X-Team: docs');
     await form.getByRole('button', { name: '检查' }).click();
     const checked = form.getByRole('status', { name: '检查结果' });
-    await expect(checked).toContainText('配置可以使用');
-    await expect(checked).toContainText(`将连接：${url}`);
+    await expect(checked).toContainText('可以使用');
+    await expect(checked).toContainText(url);
     await form.getByRole('button', { name: '保存' }).click();
     const list = settings.getByRole('list', { name: 'MCP 服务器' });
-    await expect(list).toContainText('未信任，不会启动');
+    await expect(list).toContainText('未信任');
     // The row's review opens the server's dialog with what trusting it covers.
-    await list.getByRole('button', { name: '查看并信任' }).click();
+    await list.getByRole('button', { name: '查看并信任 测试网络' }).click();
     const server = page.getByRole('dialog', { name: '测试网络' });
-    const trust = server.getByRole('alertdialog', { name: '信任 测试网络' });
+    const trust = server.getByRole('region', { name: '信任 测试网络' });
     await expect(trust).toContainText(url);
     await expect(trust).toContainText('请求头 X-Team: docs');
     await expect(trust).toContainText('工具调用的参数会发到这个地址');
     await trust.getByRole('button', { name: '信任并启用' }).click();
-    await expect(list).toContainText('可用 · 9 个工具', { timeout: 60_000 });
+    await expect(list).toContainText('9 个工具', { timeout: 60_000 });
     await server.getByRole('button', { name: '测试连接' }).click();
     await expect(server.getByText('测试网络 连接成功，列出 9 个工具')).toBeVisible({
       timeout: 60_000,
     });
     const tools = server.getByRole('region', { name: '测试网络 的工具' });
     await expect(tools).toContainText(ECHO);
-    await expect(tools).toContainText('日志与错误');
     await server.getByRole('button', { name: '关闭' }).click();
     await page.getByRole('button', { name: '返回会话' }).click();
 
@@ -159,9 +150,9 @@ test('L08 an HTTP MCP server is added by address, trusted and called through the
     expect(question.approval.allowed_decisions).toEqual(['allow_for_current_turn', 'deny']);
     await page.locator('.session-row').first().click();
     const card = page.getByRole('region', { name: '当前任务审批' });
-    // The card shows the model's explanation; the facts are under 查看详情.
-    await card.getByText('查看详情').click();
-    const facts = card.getByRole('region', { name: 'MCP 工具调用' });
+    // The card shows the model's explanation; the facts are behind 详情.
+    await card.getByRole('button', { name: '详情', exact: true }).click();
+    const facts = card.getByLabel('审批详情');
     await expect(facts).toContainText(`经 Aura 的网络网关发到 ${url}`);
     await card.getByRole('button', { name: '本轮允许' }).click();
     await finished(page, session);

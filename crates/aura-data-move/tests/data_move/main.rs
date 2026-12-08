@@ -4,5 +4,6 @@ mod checks;
 mod command;
 mod failures;
 mod moves;
+mod usage;
 
 mod support;

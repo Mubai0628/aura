@@ -10,8 +10,11 @@ default = []
 # test build. Only aura-core's dev-dependencies enable it; check-architecture fails a product
 # build that carries it.
 test-hooks = ["aura-core-base/test-hooks"]
+memory-test-profile = ["aura-core-broker/memory-test-profile"]
 
 [dependencies]
+aura-memory-domain = { path = "../aura-memory-domain" }
+aura-memory-embedding = { path = "../aura-memory-embedding" }
 anyhow.workspace = true
 aura-artifact-contract = { path = "../aura-artifact-contract" }
 aura-config = { path = "../aura-config" }
@@ -49,8 +52,10 @@ tokio.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+aura-memory = { path = "../aura-memory", features = ["test-fixtures"] }
 aura-contract-schema = { path = "../aura-contract-schema" }
 aura-core-base = { path = "../aura-core-base", features = ["test-hooks"] }
+junction.workspace = true
 rusqlite.workspace = true
 tempfile.workspace = true
 

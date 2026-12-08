@@ -8,7 +8,9 @@ import type { FileReference } from './files/file-paths';
 import { remarkLocalFileLinks } from './files/local-links';
 import { remarkAddresses, sameAddress, textAddress } from './markdown-addresses';
 import { remarkCjkStrong } from './markdown-cjk-strong';
+import { Fence } from './markdown-code';
 import { remarkWindowsPaths } from './markdown-paths';
+import { nodeText } from './markdown-text';
 import { remarkTypedBackslashes } from './typed-backslashes';
 import { remarkTypedLineBreaks } from './typed-line-breaks';
 import { openPlaced, placedEntries } from './files/carried-menu';
@@ -44,8 +46,8 @@ import './markdown.css';
  *   raw pass has already turned into nodes.
  * - `animated` would stagger words to fake a typing effect. The product shows what
  *   it has as soon as it has it, so no delay is introduced.
- * - `controls` adds per-block copy/download/fullscreen toolbars. The surrounding
- *   conversation already owns selection and copying, so these would duplicate it.
+ * - `controls` adds per-block toolbars that copy through the browser's clipboard, which Main
+ *   refuses to every page; a code block has a copy button of its own ([`Fence`]).
  *
  * `mode` follows the caller: `streaming` while the body is still arriving, so a
  * half-written fence or table renders as it settles instead of breaking, and
@@ -108,17 +110,12 @@ function StreamdownHost({
         dir="auto"
         // No typing animation: an available body is shown immediately.
         animated={false}
-        // The conversation owns selection and copying, so per-block toolbars would
-        // duplicate it.
         controls={false}
         lineNumbers={false}
         // Sanitize and harden only. The raw pass is left out so that HTML in the
         // source stays text, which `skipHtml` then also covers.
         rehypePlugins={programs ? WORDS_REHYPE_PLUGINS : REHYPE_PLUGINS}
         remarkPlugins={programs ? WORDS_REMARK_PLUGINS : REMARK_PLUGINS}
-        // `a` is the one element whose rendering is ours: a link shows its text
-        // and its full address, and stays a plain span rather than a control this
-        // desktop cannot honour.
         components={programs ? WORDS_COMPONENTS : COMPONENTS}
         skipHtml
       >
@@ -157,9 +154,9 @@ function hardenTextOnly() {
   return [plugin, { ...options, linkBlockPolicy: 'text-only', imageBlockPolicy: 'text-only' }];
 }
 
-/** Only `a` and inline code are replaced; every other element keeps the renderer's own
+/** Only `a`, inline code and the frame of a code block are replaced; every other element keeps the renderer's own
  *  component. One module-level object, for the same reason as the plugin list. */
-const COMPONENTS: Components = { a: VisibleLink, inlineCode: InlineCode };
+const COMPONENTS: Components = { a: VisibleLink, inlineCode: InlineCode, pre: Fence };
 
 /** A person's own words also mark each program chosen with "@". The marks are made after the
  *  sanitizer, which would remove their attribute. */
@@ -335,14 +332,4 @@ function VisibleLink({ children, href, node }: ComponentPropsWithoutRef<'a'> & E
       ) : null}
     </span>
   );
-}
-
-/** The text inside a parsed node, without importing a tree type the renderer
- *  does not export. Only text nodes and their children are read. */
-function nodeText(node: unknown): string {
-  if (node === null || typeof node !== 'object') return '';
-  const value = (node as { value?: unknown }).value;
-  if (typeof value === 'string') return value;
-  const children = (node as { children?: unknown }).children;
-  return Array.isArray(children) ? children.map(nodeText).join('') : '';
 }

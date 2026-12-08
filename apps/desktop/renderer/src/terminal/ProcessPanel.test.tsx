@@ -46,7 +46,7 @@ it('views the existing terminal and stops only the selected owned process', asyn
   await waitFor(() =>
     expect(stopProcess).toHaveBeenCalledWith({ session_id: 'session-1', tool_call_id: 'call-1' }),
   );
-  await screen.findByText('本会话没有仍在运行的后台进程。');
+  await screen.findByText('没有后台进程');
 });
 
 it('names a process by its command and start, and says why a list or a stop failed', async () => {

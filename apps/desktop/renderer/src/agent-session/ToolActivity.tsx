@@ -1,6 +1,6 @@
 import type { AgentToolActivityEntry } from '@aura/contracts/generated';
 import { ExpandIcon, ToolIcon } from '../tool-icon';
-import { toolStateIcon, toolTypeIcon } from '../tool-icon-map';
+import { toolStateIcon, toolTypeIcon, type ToolIconTone } from '../tool-icon-map';
 import { BrowserScreenshot } from './BrowserScreenshot';
 import { useDisclosureOpen } from './disclosure-open';
 import { ModelTerminalLink } from './ModelTerminalLink';
@@ -57,10 +57,40 @@ function screenshotName(tool: string): string {
   return '网页截图';
 }
 
+/** What Core says of every call that went well; its mark already says it. */
+const WENT_WELL = /^执行成功(?:；|$)/u;
+
+/** A call's state: its mark, and its word unless the mark or the line beside it says the same. */
+export function ToolState({
+  tone,
+  text,
+  brief = '',
+  times,
+}: {
+  tone: ToolIconTone;
+  text: string;
+  brief?: string | undefined;
+  /** How many calls in a row ended so. */
+  times?: number | undefined;
+}) {
+  const said =
+    tone === 'success' ||
+    brief.includes(text) ||
+    (text.endsWith('未执行') && brief.startsWith('未执行'));
+  return (
+    <span className="agent-tool-state" data-tone={tone}>
+      <ToolIcon name={toolStateIcon(tone)} size={14} />
+      <span className={said ? 'sr-only' : undefined}>{text}</span>
+      {times === undefined ? null : <span>{times} 次</span>}
+    </span>
+  );
+}
+
 /** `open` is omitted when there is nothing to expand: no dead glyph at the end of the line. */
 function ToolActivityBody({ entry, open }: { entry: AgentToolActivityEntry; open?: boolean }) {
   const { outcome, text } = stateOf(entry);
   const tone = toneOf(outcome, entry.summary.status);
+  const brief = entry.display.summary.replace(WENT_WELL, '');
   return (
     <span className="agent-tool-main">
       <span className="agent-tool-title">{entry.display.title}</span>
@@ -71,21 +101,16 @@ function ToolActivityBody({ entry, open }: { entry: AgentToolActivityEntry; open
           tool={entry.summary.display_name}
         />
       ) : null}
-      <span className="agent-tool-state" data-tone={tone}>
-        <ToolIcon name={toolStateIcon(tone)} size={14} />
-        {text}
-      </span>
+      <ToolState brief={brief} text={text} tone={tone} />
+      {brief ? <span className="agent-tool-brief">{brief}</span> : null}
+      {entry.remote_decision ? (
+        <span className="agent-tool-brief">{remoteDecisionText(entry.remote_decision)}</span>
+      ) : null}
       {open === undefined ? null : (
         <span className="agent-tool-chevron" aria-hidden="true">
           <ExpandIcon open={open} />
         </span>
       )}
-      {entry.display.summary ? (
-        <span className="agent-tool-brief">{entry.display.summary}</span>
-      ) : null}
-      {entry.remote_decision ? (
-        <span className="agent-tool-brief">{remoteDecisionText(entry.remote_decision)}</span>
-      ) : null}
     </span>
   );
 }
@@ -162,10 +187,7 @@ function UnrecordedCall({ callId, ended }: { callId: string | undefined; ended: 
         <LeadingSlot kind={toolTypeIcon('')} />
         <span className="agent-tool-main">
           <span className="agent-tool-title">工具调用</span>
-          <span className="agent-tool-state" data-tone={tone}>
-            <ToolIcon name={toolStateIcon(tone)} size={14} />
-            {state}
-          </span>
+          <ToolState text={state} tone={tone} />
           {brief ? <span className="agent-tool-brief">{brief}</span> : null}
         </span>
       </div>

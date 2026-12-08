@@ -11,14 +11,8 @@
 :is(
   .new-session-welcome h1,
   .settings-header h1,
-  .settings-content-heading h2,
-  .profile-dialog-heading h2,
-  .provider-dialog-title h2,
-  .confirmation-copy h2,
-  .sidebar-edit-dialog h2,
-  .maintenance-log-dialog .modal-header h2,
-  .settings-item-dialog-heading h2,
-  .settings-recovery h2
+  .page-title h2,
+  .small-dialog-head > h2:not(.is-name)
 ) {
   font-family: var(--font-pixel);
   font-size: 24px;
@@ -30,15 +24,30 @@
 }
 
 :is(
-  /* Headings and labels */
   .sidebar-heading,
   .right-workspace-label,
-  .right-shortcuts > p,
+  .pane-bar b,
+  .pane-row > time,
   .settings-navigation > p,
   .new-session-welcome > span,
-  :where(.settings-page) h3,
-  .section-heading-row h3,
-  .tool-section-heading h3,
+  .settings-recovery :is(h2, h3),
+  .tile-name > b,
+  .group-name > b,
+  .tag,
+  .chip,
+  .item-order,
+  .provider > b,
+  .memory-count,
+  .setting-rule,
+  .segmented-option,
+  .pick-all,
+  .pick-count,
+  .pick-pages,
+  .pick-words > time,
+  .memory-inspector-bar > span:first-child,
+  .memory-branch em,
+  .memory-matches,
+  .memory-changes time,
   .activity-section-title,
   .activity-heading,
   .agent-team-section-title,
@@ -49,29 +58,8 @@
   .composer-popover > p,
   .context-pixel-head,
   .agent-plan-label,
-  .provider-group-heading h4,
-  .browser-site-list h4,
-  .computer-settings h4,
-  .hook-invocations-heading h4,
-  .plugin-preview h4,
-  .plugin-runtime h4,
-  .agent-tool-group h4,
-  .settings-form-grid label > span,
-  .secret-api-key-field > label > span,
-  .profile-fields label,
-  .reasoning-levels > legend,
-  .mcp-form label,
-  .mcp-form legend,
-  .sidebar-dialog-body label,
-  .sidebar-field-label,
-  .agent-tool-settings-controls label,
-  .update-facts dt,
-  .model-card-facts dt,
-  .model-card-facts dd,
   .notification-copy strong,
   .help-tip-bubble,
-  .disabled-action-wrapper [role='tooltip'],
-  /* Navigation, tabs, menus and buttons */
   .settings-navigation button,
   .tool-tab > button[role='tab'],
   .tool-picker button,
@@ -82,10 +70,7 @@
   .attachment-menu button,
   .review-menu > button,
   .review-compare-button,
-  .sidebar-dialog-actions button,
-  .connection-routing button,
   .core-waiting-notice button,
-  .activity-stack button,
   .agent-team-notice button,
   .agent-team-record-head button,
   .agent-continue button,
@@ -100,42 +85,19 @@
   .file-view-more,
   .review-card-note button,
   .review-more-files,
-  .context-tools-actions button,
-  .profile-context-tools .context-tools-trigger,
-  .model-operation-status button,
-  .profile-fields .level-pill,
-  .profile-fields .level-segment,
-  .level-choice > span,
-  .model-section-filter > span,
-  /* Marks, states, keys and numbers */
   kbd,
   .composer-mode-chip,
-  .settings-tag,
-  .status-pill,
-  .status-default,
-  .status-ready,
-  .status-warning,
-  .model-section-count,
   .tool-chip,
   .tool-chip-state,
   .agent-tool-state,
-  .agent-query-kind,
-  .agent-approval-kind,
-  .agent-query-index,
   .agent-plan-step-id,
   .context-pixel-badge,
-  .hook-row-order,
   .review-tag,
-  .permission-default-current,
-  .projection-revision-badge,
   .workspace-index-badge,
   .demo-chip,
-  .draft-state,
   .goal-status,
   .goal-usage,
   .todo-count,
-  .plugin-runtime-count,
-  .skill-pin-total,
   .chrome-strip-count,
   .settings-core-status,
   .agent-turn-status [role='status'],
@@ -151,10 +113,11 @@
   .agent-canvas-tab,
   .agent-canvas-badge,
   .agent-canvas-chip,
-  .agent-canvas-zoom span,
-  .agent-query-countdown,
+  .agent-canvas-zoom :is(span, output),
+  .wait-countdown,
+  .agent-query-reply-custom,
   .message-meta time,
-  .browser-assist-time,
+  .dock-card time,
   .activity-section li time
 ) {
   font-family: var(--font-pixel);
@@ -162,6 +125,11 @@
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
+  filter: opacity(1);
+}
+
+/* These set their own type; their words get the same layer. */
+:is(.button, .composer-select) {
   filter: opacity(1);
 }
 

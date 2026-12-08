@@ -2,11 +2,10 @@ import { useEffect, useState } from 'react';
 import type { HookInvocationView } from '@aura/contracts/generated';
 import { hookEffectLabel, hookEventLabel, hookOutcomeLabel } from './hook-labels';
 import { userMessage } from '../agent-session/user-message';
-
-const time = (at: string) => {
-  const date = new Date(at);
-  return Number.isNaN(date.getTime()) ? at : date.toLocaleString('zh-CN', { hour12: false });
-};
+import { AppIcon } from '../app-icons';
+import { dayTime } from '../ui/dates';
+import { GroupName } from '../ui/SettingsPage';
+import { Stone } from '../ui/Stone';
 
 /** One Hook's recent calls, newest first, read when the user opens them. */
 export function HookInvocations({ path, name }: { path: string; name: string }) {
@@ -33,22 +32,17 @@ export function HookInvocations({ path, name }: { path: string; name: string }) 
   }, [path, reload]);
   return (
     <section className="hook-invocations" aria-label={`${name} 的最近调用`}>
-      <div className="hook-invocations-heading">
-        <h4>最近调用</h4>
-        <button
-          type="button"
-          className="button is-ghost is-small"
-          onClick={() => setReload((value) => value + 1)}
-        >
-          刷新
-        </button>
-      </div>
+      <GroupName name="最近调用" count={calls?.length}>
+        <Stone label="刷新调用记录" tip="刷新" onClick={() => setReload((value) => value + 1)}>
+          <AppIcon name="refresh" />
+        </Stone>
+      </GroupName>
       {error ? (
         <p role="alert">{error}</p>
       ) : !calls ? (
         <p role="status">正在读取调用记录…</p>
       ) : !calls.length ? (
-        <p>还没有调用记录。</p>
+        <p>还没有调用记录</p>
       ) : (
         <ol>
           {calls.map((call) => {
@@ -56,13 +50,11 @@ export function HookInvocations({ path, name }: { path: string; name: string }) 
             return (
               <li key={call.invocation_id} data-outcome={call.outcome}>
                 <div className="hook-invocation-line">
-                  <span>{time(call.started_at)}</span>
+                  <span>{dayTime(call.started_at)}</span>
                   <span>{hookEventLabel(call.event)}</span>
                   <strong>{hookOutcomeLabel(call.outcome, call.failure)}</strong>
                   <span>{call.duration_ms} 毫秒</span>
-                  <span>
-                    版本 {call.hook_version} · 指纹 <code>{call.fingerprint.slice(0, 12)}</code>
-                  </span>
+                  <span title={`指纹 ${call.fingerprint}`}>{call.hook_version}</span>
                 </div>
                 {effect ? <p>{effect}</p> : null}
                 {call.reason ? <p>原因：{call.reason}</p> : null}
@@ -70,7 +62,7 @@ export function HookInvocations({ path, name }: { path: string; name: string }) 
                 {call.stderr ? (
                   <details>
                     <summary>标准错误输出</summary>
-                    <pre>{call.stderr}</pre>
+                    <pre className="code-block">{call.stderr}</pre>
                   </details>
                 ) : null}
               </li>

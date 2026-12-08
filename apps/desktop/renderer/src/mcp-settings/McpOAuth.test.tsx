@@ -42,6 +42,7 @@ const registry = (servers: McpServerView[]) => ({ ok: true, value: { revision: 5
 
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
+  api.describeMcpServer.mockResolvedValue({ ok: false, error: { message: 'x' } });
   Object.defineProperty(window, 'aura', { configurable: true, value: { v1: api } });
 });
 afterEach(cleanup);
@@ -64,7 +65,7 @@ test('a server that waits for a sign-in opens it and offers the link to copy', a
   render(<McpSettings coreReady />);
   const dialog = await details();
   const group = within(dialog).getByRole('group', { name: 'web 服务器 的登录' });
-  expect(group.textContent).toContain('需要在浏览器中登录');
+  expect(group.textContent).toContain('需要登录');
   await user.click(within(group).getByRole('button', { name: '在浏览器中登录' }));
   expect(api.signInMcpServer).toHaveBeenCalledWith({ id: 'web' });
   expect(await within(dialog).findByText(/已在浏览器中打开 127\.0\.0\.1 的登录页面/u)).toBeTruthy();
@@ -122,18 +123,12 @@ test('the OAuth choice saves the sign-in way and no secret', async () => {
   render(<McpSettings coreReady />);
   await user.click(await screen.findByRole('button', { name: '添加服务器' }));
   const form = screen.getByRole('form', { name: '添加 MCP 服务器' });
-  await user.type(within(form).getByLabelText('服务器 ID'), 'web');
-  await user.click(within(form).getByLabelText('HTTP 地址（Streamable HTTP）'));
+  await user.type(within(form).getByLabelText('ID'), 'web');
+  await user.click(within(form).getByRole('radio', { name: 'HTTP' }));
   await user.type(within(form).getByLabelText('地址'), 'https://mcp.example.com/mcp');
-  await user.click(within(form).getByLabelText('OAuth 登录（在浏览器中登录）'));
+  await user.click(within(form).getByRole('radio', { name: 'OAuth' }));
   expect(within(form).queryByLabelText('密钥')).toBeNull();
-  // The ways to sign in are one group of choices; the OAuth fields are rows of their own
-  // below it, not squeezed into the same line.
-  const choices = within(form).getByRole('radio', { name: 'OAuth 登录（在浏览器中登录）' });
-  expect(choices.closest('.mcp-choices')?.querySelectorAll('input[type="radio"]')).toHaveLength(4);
-  const scopes = within(form).getByLabelText('权限（可选，空格分隔）');
-  expect(scopes.closest('.mcp-auth-fields')).not.toBeNull();
-  expect(scopes.closest('.mcp-choices')).toBeNull();
+  const scopes = within(form).getByLabelText('权限');
   await user.type(scopes, 'repo read:org');
   await user.click(within(form).getByRole('button', { name: '保存' }));
   expect(api.setMcpSecret).not.toHaveBeenCalled();

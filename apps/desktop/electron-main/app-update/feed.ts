@@ -19,6 +19,10 @@ export const packageName = (version: string): string => `Aura-Update-${version}-
 
 const VERSION = /^v?(\d+\.\d+\.\d+)$/u;
 
+/** The version a release's tag names. */
+export const releaseVersion = (tag: unknown): string | undefined =>
+  typeof tag === 'string' ? VERSION.exec(tag)?.[1] : undefined;
+
 /** Compares dotted versions part by part as numbers. */
 export function compareVersions(left: string, right: string): number {
   const a = left.split('.').map(Number);
@@ -48,8 +52,7 @@ const downloadable = (url: string, testFeed: string | undefined): boolean =>
 
 function release(value: unknown, testFeed: string | undefined): FeedRelease | null {
   if (!isRecord(value) || value.draft === true || value.prerelease === true) return null;
-  const version =
-    typeof value.tag_name === 'string' ? VERSION.exec(value.tag_name)?.[1] : undefined;
+  const version = releaseVersion(value.tag_name);
   if (!version || !Array.isArray(value.assets)) return null;
   const asset = value.assets.find(
     (candidate): candidate is Record<string, unknown> =>

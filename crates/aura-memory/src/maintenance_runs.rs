@@ -1,10 +1,11 @@
 //! Run metadata survives a disposable SQLite cache, but pending work is never replayed.
 use crate::*;
 use aura_domain_common::{
-    ContentHash, ContentHashAlgorithm, RuntimeInstanceId, UtcTimestamp, WorkspacePath,
+    ContentHash, ContentHashAlgorithm, RuntimeInstanceId, SessionId, TurnTaskId, UtcTimestamp,
+    WorkspacePath,
 };
 use aura_fs_tools::vault::VaultChange;
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 /// Runs kept on disk per project Vault; the settings view lists the newest 100.
 const KEPT_RUNS: usize = 200;
@@ -17,24 +18,19 @@ impl crate::audit::AuditLog {
             .map_err(|_| MemoryError::Invalid("run identity"))?;
         let path = WorkspacePath::parse(format!("maintenance/{id}.json"))
             .map_err(|_| MemoryError::Invalid("run path"))?;
-        match self.fs.read(&path) {
-            Ok(read) => {
-                let run: MemoryMaintenanceRun = serde_json::from_slice(&read.bytes)
-                    .map_err(|_| MemoryError::Invalid("run metadata"))?;
-                if run.run_id != id {
-                    return Err(MemoryError::Invalid("run metadata identity"));
-                }
-                Ok(Some(run))
-            }
-            Err(aura_fs_tools::vault::VaultFileError::Io(e))
-                if e.kind() == std::io::ErrorKind::NotFound =>
-            {
-                Ok(None)
-            }
-            Err(error) => Err(error.into()),
+        let Some(read) = self.read_optional(&path)? else { return Ok(None) };
+        let run: MemoryMaintenanceRun = serde_json::from_slice(&read.bytes)
+            .map_err(|_| MemoryError::Invalid("run metadata"))?;
+        if run.run_id != id {
+            return Err(MemoryError::Invalid("run metadata identity"));
         }
+        Ok(Some(run))
     }
-    pub fn save_run(&self, run: &MemoryMaintenanceRun) -> MemoryResult<()> {
+    fn save_run(
+        &self,
+        run: &MemoryMaintenanceRun,
+        sources: Option<&ArchiveRunSources>,
+    ) -> MemoryResult<()> {
         if run.input_tokens > i64::MAX as u64 || run.output_tokens > i64::MAX as u64 {
             return Err(MemoryError::Invalid("maintenance usage overflow"));
         }
@@ -45,27 +41,40 @@ impl crate::audit::AuditLog {
         }
         let path = WorkspacePath::parse(format!("maintenance/{}.json", run.run_id))
             .map_err(|_| MemoryError::Invalid("run path"))?;
-        let expected_hash = match self.fs.read(&path) {
-            Ok(r) => Some(r.hash),
-            Err(aura_fs_tools::vault::VaultFileError::Io(e))
-                if e.kind() == std::io::ErrorKind::NotFound =>
-            {
-                None
-            }
-            Err(error) => return Err(error.into()),
-        };
-        self.fs.apply(&[VaultChange {
+        let mut changes = vec![VaultChange {
+            expected_hash: self.read_optional(&path)?.map(|read| read.hash),
             path,
-            expected_hash,
             bytes: Some(serde_json::to_vec(run).map_err(|_| MemoryError::Invalid("run metadata"))?),
-        }])?;
+        }];
+        if let Some(sources) = sources {
+            let path = sources_path(&run.run_id)?;
+            let bytes =
+                serde_json::to_vec(sources).map_err(|_| MemoryError::Invalid("archive sources"))?;
+            let old = self.read_optional(&path)?;
+            if !old.as_ref().is_some_and(|read| read.bytes == bytes) {
+                changes.insert(
+                    0,
+                    VaultChange {
+                        path,
+                        expected_hash: old.map(|read| read.hash),
+                        bytes: Some(bytes),
+                    },
+                );
+            }
+        }
+        self.fs.apply(&changes)?;
         Ok(())
     }
     fn delete_run(&self, id: &str) -> MemoryResult<()> {
         let path = WorkspacePath::parse(format!("maintenance/{id}.json"))
             .map_err(|_| MemoryError::Invalid("run path"))?;
         let read = self.fs.read(&path)?;
-        self.fs.apply(&[VaultChange { path, expected_hash: Some(read.hash), bytes: None }])?;
+        let mut changes = vec![VaultChange { path, expected_hash: Some(read.hash), bytes: None }];
+        let path = sources_path(id)?;
+        if let Some(read) = self.read_optional(&path)? {
+            changes.push(VaultChange { path, expected_hash: Some(read.hash), bytes: None });
+        }
+        self.fs.apply(&changes)?;
         Ok(())
     }
     /// Every run file; only a rebuild reads them all.
@@ -100,6 +109,12 @@ impl crate::audit::AuditLog {
         Ok(runs)
     }
 }
+
+fn sources_path(id: &str) -> MemoryResult<WorkspacePath> {
+    WorkspacePath::parse(format!("maintenance/sources/{id}.json"))
+        .map_err(|_| MemoryError::Invalid("archive sources path"))
+}
+
 impl Vault {
     pub fn maintenance_run(&self, id: &str) -> MemoryResult<Option<MemoryMaintenanceRun>> {
         self.lock().audit.run(id)
@@ -126,19 +141,36 @@ impl Vault {
                 return Err(MemoryError::Invalid("maintenance run cannot regress or replay"));
             }
         }
-        state.audit.save_run(run)?;
-        state.index.upsert_maintenance_run(run)?;
-        if crate::maintenance_log::finished(run.state)
-            && old.as_ref().is_none_or(|old| !crate::maintenance_log::finished(old.state))
-        {
-            // The run file above is the record; the log repeats it for reading.
-            let _ = crate::maintenance_log::append(state.audit.fs.root(), run);
+        save_run(&mut state, run, None, old.is_none())
+    }
+
+    pub fn begin_maintenance_run(
+        &self,
+        run: &MemoryMaintenanceRun,
+        sources: Option<&ArchiveRunSources>,
+    ) -> MemoryResult<bool> {
+        let mut state = self.lock();
+        let mut old = state.audit.run(&run.run_id)?;
+        if let Some(old) = old.as_mut() {
+            interrupt(&mut state, run.runtime_instance_id, old)?;
+            if sources.is_none()
+                || old.session_id != run.session_id
+                || old.turn_id.is_some()
+                || matches!(
+                    old.state,
+                    MemoryMaintenanceState::Queued
+                        | MemoryMaintenanceState::Running
+                        | MemoryMaintenanceState::Completed
+                )
+                || (old.state == MemoryMaintenanceState::Skipped
+                    && run.state == MemoryMaintenanceState::Skipped
+                    && old.reason == run.reason)
+            {
+                return Ok(false);
+            }
         }
-        if old.is_none() {
-            // Bounded like the settings list; a failed prune is retried by the next run.
-            let _ = prune(&mut state);
-        }
-        Ok(())
+        save_run(&mut state, run, sources, old.is_none())?;
+        Ok(true)
     }
     /// The newest runs. Unfinished runs of an earlier process are settled as
     /// interrupted here and never resumed.
@@ -147,25 +179,70 @@ impl Vault {
         runtime: RuntimeInstanceId,
     ) -> MemoryResult<Vec<MemoryMaintenanceRun>> {
         let mut state = self.lock();
-        let mut runs = state.index.maintenance_runs()?;
-        for run in &mut runs {
-            if run.runtime_instance_id != runtime
-                && matches!(
-                    run.state,
-                    MemoryMaintenanceState::Queued | MemoryMaintenanceState::Running
-                )
-            {
-                run.state = MemoryMaintenanceState::Interrupted;
-                run.reason = Some("已中断；重启后不重放".into());
-                run.finished_at = Some(UtcTimestamp::now());
-                state.audit.save_run(run)?;
-                state.index.upsert_maintenance_run(run)?;
-                let _ = crate::maintenance_log::append(state.audit.fs.root(), run);
-            }
-        }
+        let mut runs = settled_runs(&mut state, runtime)?;
         runs.truncate(100);
         Ok(runs)
     }
+
+    pub fn known_organized_turns(
+        &self,
+        session: SessionId,
+        runtime: RuntimeInstanceId,
+    ) -> MemoryResult<BTreeSet<TurnTaskId>> {
+        let mut ids: BTreeSet<_> = self.organized_turns(session)?.into_keys().collect();
+        // Completed run receipts also cover successful work from before the turn table existed.
+        ids.extend(
+            settled_runs(&mut self.lock(), runtime)?
+                .into_iter()
+                .filter(|run| {
+                    run.session_id == session && run.state == MemoryMaintenanceState::Completed
+                })
+                .filter_map(|run| run.turn_id?.parse::<TurnTaskId>().ok()),
+        );
+        Ok(ids)
+    }
+}
+
+fn settled_runs(
+    state: &mut crate::vault::VaultState,
+    runtime: RuntimeInstanceId,
+) -> MemoryResult<Vec<MemoryMaintenanceRun>> {
+    let mut runs = state.index.maintenance_runs()?;
+    for run in &mut runs {
+        interrupt(state, runtime, run)?;
+    }
+    Ok(runs)
+}
+
+fn interrupt(
+    state: &mut crate::vault::VaultState,
+    runtime: RuntimeInstanceId,
+    run: &mut MemoryMaintenanceRun,
+) -> MemoryResult<()> {
+    if run.runtime_instance_id != runtime && !crate::maintenance_log::finished(run.state) {
+        run.state = MemoryMaintenanceState::Interrupted;
+        run.reason = Some("已中断；重启后不自动重放".into());
+        run.finished_at = Some(UtcTimestamp::now());
+        save_run(state, run, None, false)?;
+    }
+    Ok(())
+}
+
+fn save_run(
+    state: &mut crate::vault::VaultState,
+    run: &MemoryMaintenanceRun,
+    sources: Option<&ArchiveRunSources>,
+    new: bool,
+) -> MemoryResult<()> {
+    state.audit.save_run(run, sources)?;
+    state.index.upsert_maintenance_run(run)?;
+    if crate::maintenance_log::finished(run.state) {
+        let _ = crate::maintenance_log::append(state.audit.fs.root(), run);
+    }
+    if new {
+        let _ = prune(state);
+    }
+    Ok(())
 }
 
 /// Above the bound, remove the oldest finished runs down to `KEPT_RUNS`. Queued

@@ -1,0 +1,29 @@
+{
+  "get": {
+    "issue": null,
+    "revision": 1,
+    "settings": {
+      "default_terminal": "power_shell",
+      "show_debug_information": false
+    }
+  },
+  "update": {
+    "expected_revision": 1,
+    "settings": {
+      "default_terminal": "power_shell",
+      "high_frame_rate": false,
+      "memory_entrance": false,
+      "show_debug_information": false
+    }
+  },
+  "updated": {
+    "issue": null,
+    "revision": 2,
+    "settings": {
+      "default_terminal": "power_shell",
+      "high_frame_rate": false,
+      "memory_entrance": false,
+      "show_debug_information": false
+    }
+  }
+}

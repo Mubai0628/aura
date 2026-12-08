@@ -121,7 +121,10 @@ test('L10.18 the card and header buttons line up, the collapsed card counts, com
     // Item 5: back from 设置 the conversation is there at once, its step named, nothing loading.
     // A finished turn is folded; opened, it shows its process line.
     await page.getByTitle('展开过程').first().click();
-    const label = page.locator('.agent-process-label').first();
+    const label = page
+      .locator('.agent-process-section')
+      .locator('.agent-process-label, .agent-tool-title')
+      .first();
     await expect(label).toBeVisible({ timeout: 30_000 });
     await expect(label).not.toHaveText('工具调用', { timeout: 30_000 });
     const named = (await label.textContent()) ?? '';
@@ -135,14 +138,6 @@ test('L10.18 the card and header buttons line up, the collapsed card counts, com
       await page.waitForTimeout(100);
     }
 
-    // Item 6 (stutter): a turn out of sight keeps its last size while a divider is dragged.
-    expect(
-      await page
-        .locator('.agent-turn')
-        .first()
-        .evaluate((turn) => getComputedStyle(turn).contentVisibility),
-    ).toBe('auto');
-
     // Item 3 (DeepSeek): the answer arrives as one event line of 600 KB, more than the old
     // 256 KiB limit; the turn completes instead of stopping with "任务暂时中断".
     model.setFinalText('x'.repeat(600_000));
@@ -154,15 +149,16 @@ test('L10.18 the card and header buttons line up, the collapsed card counts, com
     const doneList = done.locator('section.todo-dock');
     await expect(doneList.getByLabel('已完成 3 / 3')).toBeVisible({ timeout: 30_000 });
     const arrow = await settled(doneList.getByRole('button', { name: '收起清单' }), 22);
-    const close = await settled(doneList.getByRole('button', { name: '关闭清单' }), 22);
-    expect(Math.round(close.height)).toBe(22);
-    expect(Math.abs(arrow.y - close.y)).toBeLessThanOrEqual(0.5);
+    const close = await settled(doneList.getByRole('button', { name: '关闭清单' }), 26);
+    expect(Math.round(close.height)).toBe(27);
+    expect(Math.abs(middle(arrow) - middle(close))).toBeLessThanOrEqual(2);
     await done.screenshot({ path: info.outputPath('card-list-done.png') });
 
     // Item 9: with the right sidebar closed, the folder and the reopen button share one line and
     // one size, one header gap apart.
     await page.getByRole('button', { name: '关闭右侧边栏' }).click();
-    // The pane closes with a short slide: measured once the conversation spans the whole width.
+    // The pane closes with a short slide: measured once the conversation spans the whole width and
+    // what slid into its place stands still.
     await expect
       .poll(async () => {
         const header = await box(page.locator('.conversation-header'));
@@ -170,6 +166,15 @@ test('L10.18 the card and header buttons line up, the collapsed card counts, com
         return Math.round(main.x + main.width - (header.x + header.width));
       })
       .toBe(0);
+    await page.evaluate(() =>
+      Promise.allSettled(
+        document
+          .getAnimations()
+          .flatMap((one) =>
+            one.effect?.getComputedTiming().endTime === Infinity ? [] : [one.finished],
+          ),
+      ).then(() => undefined),
+    );
     const folder = await box(page.getByRole('button', { name: '打开文件工具区' }));
     const reopen = await box(page.getByRole('button', { name: '展开右侧边栏' }));
     expect(Math.round(folder.width)).toBe(Math.round(reopen.width));

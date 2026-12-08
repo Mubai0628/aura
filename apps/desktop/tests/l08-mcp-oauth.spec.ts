@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
@@ -10,6 +10,7 @@ import { finished, launch, pending } from './s06/harness';
 import { writeProvider, type ProviderRequest } from './s06-file-write-provider.mjs';
 import { throughEntry } from './tool-entry';
 import { expectSecureSurface } from './electron-shell/renderer-api';
+import { settingsPage } from './settings-page';
 
 const ECHO = 'mcp.web.echo';
 const HEADER =
@@ -95,15 +96,6 @@ async function echoProvider() {
   return { provider, facts };
 }
 
-async function mcpSettings(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page
-    .locator('.settings-navigation')
-    .getByRole('button', { name: 'MCP', exact: true })
-    .click();
-  return page.getByRole('region', { name: 'MCP 设置' });
-}
-
 // eslint-disable-next-line no-empty-pattern -- real Electron/Core/gateway, the repo's HTTP MCP server and fake authorization server on 127.0.0.1; the browser is a node:http client; tokens stay DPAPI-encrypted in this test's data root.
 test('L08 an OAuth MCP server is signed in through the browser and called with its token', async ({}, info) => {
   test.setTimeout(300_000);
@@ -126,24 +118,24 @@ test('L08 an OAuth MCP server is signed in through the browser and called with i
       });
     });
 
-    const settings = await mcpSettings(page);
+    const settings = await settingsPage(page, 'MCP');
     await settings.getByRole('button', { name: '添加服务器' }).click();
-    const form = settings.getByRole('form', { name: '添加 MCP 服务器' });
-    await form.getByLabel('服务器 ID').fill('web');
+    const form = page.getByRole('form', { name: '添加 MCP 服务器' });
+    await form.getByLabel('ID', { exact: true }).fill('web');
     await form.getByLabel('显示名').fill('测试登录');
-    await form.getByLabel('HTTP 地址（Streamable HTTP）').check();
+    await form.getByRole('radio', { name: 'HTTP', exact: true }).click();
     await form.getByLabel('地址', { exact: true }).fill(url);
-    await form.getByLabel('OAuth 登录（在浏览器中登录）').check();
+    await form.getByRole('radio', { name: 'OAuth', exact: true }).click();
     await form.getByRole('button', { name: '保存' }).click();
     const list = settings.getByRole('list', { name: 'MCP 服务器' });
     // The row's review opens the server's dialog; its sign-in is there too.
-    await list.getByRole('button', { name: '查看并信任' }).click();
+    await list.getByRole('button', { name: '查看并信任 测试登录' }).click();
     const server = page.getByRole('dialog', { name: '测试登录' });
-    const trust = server.getByRole('alertdialog', { name: '信任 测试登录' });
-    await expect(trust).toContainText('信任后还要在浏览器中登录');
+    const trust = server.getByRole('region', { name: '信任 测试登录' });
+    await expect(trust).toContainText('还要在浏览器中登录');
     await trust.getByRole('button', { name: '信任并启用' }).click();
     const signIn = server.getByRole('group', { name: '测试登录 的登录' });
-    await expect(signIn).toContainText('需要在浏览器中登录', { timeout: 60_000 });
+    await expect(signIn).toContainText('需要登录', { timeout: 60_000 });
     // A narrow window: the long sign-in address must break inside the dialog, not widen it.
     const size = await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]?.getSize(),
@@ -153,7 +145,7 @@ test('L08 an OAuth MCP server is signed in through the browser and called with i
     await expect(server.getByText(/已在浏览器中打开 127\.0\.0\.1 的登录页面/u)).toBeVisible();
     await expect(signIn.getByRole('button', { name: '复制链接' })).toBeVisible();
     const overflow = await page.evaluate(() => {
-      const content = document.querySelector('.settings-item-dialog-body');
+      const content = document.querySelector('.small-dialog-body');
       return content ? content.scrollWidth - content.clientWidth : Number.NaN;
     });
     expect(overflow).toBeLessThanOrEqual(1);
@@ -170,7 +162,7 @@ test('L08 an OAuth MCP server is signed in through the browser and called with i
     const address = opened[0] as string;
     expect(address).toContain('code_challenge_method=S256');
     expect(await browse(address)).toBe(200);
-    await expect(list).toContainText('可用 · 9 个工具', { timeout: 60_000 });
+    await expect(list).toContainText('9 个工具', { timeout: 60_000 });
     await expect(signIn).toContainText('已登录');
     await server.getByRole('button', { name: '关闭' }).click();
     await page.getByRole('button', { name: '返回会话' }).click();
@@ -197,13 +189,13 @@ test('L08 an OAuth MCP server is signed in through the browser and called with i
     expect(events).toContain('call echo {"text":"登录之后"}');
 
     // Signing out ends the sign-in; the server waits for a new one.
-    const again = await mcpSettings(page);
+    const again = await settingsPage(page, 'MCP');
     await again.getByRole('button', { name: '配置 测试登录' }).click();
     const group = page
       .getByRole('dialog', { name: '测试登录' })
       .getByRole('group', { name: '测试登录 的登录' });
     await group.getByRole('button', { name: '退出登录' }).click();
-    await expect(group).toContainText('需要在浏览器中登录');
+    await expect(group).toContainText('需要登录');
     expect(model.provider.errors).toEqual([]);
   } finally {
     await app.close();

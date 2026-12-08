@@ -31,6 +31,7 @@ pub(super) struct PendingBudgetItem {
     pub(super) ordinal: u32,
     payload: PendingBudgetPayload,
     pub(super) assignment: BudgetAssignment,
+    instruction_part: Option<LogicalInstructionKind>,
 }
 
 pub(super) struct RequestBudgetParts<'a> {
@@ -90,6 +91,9 @@ pub(super) fn build_pending_budget_items(
             budget_compressibility(assembly, section)?,
             None,
         )?;
+        if block.kind.optional() {
+            items.last_mut().expect("instruction budget item").instruction_part = Some(block.kind);
+        }
     }
     let wire_tools = request
         .provider
@@ -261,12 +265,25 @@ pub(super) fn build_pending_budget_items(
         )?;
     }
     for (index, attachment) in attachments.iter().enumerate() {
+        let usage = request
+            .recent_history
+            .iter()
+            .chain(request.new_users)
+            .find(|item| item.source_event_id() == attachment.source_event_id)
+            .map_or(ContextUsageKind::BackgroundAndCompaction, |item| match item {
+                LogicalConversationItem::ToolResult { .. } => ContextUsageKind::ToolsAndResults,
+                LogicalConversationItem::User { .. } => ContextUsageKind::Conversation,
+                LogicalConversationItem::Assistant { .. } => {
+                    ContextUsageKind::BackgroundAndCompaction
+                }
+            });
         let ordinal = next_ordinal(&items)?;
         items.push(PendingBudgetItem {
             ordinal,
             payload: PendingBudgetPayload::NativeAttachment(attachment.clone()),
+            instruction_part: None,
             assignment: BudgetAssignment {
-                usage: ContextUsageKind::BackgroundAndCompaction,
+                usage,
                 section: ContextSectionKind::FileReferencesAndPendingAttachments,
                 compressibility: ContextCompressibility::UserReducibleOnly,
                 tool_index: None,
@@ -300,6 +317,7 @@ fn push_text_budget_item(
     items.push(PendingBudgetItem {
         ordinal,
         payload: PendingBudgetPayload::Text(content, kind),
+        instruction_part: None,
         assignment: BudgetAssignment {
             usage,
             section,
@@ -344,6 +362,7 @@ pub(super) fn estimator_inputs(
 pub(super) struct ContextAccounting {
     pub(super) usage: ContextUsageSummaryView,
     pub(super) section_tokens: BTreeMap<ContextSectionKind, u64>,
+    pub(super) instruction_part_tokens: BTreeMap<LogicalInstructionKind, u64>,
     pub(super) tool_tokens: Vec<u64>,
     pub(super) attachment_tokens: Vec<u64>,
     pub(super) non_compressible_tokens: u64,
@@ -362,6 +381,7 @@ pub(super) fn build_accounting(
         .collect::<BTreeMap<_, _>>();
     let mut usage_tokens = BTreeMap::<ContextUsageKind, u64>::new();
     let mut section_tokens = BTreeMap::<ContextSectionKind, u64>::new();
+    let mut instruction_part_tokens = BTreeMap::new();
     let tool_count = pending
         .iter()
         .filter_map(|item| item.assignment.tool_index)
@@ -384,6 +404,9 @@ pub(super) fn build_accounting(
             .estimated_tokens;
         checked_add_map(&mut usage_tokens, item.assignment.usage, tokens)?;
         checked_add_map(&mut section_tokens, item.assignment.section, tokens)?;
+        if let Some(kind) = item.instruction_part {
+            checked_add_map(&mut instruction_part_tokens, kind, tokens)?;
+        }
         if let Some(index) = item.assignment.tool_index {
             tool_tokens[index] = tool_tokens[index]
                 .checked_add(tokens)
@@ -436,6 +459,7 @@ pub(super) fn build_accounting(
     Ok(ContextAccounting {
         usage,
         section_tokens,
+        instruction_part_tokens,
         tool_tokens,
         attachment_tokens,
         non_compressible_tokens,
@@ -483,9 +507,9 @@ const fn instruction_section(
         aura_model_domain::LogicalInstructionKind::ToolSummary => {
             ContextSectionKind::LoadedToolSchemas
         }
-        aura_model_domain::LogicalInstructionKind::WorkspaceAgents => {
-            ContextSectionKind::WorkspaceAgentsInstructions
-        }
+        LogicalInstructionKind::PersonalInstructions
+        | LogicalInstructionKind::WorkspaceAgents
+        | LogicalInstructionKind::StandingMemory => ContextSectionKind::WorkspaceAgentsInstructions,
         aura_model_domain::LogicalInstructionKind::HistoricalSnapshot => {
             ContextSectionKind::HistoricalSnapshotSummary
         }
@@ -501,7 +525,9 @@ const fn instruction_usage(kind: aura_model_domain::LogicalInstructionKind) -> C
     match kind {
         aura_model_domain::LogicalInstructionKind::Core
         | aura_model_domain::LogicalInstructionKind::Permission
-        | aura_model_domain::LogicalInstructionKind::WorkspaceAgents
+        | LogicalInstructionKind::PersonalInstructions
+        | LogicalInstructionKind::WorkspaceAgents
+        | LogicalInstructionKind::StandingMemory
         | aura_model_domain::LogicalInstructionKind::AgentMode
         | aura_model_domain::LogicalInstructionKind::Hook => ContextUsageKind::SystemAndRules,
         aura_model_domain::LogicalInstructionKind::ToolSummary => ContextUsageKind::ToolsAndResults,

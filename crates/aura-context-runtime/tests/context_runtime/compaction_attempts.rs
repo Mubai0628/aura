@@ -437,3 +437,19 @@ async fn an_attempt_on_the_step_request_closes_with_its_question_and_an_isolated
         assert_eq!(caller.calls.load(Ordering::SeqCst), 0, "nothing was sent");
     }
 }
+
+#[tokio::test]
+async fn an_invalid_compaction_attempt_reports_the_check_that_failed() {
+    let caller = Caller::new(vec![]);
+    let outcome = execute_context_compaction(
+        operation(),
+        &Mismatched(CompactionRequestShape::SessionPrefix, None),
+        &caller,
+        &Sink::default(),
+        &Facts,
+    )
+    .await;
+    assert_eq!(failure_code(&outcome), "context.compaction.attempt_invalid");
+    assert_eq!(caller.calls.load(Ordering::SeqCst), 0);
+    assert!(format!("{outcome:?}").contains("closing_question"), "{outcome:?}");
+}

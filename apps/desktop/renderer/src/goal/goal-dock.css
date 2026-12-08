@@ -56,35 +56,15 @@
 .goal-status.is-running .goal-mark::after {
   position: absolute;
   inset: -1px;
-  border: 1px solid transparent;
-  border-top-color: var(--success);
-  border-right-color: var(--success);
+  padding: 1px;
   border-radius: var(--radius-round);
-  animation: goal-turn 0.8s steps(4) infinite;
+  /* A light going round the frame. */
+  background: conic-gradient(from var(--pixel-turn), transparent 35%, var(--success));
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: pixel-turn 900ms linear infinite;
   content: '';
-}
-
-/* Inside the card these are icon squares, not the card's word buttons. */
-.goal-dock .goal-icon-button {
-  display: grid;
-  flex: none;
-  width: 22px;
-  height: 22px;
-  min-height: 22px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--quiet);
-  background: transparent;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
-}
-
-.goal-dock .goal-icon-button:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--surface-muted);
 }
 
 /* While the turn works on the Goal: a hairline with a light passing along it. */
@@ -121,12 +101,6 @@
   color: var(--quiet);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-}
-
-@keyframes goal-turn {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 @keyframes goal-pass {

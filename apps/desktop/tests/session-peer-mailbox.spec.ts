@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { launch } from './s06/harness';
 
 // eslint-disable-next-line no-empty-pattern -- the fixture opens real Electron and Core on private test data.
-test('peer review stays with its own ordinary session after an Electron and Core restart', async ({}, info) => {
+test('peer review is one setting for every conversation: a conversation cannot set its own, and it survives an Electron and Core restart', async ({}, info) => {
   test.setTimeout(120_000);
   const root = await mkdtemp(join(tmpdir(), 'aura-peer-mailbox-'));
   const workspace = join(root, 'workspace');
@@ -30,9 +30,19 @@ test('peer review stays with its own ordinary session after an Electron and Core
           await api.createSession({ workspace_id: workspace.workspace_id, title: '独立会话' }),
         );
         const before = value(await api.readPeerMailbox({ session_id: a.session_id }));
+        // Only 设置 → 多 Agent sets it, for every conversation at once.
+        const own = await api.managePeerMailbox({
+          session_id: a.session_id,
+          action: {
+            kind: 'set_review',
+            required: true,
+            expected_revision: before.review_policy.revision,
+          },
+        });
         const after = value(
           await api.managePeerMailbox({
-            session_id: a.session_id,
+            session_id: null,
+            view: 'settings',
             action: {
               kind: 'set_review',
               required: true,
@@ -40,7 +50,7 @@ test('peer review stays with its own ordinary session after an Electron and Core
             },
           }),
         );
-        return { a: a.session_id, b: b.session_id, before, after };
+        return { a: a.session_id, b: b.session_id, before, own, after };
       }, workspace);
     } finally {
       await first.app.close();
@@ -51,6 +61,8 @@ test('peer review stays with its own ordinary session after an Electron and Core
     review_policy: { required: false },
     entries: [],
   });
+  expect(sessions.own.ok).toBe(false);
+  expect(JSON.stringify(sessions.own)).toContain('peers.review_requires_global_settings');
   expect(sessions.after.review_policy).toMatchObject({ required: true });
 
   const reopened = await launch(root);
@@ -61,18 +73,17 @@ test('peer review stays with its own ordinary session after an Electron and Core
         return Promise.all([
           api.readPeerMailbox({ session_id: a }),
           api.readPeerMailbox({ session_id: b }),
+          api.readPeerMailbox({ session_id: null, view: 'settings' }),
         ]);
       },
       { a: sessions.a, b: sessions.b },
     );
-    expect(results[0]).toMatchObject({
-      ok: true,
-      value: { review_policy: { required: true }, entries: [] },
-    });
-    expect(results[1]).toMatchObject({
-      ok: true,
-      value: { review_policy: { required: false }, entries: [] },
-    });
+    for (const result of results) {
+      expect(result).toMatchObject({
+        ok: true,
+        value: { review_policy: { required: true }, entries: [] },
+      });
+    }
   } finally {
     await reopened.app.close();
   }

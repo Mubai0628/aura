@@ -4,8 +4,10 @@ import { mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { AuraApiV1 } from '../shared/aura-api';
+import { addHttpCredential, openHttpCredentials } from './http-credentials';
 import { fixtureProvider } from './r10-session-provider.mjs';
 import { captureSecretProducts } from './s05-secret-products.mjs';
+import { settingsPage } from './settings-page';
 
 // eslint-disable-next-line no-empty-pattern -- Electron fixtures are created explicitly.
 test('S05 Tool settings manages a real Tool Secret over the authenticated production pipe', async ({}, info) => {
@@ -139,18 +141,9 @@ test('S05 Tool settings manages a real Tool Secret over the authenticated produc
           expected_row_revision: receipt.rotated.value.credential_status.row_revision,
         });
       }, modelResults);
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-    await page
-      .locator('.settings-navigation')
-      .getByRole('button', { name: '工具', exact: true })
-      .click();
-    const settings = page.locator('.tool-settings');
-    // Retired the P07 Draft chain that installed a package for this check. The Tool
-    // Secret target is now the Built-in http.request credential slot.
-    await settings.getByRole('button', { name: '管理 HTTP 凭据与允许网站', exact: true }).click();
-    const detail = settings.getByRole('region', { name: 'HTTP 工具凭据' });
-    const manager = detail.getByRole('region', { name: '管理工具凭据' });
-    await expect(manager).toBeVisible();
+    // The Tool Secret target is the built-in http.request credential slot.
+    await settingsPage(page, '工具');
+    const { keys } = await openHttpCredentials(page);
     const target = await page.evaluate(async () => {
       const api = (window as unknown as { aura: { v1: AuraApiV1 } }).aura.v1;
       const settings = await api.readAgentToolSettings({});
@@ -177,11 +170,7 @@ test('S05 Tool settings manages a real Tool Secret over the authenticated produc
         session_id: null,
       };
     });
-    await manager.getByLabel('名称', { exact: true }).fill('S05 专用凭据');
-    await manager.getByLabel('密钥', { exact: true }).fill(secret);
-    await manager.getByRole('button', { name: '创建凭据', exact: true }).click();
-    await expect(manager.getByRole('status')).toContainText('变更已提交');
-    await expect(manager.getByLabel('密钥', { exact: true })).toHaveValue('');
+    await addHttpCredential(keys, 'S05 专用凭据', secret);
     const read = () =>
       page.evaluate(
         async (request) =>
@@ -212,12 +201,9 @@ test('S05 Tool settings manages a real Tool Secret over the authenticated produc
     if (!created.ok) throw new Error('Created metadata was not obtained');
     expect(created.value.credentials).toHaveLength(1);
     const record = created.value.credentials[0]!;
-    await manager.getByRole('button', { name: '读取凭据管理状态' }).click();
-    await expect(manager.getByLabel('操作', { exact: true })).toBeEnabled();
-    await manager.getByLabel('操作', { exact: true }).selectOption('rotate');
-    await manager.getByLabel('凭据', { exact: true }).selectOption(record.credential_id);
-    await manager.getByLabel('密钥', { exact: true }).fill(`${secret}-rotated`);
-    await manager.getByRole('button', { name: '确认轮换密钥', exact: true }).click();
+    await keys.getByRole('button', { name: '更换 S05 专用凭据 的密钥', exact: true }).click();
+    await keys.getByLabel('S05 专用凭据 的新密钥', { exact: true }).fill(`${secret}-rotated`);
+    await keys.getByRole('button', { name: '保存', exact: true }).click();
     await expect
       .poll(async () => {
         const result = await read();
@@ -226,9 +212,11 @@ test('S05 Tool settings manages a real Tool Secret over the authenticated produc
       .toBe(String(BigInt(record.credential_revision) + 1n));
     const rotated = await read();
     responses.push(rotated);
-    await manager.getByLabel('操作', { exact: true }).selectOption('clear');
-    await manager.getByRole('checkbox').check();
-    await manager.getByRole('button', { name: '确认清除密钥', exact: true }).click();
+    await keys.getByRole('button', { name: '清除 S05 专用凭据 的密钥', exact: true }).click();
+    await keys
+      .getByRole('group', { name: '清除 S05 专用凭据 的密钥？' })
+      .getByRole('button', { name: '清除密钥', exact: true })
+      .click();
     await expect
       .poll(async () => {
         const result = await read();
@@ -236,10 +224,10 @@ test('S05 Tool settings manages a real Tool Secret over the authenticated produc
       })
       .toBe('revoked');
     responses.push(await read());
-    await expect(manager).toHaveAttribute('aria-busy', 'false');
-    await expect(
-      manager.getByRole('option', { name: 'S05 专用凭据 · 已清除', exact: true }),
-    ).toBeAttached();
+    await expect(keys).toHaveAttribute('aria-busy', 'false');
+    await expect(keys.getByRole('listitem').filter({ hasText: 'S05 专用凭据' })).toContainText(
+      '已清除',
+    );
     await page.screenshot({ path: info.outputPath('tool-credentials.png') });
     const products = await captureSecretProducts({
       page,

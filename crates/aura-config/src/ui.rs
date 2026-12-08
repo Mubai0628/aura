@@ -1,4 +1,4 @@
-//! The interface settings in 设置 → 环境. A damaged file shows the defaults and an issue;
+//! The interface settings in 设置 → 通用. A damaged file shows the defaults and an issue;
 //! it never changes what a terminal is allowed to run or what the session records.
 use crate::memory::current_input_matches;
 use crate::{
@@ -50,7 +50,7 @@ impl BackgroundMotion {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UiSettings {
     /// The session's runtime readiness and tool execution record, for debugging (default off).
@@ -61,7 +61,35 @@ pub struct UiSettings {
     pub plugin_theme: Option<String>,
     #[serde(default, skip_serializing_if = "BackgroundMotion::follows_system")]
     pub background_motion: BackgroundMotion,
+    /// The canvases are drawn at the screen's own rate; off keeps them to 30 frames a second.
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub high_frame_rate: bool,
+    /// The memory page draws itself in when it opens and when another canvas opens.
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub memory_entrance: bool,
 }
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            show_debug_information: false,
+            default_terminal: DefaultTerminal::default(),
+            plugin_theme: None,
+            background_motion: BackgroundMotion::default(),
+            high_frame_rate: true,
+            memory_entrance: true,
+        }
+    }
+}
+
+fn on() -> bool {
+    true
+}
+
+fn is_on(value: &bool) -> bool {
+    *value
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UiSettingsSnapshot {
@@ -81,15 +109,22 @@ pub(crate) fn settings_from_document(
 ) -> Result<UiSettings, ConfigValidationError> {
     // Fields this version does not use — a theme carried over by the V1 import, or a value another
     // version wrote — are kept as written and ignored; only the choices here are checked.
-    let mut settings = UiSettings::default();
-    if let Some(value) = document.values.get("show_debug_information") {
-        settings.show_debug_information =
+    let boolean = |field: &str, default| {
+        document.values.get(field).map_or(Ok(default), |value| {
             value.as_bool().ok_or_else(|| ConfigValidationError::InvalidModuleFieldType {
                 module: ConfigModule::Ui,
-                field: "show_debug_information".into(),
+                field: field.into(),
                 expected: "boolean",
-            })?;
-    }
+            })
+        })
+    };
+    let defaults = UiSettings::default();
+    let mut settings = UiSettings {
+        show_debug_information: boolean("show_debug_information", defaults.show_debug_information)?,
+        high_frame_rate: boolean("high_frame_rate", defaults.high_frame_rate)?,
+        memory_entrance: boolean("memory_entrance", defaults.memory_entrance)?,
+        ..defaults
+    };
     if let Some(value) = document.values.get("default_terminal") {
         settings.default_terminal = match value.as_str() {
             Some("power_shell") => DefaultTerminal::PowerShell,
@@ -178,6 +213,16 @@ impl SettingsFacade {
                 }
                 None => {
                     values.remove("background_motion");
+                }
+            }
+            for (field, enabled) in [
+                ("high_frame_rate", settings.high_frame_rate),
+                ("memory_entrance", settings.memory_entrance),
+            ] {
+                if enabled {
+                    values.remove(field);
+                } else {
+                    values.insert(field.into(), Value::Bool(false));
                 }
             }
         })

@@ -1,0 +1,316 @@
+/* The memory page: one pixel canvas from edge to edge. The Vault, the tools and the details of
+   what is selected are cards over its corners, with square corners and offset shadows. */
+.settings-content:has(> .memory-settings) {
+  display: flex;
+  flex-direction: column;
+}
+
+.memory-settings.settings-page {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 0;
+  min-height: 420px;
+  padding: 0;
+  /* The canvas makes its own entrance; sliding the whole page in would flash a scroll bar. */
+  animation: none;
+}
+
+.memory-settings > .settings-status-line {
+  margin: 20px;
+}
+
+.memory-stage {
+  --memory-gap: 12px;
+  --memory-side: 340px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--canvas);
+}
+
+.memory-canvas-host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.memory-canvas {
+  position: relative;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.memory-canvas[data-over='some'] {
+  cursor: pointer;
+}
+
+.memory-canvas:active {
+  cursor: grabbing;
+}
+
+.memory-canvas:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* Dots and lines, then the light on the lines, under the balls and names. */
+.memory-canvas-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.memory-canvas-mode {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 2;
+  margin: 0;
+  padding: 5px 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+}
+
+/* The cards come in one after another while the canvas lights up. */
+.memory-stage[data-lively] :is(.memory-vault-side, .memory-tools, .memory-corner > *) {
+  animation: memory-card-in 520ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.memory-stage[data-lively] .memory-vault-side {
+  animation-delay: 60ms;
+}
+.memory-stage[data-lively] .memory-tools {
+  animation-delay: 130ms;
+}
+.memory-stage[data-lively] .memory-corner > * {
+  animation-delay: 200ms;
+}
+.memory-stage[data-lively] .memory-corner > .memory-gear {
+  animation-delay: 260ms;
+}
+@keyframes memory-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* Cards and the columns that hold them. A column lets the canvas take the pointer in its gaps. */
+.memory-card {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  pointer-events: auto;
+}
+
+.memory-left,
+.memory-right,
+.memory-vault-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.memory-left,
+.memory-right {
+  position: absolute;
+  top: var(--memory-gap);
+  bottom: 56px;
+  z-index: 1;
+}
+
+.memory-left {
+  left: var(--memory-gap);
+  max-width: calc(100% - var(--memory-side) - 3 * var(--memory-gap));
+}
+
+.memory-vault-side {
+  flex: none;
+  max-width: 100%;
+}
+
+.memory-stage[data-layout='list'] .memory-left {
+  right: calc(var(--memory-side) + 2 * var(--memory-gap));
+}
+
+.memory-right {
+  right: var(--memory-gap);
+  width: var(--memory-side);
+  align-items: stretch;
+}
+
+.memory-tool.icon-button {
+  flex: none;
+  color: var(--quiet);
+}
+
+.memory-tool.icon-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.memory-tool.icon-button:is([aria-expanded='true'], [aria-pressed='true'], [data-on]) {
+  background: var(--surface-selected);
+  color: var(--ink);
+}
+
+.memory-tool.icon-button:disabled {
+  color: var(--line-strong);
+}
+
+/* What the page has to say, bottom left. */
+.memory-stage-status {
+  position: absolute;
+  bottom: var(--memory-gap);
+  left: var(--memory-gap);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: calc(100% - 200px);
+  pointer-events: none;
+}
+
+.memory-stage-status p {
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.memory-stage-status [role='alert'] {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* The status lines let the canvas take the pointer; a way out of a stuck filter must not. */
+.memory-stage-status button {
+  pointer-events: auto;
+}
+
+.memory-tooltip {
+  position: fixed;
+  z-index: 20;
+  padding: 3px 8px;
+  border: 1px solid var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* The same memories as a list, under the Vault's card. */
+.memory-list {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  pointer-events: auto;
+}
+
+.memory-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memory-list > .button {
+  margin: 8px;
+}
+
+.memory-list-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.memory-list-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-list-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.memory-list-row:hover {
+  background: var(--surface-hover);
+}
+
+.memory-list-row[aria-current='true'] {
+  background: var(--surface-selected);
+}
+
+.memory-list-empty {
+  padding: 12px;
+}
+
+/* The way into a project's memories and back (passage.ts). */
+.memory-passage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.memory-passage[data-way='out'] {
+  z-index: 1;
+}
+.memory-passage > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.memory-passage-ring {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+}
+.memory-passage-cover {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+}
+.memory-canvas-host::after {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+}

@@ -79,7 +79,10 @@ fn a_file_with_little_free_is_left_as_it_is_and_what_it_keeps_is_noted() {
     let store = Store::new();
     let report = store.slim(u64::MAX / 4);
     assert_eq!(report.rebuild, Rebuild::NotNeeded);
-    assert_eq!((report.text_index, report.catalog_versions, report.stopped), (None, 0, false));
+    assert!(!report.workspace_text_cleared);
+    assert_eq!(report.projection_rows_pruned, 0);
+    assert_eq!(report.catalog_versions, 0);
+    assert!(!report.stopped);
     let marker = slimming::maintenance(&store.database).unwrap();
     assert_eq!(marker.owed_runs, None);
     assert!(marker.kept_bytes > 0);

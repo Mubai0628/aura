@@ -17,7 +17,7 @@ import {
   settingsChanging,
   settingsNotReadLatest,
 } from './model-failure-words';
-import { availabilityPrerequisite, credentialStatusTitle } from './credential-status';
+import { availabilityPrerequisite, credentialProblem } from './credential-status';
 
 // A model setting that was not written says why and what to do; one Core did not answer says it
 // may have taken effect; a key that was not saved or cleared says which, and what the connection
@@ -64,11 +64,11 @@ test('a key slot that cannot take a new key says why and to clear it first', () 
   expect(credentialStateRefusal('reconciliation_required')).toBe(
     '这个连接上次写入 API Key 没有确认完成，暂时不能保存新的，设置没有改变。请先点“清除”，再重新输入并保存。',
   );
-  expect(credentialStatusTitle({ state: 'unavailable' } as never)).toBe(
-    'API Key：Windows 凭据管理器里读不到，请清除后重新保存',
+  expect(credentialProblem({ state: 'unavailable' } as never)).toBe(
+    'Windows 凭据管理器里读不到 API Key，请清除后重新保存',
   );
-  expect(credentialStatusTitle({ state: 'reconciliation_required' } as never)).toBe(
-    'API Key：上次写入没有确认完成，暂时不能保存新的；可先清除再保存',
+  expect(credentialProblem({ state: 'reconciliation_required' } as never)).toBe(
+    '上次写入 API Key 没有确认完成，暂时不能保存新的；可先清除再保存',
   );
 });
 

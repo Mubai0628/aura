@@ -16,7 +16,7 @@ use super::catalog_write::{BATCH, delete_old};
 use crate::{PersistenceCoordinator, PersistenceError};
 
 /// Marks the workspace's stored index untrusted, inside the caller's transaction. The small
-/// per-path tables go at once; the entries and their text rows are left for jobs of [`BATCH`].
+/// per-path tables go at once; the entries are left for jobs of [`BATCH`].
 pub(super) fn untrust(
     transaction: &Transaction<'_>,
     workspace_id: WorkspaceId,
@@ -106,11 +106,8 @@ impl PersistenceCoordinator {
         self.with_reader(|connection| {
             let mut statement = connection.prepare(
                 "SELECT w.workspace_id FROM workspaces AS w
-                 WHERE w.state='archived' AND (
-                    EXISTS (SELECT 1 FROM workspace_catalog_entries AS e
-                            WHERE e.workspace_id=w.workspace_id)
-                    OR EXISTS (SELECT 1 FROM workspace_content_index AS c
-                               WHERE c.workspace_id=w.workspace_id))",
+                 WHERE w.state='archived' AND EXISTS (
+                    SELECT 1 FROM workspace_catalog_entries AS e WHERE e.workspace_id=w.workspace_id)",
             )?;
             let ids = statement
                 .query_map([], |row| row.get::<_, String>(0))?

@@ -320,6 +320,7 @@ where
                 attempt_kind: next_kind,
                 client_request_id: client_request_id.to_string(),
                 provider_request_id: None,
+                returned_model: None,
                 endpoint_id: snapshot.endpoint_id,
                 endpoint_fingerprint: snapshot.endpoint_fingerprint.clone(),
                 request_evidence,

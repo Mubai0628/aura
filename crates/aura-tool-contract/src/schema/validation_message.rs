@@ -72,7 +72,11 @@ fn message_at_depth(error: &ValidationError<'_>, root: &Value, depth: usize) -> 
             let parent = error.schema_path().as_str().rsplit_once('/').map_or("", |(p, _)| p);
             let properties = root.pointer(parent).and_then(|s| s["properties"].as_object());
             let extras = names(error.instance_path().as_str(), unexpected);
-            if let Some((field, unit)) = output_limit_hint(unexpected, properties) {
+            if let Some(hint) = byte_paging_hint(unexpected, properties) {
+                format!(
+                    "remove unexpected field(s) {extras}. Please {hint}. These fields count bytes."
+                )
+            } else if let Some((field, unit)) = output_limit_hint(unexpected, properties) {
                 format!(
                     "remove unexpected field(s) {extras}. This tool's output limit is `{field}` ({unit})."
                 )
@@ -230,6 +234,28 @@ fn names(parent: &str, values: &[String]) -> String {
         .map(|name| format!("`{}`", field_path(parent, name).chars().take(128).collect::<String>()))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+fn byte_paging_hint(
+    unexpected: &[String],
+    properties: Option<&serde_json::Map<String, Value>>,
+) -> Option<String> {
+    let properties = properties?;
+    if !properties.contains_key("offset_bytes") || !properties.contains_key("max_bytes") {
+        return None;
+    }
+    let suggestions = unexpected
+        .iter()
+        .filter_map(|field| {
+            let expected = match field.as_str() {
+                "offset_chars" | "offset" => "offset_bytes",
+                "max_chars" | "limit" => "max_bytes",
+                _ => return None,
+            };
+            Some(format!("use \u{60}{expected}\u{60} for \u{60}{field}\u{60}"))
+        })
+        .collect::<Vec<_>>();
+    (!suggestions.is_empty()).then(|| suggestions.join(" and "))
 }
 
 /// Suggest a unit only for an output-limit mix-up with one unambiguous declared field.

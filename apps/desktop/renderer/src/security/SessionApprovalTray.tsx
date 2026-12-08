@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { AppIcon } from '../app-icons';
 import type { useSecurityControl } from '../security-control-store';
+import '../agent-session/dock-card.css';
 import './security-ui.css';
 import { useHumanWait } from '../agent-session/human-wait';
 import { WaitCountdown } from '../agent-session/WaitCountdown';
@@ -46,19 +47,21 @@ function TrayApproval({
       onBlurCapture={blur}
       onPointerDownCapture={touch}
     >
-      <strong>{approval.title}</strong>
-      <p>{approval.actual_operation_summary}</p>
+      <p>
+        <strong>{approval.title}</strong> {approval.actual_operation_summary}
+      </p>
       <WaitCountdown approval deadlineAt={deadlineAt} focusedUntil={focusedUntil} held={held} />
-      <div className="approval-actions">
+      <div className="approval-tray-answers">
         {approval.allowed_decisions.map((decision) => (
           <button
+            aria-busy={pending === approval.id || undefined}
             type="button"
             disabled={pending !== undefined}
             key={decision}
-            className={decision === 'deny' ? 'button-danger' : undefined}
+            className={`button is-small${decision === 'deny' ? ' is-danger' : ''}`}
             onClick={() => void onDecision(approval, decision)}
           >
-            {pending === approval.id ? '正在提交…' : LABELS[decision]}
+            {LABELS[decision]}
           </button>
         ))}
       </div>
@@ -94,14 +97,14 @@ export function SessionApprovalTray({
     }
   };
   return (
-    <Collapsible.Root className="session-approval-tray">
+    <Collapsible.Root className="dock-card session-approval-tray">
       <Collapsible.Trigger className="approval-tray-trigger">
-        <AppIcon name="shield" size={16} />
-        <span>{approvals.length} 项操作等待你确认</span>
-        <AppIcon name="chevron-down" size={15} />
+        <AppIcon name="shield" />
+        <strong>{approvals.length} 项操作等待你确认</strong>
+        <AppIcon name="chevron-down" />
       </Collapsible.Trigger>
       <Collapsible.Content className="approval-tray-content">
-        <ul className="approval-list">
+        <ul>
           {approvals.map((approval) => (
             <TrayApproval
               key={approval.id}
@@ -112,8 +115,12 @@ export function SessionApprovalTray({
             />
           ))}
         </ul>
-        {error === undefined ? null : <p role="alert">{error}</p>}
       </Collapsible.Content>
+      {error === undefined ? null : (
+        <p className="dock-card-error" role="alert">
+          {error}
+        </p>
+      )}
     </Collapsible.Root>
   );
 }

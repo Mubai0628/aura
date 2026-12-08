@@ -1,5 +1,6 @@
 import { CORE_NOT_READY_MESSAGE, READINESS_UNAVAILABLE_MESSAGE } from './core-unavailable.js';
 import { registerSecretInputIpc } from './secret-ipc.js';
+import { startUiGpuPreference } from './ui-gpu-preference.js';
 import { registerTerminalOutput } from './terminal-output.js';
 import { registerTerminalOpeningIpc } from './terminal-opening-ipc.js';
 import { publishToRenderer } from './publish-to-renderer.js';
@@ -45,7 +46,7 @@ import { mainRoute } from '../shared/generated/routes.js';
 import { dispatchDomainRoute, DomainRouteValidationError } from './domain-route.js';
 import { dispatchGitCommand } from './git-requests.js';
 import { dispatchPackageCommand } from './package-requests.js';
-import { dispatchMemoryCommand } from './memory-requests.js';
+import { memoryCommandHandler } from './memory-requests.js';
 import { agentRouteHandler } from './command-directory.js';
 import { refreshLoadedChromeExtension } from './chrome-extension-folder.js';
 import { installBrowserHost, type BrowserHost } from './browser-host/index.js';
@@ -164,6 +165,9 @@ const locations = startupLocations();
 // Electron's own profile is this installation's, wherever its locations put it; Chromium has not
 // opened it yet.
 app.setPath('userData', locations.uiProfile);
+const uiGpu = startUiGpuPreference(app, locations.dataRoot, (event, fields) =>
+  appendMainLog(event, fields),
+);
 const safeMode = process.argv.includes('--safe-mode');
 const parentRuntimeInstanceId = process.argv
   .find((argument) => argument.startsWith('--aura-parent-runtime-id='))
@@ -696,8 +700,11 @@ const registerIpc = (): void => {
             git: (command, params) => dispatchGitCommand(command, params, supervisor),
             package: (e, command, params) =>
               dispatchPackageCommand(e, command, params, supervisor, requireActiveAuraWindow),
-            memory: (e, command, params) =>
-              dispatchMemoryCommand(e, command, params, supervisor, requireActiveAuraWindow),
+            memory: memoryCommandHandler(
+              supervisor,
+              requireActiveAuraWindow,
+              releaseContext?.mainPipeBridgePath,
+            ),
             security: dispatchP04Main,
             model: dispatchP05Main,
             tool: dispatchP07Main,
@@ -707,6 +714,7 @@ const registerIpc = (): void => {
               (snapshot) => browserHost?.applySettings(snapshot),
               () => locations.chromeRoot,
               () => app.isPackaged && restartThroughLauncher(),
+              uiGpu.observe,
             ),
           }),
         };
@@ -911,11 +919,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isEmptyRecord = (value: unknown): value is Record<string, never> =>
   isRecord(value) && Object.keys(value).length === 0;
 
-app.whenReady().then(async () => {
+uiGpu.ready.then(async () => {
   // Electron's default window menu reloads the page and opens the developer tools.
   if (app.isPackaged) Menu.setApplicationMenu(null);
   registerProductionProtocol();
-  guardDevelopmentRenderer(session.defaultSession, devRenderer);
+  await guardDevelopmentRenderer(session.defaultSession, devRenderer);
   registerIpc();
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
     callback(false);

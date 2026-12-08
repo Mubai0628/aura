@@ -1,87 +1,40 @@
 import { useState } from 'react';
-import type { AgentToolSettingsView, ToolNetworkProxyV1 } from '@aura/contracts/generated';
+import { AppIcon } from '../app-icons';
 import {
   PROBE_NOT_SENT,
   probeFailure,
   settingsNotRead,
   settingsNotSaved,
 } from '../tool-settings/failure-words';
-import {
-  type ConfigurationOwner,
-  useAgentConfiguration,
-} from '../tool-settings/useAgentConfiguration';
+import { useAgentConfiguration } from '../tool-settings/useAgentConfiguration';
+import { ToolIcon } from '../tool-icon';
+import { HintName } from '../ui/HintName';
+import { StateRow } from '../ui/SettingRow';
+import { GroupName, Tile } from '../ui/SettingsPage';
+import { Stone } from '../ui/Stone';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
-import { NetworkProxyRecovery } from './NetworkProxyRecovery';
-import './network-proxy.css';
-
-type Protocol = 'http' | 'socks5';
-interface ProxyDraft {
-  enabled: boolean;
-  protocol: Protocol;
-  host: string;
-  port: string;
-}
-
-const EMPTY: ProxyDraft = { enabled: false, protocol: 'http', host: '', port: '' };
+import { Ask, Wipe } from '../ui/Wipe';
+import {
+  fromView,
+  loopbackHost,
+  portNumber,
+  proxyText,
+  recoveryQuestion,
+  wireHost,
+  type Protocol,
+  type ProxyDraft,
+} from './proxy-draft';
 
 /**
- * Aura's own proxy. Model requests and tools take it while it is switched on; otherwise they
- * follow the system, whose proxy is shown here as well.
+ * Aura's own proxy on one line. Model requests and tools take it while it is switched on;
+ * otherwise they follow the system, whose proxy is shown under it.
  */
 export function NetworkProxySection() {
-  const configuration = useAgentConfiguration();
-  return (
-    <section aria-labelledby="network-proxy-heading" className="network-proxy-section">
-      <div className="section-heading-row">
-        <div className="model-section-title">
-          <h3 id="network-proxy-heading">网络代理</h3>
-        </div>
-      </div>
-      <NetworkProxy configuration={configuration} />
-    </section>
-  );
-}
-
-function fromView(view: AgentToolSettingsView): ProxyDraft {
-  const source = view.network_proxy_draft ?? view.network_proxy;
-  if (source === undefined || source === null) return EMPTY;
-  return {
-    enabled: source.enabled,
-    protocol: source.protocol === 'socks5' ? 'socks5' : 'http',
-    host: source.host,
-    port: source.port === 0 ? '' : String(source.port),
-  };
-}
-
-function loopbackHost(host: string): boolean {
-  if (host.toLowerCase() === 'localhost' || host === '::1') return true;
-  const match = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  return match !== null && match.slice(1).every((part) => Number(part) <= 255);
-}
-
-/** The contract spells the alias in lower case; the form accepts any case. */
-function wireHost(host: string): string {
-  return host.toLowerCase() === 'localhost' ? 'localhost' : host;
-}
-
-/** A proxy as protocol and address. */
-function proxyText(proxy: ToolNetworkProxyV1): string {
-  const host = proxy.host.includes(':') ? `[${proxy.host}]` : proxy.host;
-  return `${proxy.protocol === 'socks5' ? 'SOCKS5' : 'HTTP'} ${host}:${proxy.port}`;
-}
-
-function portNumber(port: string): number | undefined {
-  if (!/^\d+$/.test(port)) return undefined;
-  const value = Number(port);
-  return value >= 1 && value <= 65535 ? value : undefined;
-}
-
-function NetworkProxy({ configuration }: { configuration: ConfigurationOwner }) {
-  const { view, loadError, busy, reload, commit } = configuration;
+  const { view, loadError, busy, reload, commit } = useAgentConfiguration();
   const [draft, setDraft] = useState<ProxyDraft>();
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string>();
-  const [probe, setProbe] = useState<string>();
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<{ words: string; from: 'save' | 'restore' }>();
+  const [said, setSaid] = useState<string>();
   const value = draft ?? (view === undefined ? undefined : fromView(view));
   const system = view?.system_network_proxy;
   // Followed only while Aura's own proxy is switched off.
@@ -99,161 +52,181 @@ function NetworkProxy({ configuration }: { configuration: ConfigurationOwner }) 
     addressReady && port !== undefined
       ? { protocol: value.protocol, host: wireHost(value.host), port }
       : followed;
+  const recovery = view?.network_proxy_recovery ?? undefined;
+  const locked = busy || value === undefined;
 
-  const edit = (next: ProxyDraft) => {
-    setDraft(next);
-    setSaved(false);
+  const quiet = () => {
     setError(undefined);
-    setProbe(undefined);
+    setSaid(undefined);
   };
-
+  const edit = (next: Partial<ProxyDraft>) => {
+    if (value === undefined) return;
+    setDraft({ ...value, ...next });
+    quiet();
+  };
   const save = async () => {
-    if (value === undefined || !canSave) return;
-    setSaved(false);
-    setError(undefined);
-    const network_proxy =
-      value.host === '' && !value.enabled
-        ? null
-        : {
-            enabled: value.enabled,
-            protocol: value.protocol,
-            host: wireHost(value.host),
-            port: port ?? 0,
-          };
-    const outcome = await commit({ network_proxy });
-    if (outcome.error !== undefined) setError(outcome.error);
-    else {
-      setSaved(true);
-      setDraft(undefined);
-    }
+    if (value === undefined || !canSave || busy) return;
+    quiet();
+    const outcome = await commit({
+      network_proxy:
+        value.host === '' && !value.enabled
+          ? null
+          : {
+              enabled: value.enabled,
+              protocol: value.protocol,
+              host: wireHost(value.host),
+              port: port ?? 0,
+            },
+    });
+    if (outcome.error !== undefined) return setError({ words: outcome.error, from: 'save' });
+    setDraft(undefined);
+    setSaid('网络代理已保存。');
   };
-
-  const testConnection = async () => {
-    if (probeTarget === undefined) return;
-    setProbe(undefined);
-    setError(undefined);
-    try {
-      const result = await window.aura.v1.testAgentNetworkProxy({
-        protocol: probeTarget.protocol,
-        host: probeTarget.host,
-        port: probeTarget.port,
-      });
-      setProbe(result.ok ? result.value.message : probeFailure(result.error));
-    } catch {
-      setProbe(PROBE_NOT_SENT);
-    }
-  };
-
-  if (loadError !== undefined && view === undefined) {
-    return (
-      <div className="network-proxy">
-        <p role="alert">
-          {settingsNotRead(loadError, '代理设置', '现在不能修改代理；请稍后点“重新读取网络代理”。')}
-        </p>
-        <button type="button" onClick={() => void reload()}>
-          重新读取网络代理
-        </button>
-      </div>
+  const restore = async () => {
+    if (recovery === undefined) return;
+    quiet();
+    const outcome = await commit(
+      { network_proxy: recovery.proxy ?? null },
+      recovery.expected_revision,
     );
-  }
-  if (value === undefined) return <p className="network-proxy-pending">正在读取网络代理…</p>;
+    setAsking(false);
+    if (outcome.error !== undefined) return setError({ words: outcome.error, from: 'restore' });
+    setDraft(undefined);
+    setSaid('网络代理已恢复。');
+  };
+  const test = async () => {
+    if (probeTarget === undefined) return;
+    quiet();
+    try {
+      const { protocol, host, port: at } = probeTarget;
+      const result = await window.aura.v1.testAgentNetworkProxy({ protocol, host, port: at });
+      setSaid(result.ok ? result.value.message : probeFailure(result.error));
+    } catch {
+      setSaid(PROBE_NOT_SENT);
+    }
+  };
 
   return (
-    <div className="network-proxy">
-      <div className="network-proxy-fields">
-        <label>
-          <span className="network-proxy-label">启用</span>
-          <ToggleSwitch
-            checked={value.enabled}
-            disabled={busy}
-            label="启用网络代理"
-            onCheckedChange={(enabled) => edit({ ...value, enabled })}
-          />
-        </label>
-        <label>
-          <span className="network-proxy-label">协议</span>
-          <select
-            aria-label="代理协议"
-            value={value.protocol}
-            disabled={busy}
-            onChange={(event) => edit({ ...value, protocol: event.target.value as Protocol })}
+    <>
+      <GroupName name="网络" />
+      <Tile label="网络代理">
+        <Wipe
+          other={
+            <Ask
+              about="只恢复网络代理，其他设置保持当前值。"
+              busy={busy}
+              question={recoveryQuestion(recovery)}
+              tone="ink"
+              yes="恢复"
+              onNo={() => setAsking(false)}
+              onYes={() => void restore()}
+            />
+          }
+          over={asking}
+        >
+          <form
+            className="setting-row proxy-line"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
           >
-            <option value="http">HTTP</option>
-            <option value="socks5">SOCKS5</option>
-          </select>
-        </label>
-        <label data-invalid={hostError ? 'true' : undefined}>
-          <span className="network-proxy-label">地址</span>
-          <input
-            aria-label="代理地址"
-            value={value.host}
-            disabled={busy}
-            placeholder="127.0.0.1"
-            aria-invalid={hostError ? true : undefined}
-            onChange={(event) => edit({ ...value, host: event.target.value.trim() })}
-          />
-        </label>
-        <label>
-          <span className="network-proxy-label">端口</span>
-          <input
-            aria-label="代理端口"
-            className="network-proxy-port"
-            inputMode="numeric"
-            value={value.port}
-            disabled={busy}
-            placeholder="10809"
-            onChange={(event) => edit({ ...value, port: event.target.value.trim() })}
-          />
-        </label>
-        <div className="network-proxy-actions">
-          <button
-            type="button"
-            className="button is-primary"
-            disabled={!canSave || busy}
-            onClick={() => void save()}
-          >
-            {busy ? '保存中…' : '保存网络代理'}
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={probeTarget === undefined || busy}
-            onClick={() => void testConnection()}
-          >
-            测试连接
-          </button>
-        </div>
-      </div>
-      {value.enabled ? null : followed !== undefined ? (
-        <p className="network-proxy-system">
-          <span>系统代理</span>
-          <output>{proxyText(followed)}</output>
-        </p>
-      ) : system?.issue ? (
-        <p className="network-proxy-system" role="status">
-          {system.issue}
-        </p>
-      ) : null}
-      <NetworkProxyRecovery
-        configuration={configuration}
-        onRestored={() => {
-          setDraft(undefined);
-          setSaved(false);
-          setError(undefined);
-          setProbe(undefined);
-        }}
-      />
-      {view?.network_proxy_diagnostic && draft === undefined ? (
-        <p role="alert">{view.network_proxy_diagnostic}</p>
-      ) : null}
-      {hostError ? <p role="alert">{hostError}</p> : null}
-      {error ? (
-        <p role="alert">
-          {settingsNotSaved(error, '代理设置没有保存', '仍按原来的设置联网', '请检查后再保存')}
-        </p>
-      ) : null}
-      {probe ? <p role="status">{probe}</p> : null}
-      {saved ? <p role="status">网络代理已保存。</p> : null}
-    </div>
+            <ToggleSwitch
+              checked={value?.enabled}
+              disabled={locked}
+              label="启用网络代理"
+              onCheckedChange={(enabled) => edit({ enabled })}
+            />
+            <HintName name="网络代理" />
+            <select
+              aria-label="代理协议"
+              className="small-field"
+              disabled={locked}
+              value={value?.protocol ?? 'http'}
+              onChange={(event) => edit({ protocol: event.target.value as Protocol })}
+            >
+              <option value="http">HTTP</option>
+              <option value="socks5">SOCKS5</option>
+            </select>
+            <input
+              aria-invalid={hostError ? true : undefined}
+              aria-label="代理地址"
+              className="line-field"
+              disabled={locked}
+              placeholder="127.0.0.1"
+              value={value?.host ?? ''}
+              onChange={(event) => edit({ host: event.target.value.trim() })}
+            />
+            <input
+              aria-label="代理端口"
+              className="small-field is-number"
+              disabled={locked}
+              inputMode="numeric"
+              placeholder="10809"
+              value={value?.port ?? ''}
+              onChange={(event) => edit({ port: event.target.value.trim() })}
+            />
+            <Stone
+              disabled={probeTarget === undefined || locked}
+              label="测试连接"
+              onClick={() => void test()}
+            >
+              <AppIcon name="bolt" />
+            </Stone>
+            <Stone
+              disabled={locked || recovery === undefined}
+              label="恢复上一版有效代理"
+              tip={recovery === undefined ? '没有上一版可恢复' : '恢复上一版'}
+              onClick={() => setAsking(true)}
+            >
+              <ToolIcon name="undo-2" />
+            </Stone>
+            <Stone
+              busy={busy}
+              disabled={!canSave || busy}
+              label="保存网络代理"
+              submit
+              tip="保存"
+              tone="ink"
+            >
+              <AppIcon name="check" />
+            </Stone>
+          </form>
+        </Wipe>
+        {value?.enabled === false && followed !== undefined ? (
+          <StateRow name="系统代理">
+            <output className="setting-value is-code">{proxyText(followed)}</output>
+          </StateRow>
+        ) : null}
+        {value?.enabled === false && followed === undefined && system?.issue ? (
+          <p role="status">{system.issue}</p>
+        ) : null}
+        {view === undefined && loadError !== undefined ? (
+          <p role="alert">
+            {settingsNotRead(loadError, '代理设置', '现在不能修改代理。')}
+            <button className="button" type="button" onClick={() => void reload()}>
+              重新读取
+            </button>
+          </p>
+        ) : null}
+        {view?.network_proxy_diagnostic && draft === undefined ? (
+          <p role="alert">{view.network_proxy_diagnostic}</p>
+        ) : null}
+        {hostError ? <p role="alert">{hostError}</p> : null}
+        {error ? (
+          <p role="alert">
+            {error.from === 'save'
+              ? settingsNotSaved(
+                  error.words,
+                  '代理设置没有保存',
+                  '仍按原来的设置联网',
+                  '请检查后再保存',
+                )
+              : settingsNotSaved(error.words, '代理设置没有恢复', '当前设置不变', '请核对后再恢复')}
+          </p>
+        ) : null}
+        {said ? <p role="status">{said}</p> : null}
+      </Tile>
+    </>
   );
 }

@@ -103,6 +103,13 @@ pub(super) fn session(scope: &Scope) -> Vec<Spec<'_>> {
         "permission_snapshots",
         "session_model_bindings",
         "native_session_consents",
+        // The Session's collaboration rows: its profile and the generations that wrote it, its
+        // own policies and its place in a team graph. The graph itself belongs to the Workspace.
+        "agent_collaboration_profiles",
+        "agent_collaboration_generations",
+        "agent_collaboration_session_policy",
+        "agent_collaboration_review_policy",
+        "agent_collaboration_graph_members",
     ] {
         specs.push(spec(table, "session_id", session));
     }

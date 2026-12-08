@@ -427,6 +427,13 @@ export function App() {
                 navigation.find((workspace) => workspace.id === shownDraft.workspaceId)?.sessions
               }
               onOpenSettings={openSettings}
+              onSending={(localId) => {
+                // The list may name the new conversation before its message has arrived.
+                const workspaceId = shownDraft.workspaceId!;
+                updateComposerDraft(localId, { workspaceId });
+                setSelectedWorkspaceId(workspaceId);
+                setSelectedSessionId(localId);
+              }}
               onAccepted={(localId, sessionId) => {
                 setSessionRightPanel(sessionId, false);
                 removeComposerDraft(localId);

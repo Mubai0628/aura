@@ -40,8 +40,7 @@ export function settingsNotSaved(
   field?: string,
 ): string {
   if (error === UNCONFIRMED_SAVE) return error;
-  if (CONFLICT.test(error))
-    return `${what}（设置刚在别处被改过），${impact}。请重新打开这一页，核对后再改。`;
+  if (CONFLICT.test(error)) return `${what}（设置刚在别处被改过），${impact}。请核对后再改。`;
   if (INVALID.test(error))
     return `${what}（${field ? `「${field}」` : '有一项数值'}超出允许范围），${impact}。${next}。`;
   const cause = connectionCause(error);

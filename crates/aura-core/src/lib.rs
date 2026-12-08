@@ -2447,17 +2447,14 @@ fn spawn_startup(state: Arc<RuntimeState>, queue: AsyncPriorityQueue) -> JoinHan
             StartupMode::Ready(_) => CoreStartupPhase::Ready,
             StartupMode::RecoveryRequired { .. } => CoreStartupPhase::RecoveryRequired,
         };
-        let phases = if state.startup_complete.load(Ordering::Acquire) {
-            vec![terminal_phase]
-        } else {
-            let mut phases =
-                vec![CoreStartupPhase::TransportReady, CoreStartupPhase::RecoveringRuntime];
+        let mut phases = Vec::new();
+        if !state.startup_complete.load(Ordering::Acquire) {
+            phases.extend([CoreStartupPhase::TransportReady, CoreStartupPhase::RecoveringRuntime]);
             if terminal_phase == CoreStartupPhase::Ready {
                 phases.push(CoreStartupPhase::RebuildingProjection);
             }
-            phases.push(terminal_phase);
-            phases
-        };
+        }
+        phases.push(terminal_phase);
         for (index, phase) in phases.into_iter().enumerate() {
             if index > 0 {
                 time::sleep(Duration::from_millis(25)).await;
@@ -2488,7 +2485,7 @@ fn spawn_startup(state: Arc<RuntimeState>, queue: AsyncPriorityQueue) -> JoinHan
         state.ready.store(terminal_phase == CoreStartupPhase::Ready, Ordering::Release);
         if terminal_phase == CoreStartupPhase::Ready {
             git::runtime::check_after_startup();
-            agent_application::continuation::after_startup(&state);
+            agent_application::startup::after_startup(&state);
         }
         if !state.startup_complete.swap(true, Ordering::AcqRel) {
             state.core_health_revision.fetch_add(1, Ordering::AcqRel);

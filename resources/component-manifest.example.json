@@ -81,6 +81,61 @@
       }
     },
     {
+      "component_id": "aura-memory-embedding-worker",
+      "kind": "web_runtime",
+      "version": "0.1.0",
+      "relative_path": "aura-memory-embedding-worker.exe",
+      "content_hash": {
+        "algorithm": "sha256",
+        "hex": "7cab7a803759d6feca4fff6edee8cc56af1c85d5fafdce3ab85c5615eab16bee"
+      },
+      "protocol_version": null
+    },
+    {
+      "component_id": "aura-memory-crt-vcruntime140",
+      "kind": "chromium",
+      "version": "14.44.0.0",
+      "relative_path": "vcruntime140.dll",
+      "content_hash": {
+        "algorithm": "sha256",
+        "hex": "924161a2b45e0026108e497ee57f24cdc674b41e7ab667636bb8620958ead7d3"
+      },
+      "protocol_version": null
+    },
+    {
+      "component_id": "aura-memory-crt-vcruntime140_1",
+      "kind": "chromium",
+      "version": "14.44.0.0",
+      "relative_path": "vcruntime140_1.dll",
+      "content_hash": {
+        "algorithm": "sha256",
+        "hex": "a85e08e606579855aaf4f25fafdf214a550127b3be9733912c691a8f2200be05"
+      },
+      "protocol_version": null
+    },
+    {
+      "component_id": "aura-memory-crt-msvcp140",
+      "kind": "chromium",
+      "version": "14.44.0.0",
+      "relative_path": "msvcp140.dll",
+      "content_hash": {
+        "algorithm": "sha256",
+        "hex": "8f61a449213a5ddeb32c4553c86920d4c7df59849084678ec3adb714be47a956"
+      },
+      "protocol_version": null
+    },
+    {
+      "component_id": "aura-memory-crt-msvcp140_1",
+      "kind": "chromium",
+      "version": "14.44.0.0",
+      "relative_path": "msvcp140_1.dll",
+      "content_hash": {
+        "algorithm": "sha256",
+        "hex": "5df489e54e70861b36c37d77eadbd07c792d96653a95143815d818afaf5b53a9"
+      },
+      "protocol_version": null
+    },
+    {
       "component_id": "aura-elevated-helper",
       "kind": "elevated_helper",
       "version": "0.1.0",

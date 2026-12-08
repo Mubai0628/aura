@@ -11,6 +11,8 @@ import {
 } from 'react';
 import { userMessage } from '../agent-session/user-message';
 import { AppIcon } from '../app-icons';
+import { Stone } from '../ui/Stone';
+import '../right-workspace/pane.css';
 import { DiffCard } from './DiffCard';
 import { ReviewFileList } from './ReviewFileList';
 import { ReviewToolbar } from './ReviewToolbar';
@@ -187,6 +189,15 @@ export function ReviewPanel({
     if (files.length) pages.push({ kind: group.kind, files });
   }
 
+  const openInstallation = () =>
+    void window.aura.v1.git
+      .openInstallation()
+      .then((result) => {
+        if (!result.ok) throw Error(result.error.message);
+        setInstallationError(undefined);
+      })
+      .catch((error) => setInstallationError(userMessage(error, '没有打开安装页面。')));
+
   return (
     <section aria-label="Git 审查" className="git-review" data-expanded={expanded}>
       <ReviewToolbar
@@ -260,19 +271,44 @@ export function ReviewPanel({
         </div>
       ) : null}
       {status ? (
-        <p className="review-status">
-          <strong>
-            {status.detached
-              ? `分离 HEAD · ${status.head?.slice(0, 12) ?? ''}`
-              : (status.branch ?? '尚无分支')}
-          </strong>
-          {!status.head ? ' · 尚无提交' : ''}
-          {status.upstream
-            ? ` · 上游 ${status.upstream} · 领先 ${status.ahead} · 落后 ${status.behind}`
-            : ' · 未设置上游'}
-          {operation ? ` · 进行中：${operation}` : ''}
-          {status.conflicts.length ? ` · 冲突 ${status.conflicts.length}` : ''}
-        </p>
+        <div className="review-line">
+          <p
+            className="review-status"
+            title={
+              status.upstream
+                ? `上游 ${status.upstream} · 领先 ${status.ahead} · 落后 ${status.behind}`
+                : '未设置上游'
+            }
+          >
+            <strong>
+              {status.detached
+                ? `分离 HEAD · ${status.head?.slice(0, 12) ?? ''}`
+                : (status.branch ?? '尚无分支')}
+            </strong>
+            {!status.head ? ' · 尚无提交' : ''}
+            {Number(status.ahead) ? ` · 领先 ${status.ahead}` : ''}
+            {Number(status.behind) ? ` · 落后 ${status.behind}` : ''}
+            {operation ? ` · 进行中：${operation}` : ''}
+            {status.conflicts.length ? ` · 冲突 ${status.conflicts.length}` : ''}
+          </p>
+          {unavailable ? null : (
+            <p className="review-summary">
+              {/* What was read last stays; this says Git is being checked behind it. */}
+              {review.checking ? (
+                <span className="review-checking" role="status">
+                  正在检查改动…
+                </span>
+              ) : null}
+              {review.files.length
+                ? `${totals.files} 个文件 · +${totals.added} −${totals.deleted}${
+                    totals.uncounted ? `（另有 ${totals.uncounted} 个新文件未计行数）` : ''
+                  }`
+                : comparison.kind === 'uncommitted'
+                  ? '没有未提交的改动'
+                  : `与 ${comparison.branch} 相比没有改动`}
+            </p>
+          )}
+        </div>
       ) : null}
       {review.loading ? (
         <p className="review-loading" role="status">
@@ -288,23 +324,18 @@ export function ReviewPanel({
       ) : null}
       {unavailable ? (
         <div className="git-review-unavailable">
-          <h3>Git 不可用</h3>
-          <p>{review.runtime?.message}</p>
-          <p>{review.runtime?.next_step}</p>
-          <button
-            onClick={() => {
-              void window.aura.v1.git
-                .openInstallation()
-                .then((result) => {
-                  if (!result.ok) throw Error(result.error.message);
-                  setInstallationError(undefined);
-                })
-                .catch((error) => setInstallationError(userMessage(error, '没有打开安装页面。')));
-            }}
-            type="button"
-          >
-            打开 Git 安装页面
-          </button>
+          <div className="pane-row is-warning">
+            <AppIcon name="warning" />
+            <p title={review.runtime?.next_step}>
+              <strong>Git 不可用</strong> {review.runtime?.message}
+            </p>
+            <Stone label="重新检测" onClick={refresh}>
+              <AppIcon name="refresh" />
+            </Stone>
+            <Stone label="打开 Git 安装页" onClick={openInstallation}>
+              <AppIcon name="browser" />
+            </Stone>
+          </div>
           {installationError ? (
             <p role="alert">{installationError} 请在浏览器中打开 git-scm.com 安装页面。</p>
           ) : null}
@@ -312,24 +343,11 @@ export function ReviewPanel({
       ) : null}
       {status && !unavailable ? (
         <>
-          <p className="review-summary">
-            {review.files.length
-              ? `${totals.files} 个文件 · +${totals.added} −${totals.deleted}${
-                  totals.uncounted ? `（另有 ${totals.uncounted} 个新文件未计行数）` : ''
-                }`
-              : comparison.kind === 'uncommitted'
-                ? '当前没有未提交的改动。'
-                : `与 ${comparison.branch} 相比没有改动。`}
-            {review.partial
-              ? ` Git 状态共有 ${status.total_entries} 项，未跟踪文件只列出了前 2000 个。`
-              : ''}
-            {/* What was read last stays; this says Git is being checked behind it. */}
-            {review.checking ? (
-              <span className="review-checking" role="status">
-                正在检查改动…
-              </span>
-            ) : null}
-          </p>
+          {review.partial ? (
+            <p className="review-note">
+              Git 状态共有 {status.total_entries} 项，未跟踪文件只列出了前 2000 个
+            </p>
+          ) : null}
           <div className="review-body" data-list={options.fileList && review.files.length > 0}>
             {options.fileList && review.files.length ? (
               <ReviewFileList groups={groups} folders={options.byFolder} onPick={pick} />

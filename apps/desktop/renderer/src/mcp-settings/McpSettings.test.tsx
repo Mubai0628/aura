@@ -70,12 +70,18 @@ const servers = () => [
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
   api.listMcpServers.mockResolvedValue(registry(servers()));
+  api.describeMcpServer.mockImplementation(async ({ id }: { id: string }) => ({
+    ok: true,
+    value: detail(view(id)),
+  }));
   Object.defineProperty(window, 'aura', { configurable: true, value: { v1: api } });
 });
 afterEach(cleanup);
 
 const rowOf = (name: string) =>
   screen.getByText(name, { selector: 'strong' }).closest('li') as HTMLElement;
+const switchOf = (name: string) =>
+  screen.getByRole<HTMLButtonElement>('switch', { name: `启用 ${name}` });
 /** The server's dialog, opened with its row's 配置. */
 const details = async (name: string) => {
   await userEvent.click(within(rowOf(name)).getByRole('button', { name: `配置 ${name}` }));
@@ -85,21 +91,21 @@ const details = async (name: string) => {
 test('lists servers with their state, and only a trusted server offers a switch', async () => {
   render(<McpSettings coreReady />);
   expect(await screen.findByText('files 服务器', { selector: 'strong' })).toBeTruthy();
-  expect(within(rowOf('files 服务器')).getByText('可用 · 3 个工具')).toBeTruthy();
-  expect(within(rowOf('notes 服务器')).getByText('已停用')).toBeTruthy();
-  expect(within(rowOf('fresh 服务器')).getByText('未信任，不会启动')).toBeTruthy();
-  expect(within(rowOf('moved 服务器')).getByText('配置已变化，需要重新信任')).toBeTruthy();
-  // The page has no warning; the trust box carries one sentence.
+  expect(within(rowOf('files 服务器')).getByText('3 个工具')).toBeTruthy();
+  expect(switchOf('files 服务器').ariaChecked).toBe('true');
+  expect(switchOf('notes 服务器').ariaChecked).toBe('false');
+  expect(switchOf('notes 服务器').disabled).toBe(false);
+  expect(within(rowOf('fresh 服务器')).getByText('未信任').title).toBe('未信任，不会启动');
+  expect(within(rowOf('moved 服务器')).getByText('有变化').title).toBe('配置已变化，需要重新信任');
+  // The page has no warning; the trust section carries one sentence.
   expect(screen.queryByRole('note')).toBeNull();
-  expect(within(rowOf('files 服务器')).getByRole('button', { name: '停用' })).toBeTruthy();
-  expect(within(rowOf('notes 服务器')).getByRole('button', { name: '启用' })).toBeTruthy();
   // An untrusted or changed server is trusted first, never switched on as if it would run.
-  expect(within(rowOf('fresh 服务器')).queryByRole('button', { name: '启用' })).toBeNull();
-  expect(within(rowOf('fresh 服务器')).getByRole('button', { name: '查看并信任' })).toBeTruthy();
-  expect(within(rowOf('moved 服务器')).queryByRole('button', { name: '停用' })).toBeNull();
-  expect(
-    within(rowOf('moved 服务器')).getByRole('button', { name: '查看并重新信任' }),
-  ).toBeTruthy();
+  for (const name of ['fresh 服务器', 'moved 服务器']) {
+    expect(switchOf(name).disabled).toBe(true);
+    expect(switchOf(name).ariaChecked).toBe('false');
+  }
+  expect(screen.getByRole('button', { name: '查看并信任 fresh 服务器' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '查看并重新信任 moved 服务器' })).toBeTruthy();
 });
 
 test('a row is the server in one line; its dialog holds the rest and closes', async () => {
@@ -107,16 +113,22 @@ test('a row is the server in one line; its dialog holds the rest and closes', as
   render(<McpSettings coreReady />);
   await screen.findByText('files 服务器', { selector: 'strong' });
   const row = rowOf('files 服务器');
-  expect(within(row).getByText('本机程序：C:\\Tools\\files.exe --stdio')).toBeTruthy();
+  expect(within(row).getByText('C:\\Tools\\files.exe --stdio')).toBeTruthy();
   expect(
     within(row)
       .getAllByRole('button')
-      .map((button) => button.textContent),
-  ).toEqual(['停用', '配置']);
+      .map((button) => button.ariaLabel),
+  ).toEqual(['配置 files 服务器']);
   const dialog = await details('files 服务器');
-  for (const name of ['测试连接', '工具与日志', '编辑', '撤销信任', '移除'])
+  for (const name of ['测试连接', '编辑', '撤销信任', '移除 files 服务器'])
     expect(within(dialog).getByRole('button', { name })).toBeTruthy();
   expect(within(dialog).getByText('可用 · 3 个工具')).toBeTruthy();
+  // Its tools are there without another press.
+  expect(
+    within(await within(dialog).findByRole('region', { name: 'files 服务器 的工具' })).getByText(
+      'mcp.files.echo',
+    ),
+  ).toBeTruthy();
   await user.click(within(dialog).getByRole('button', { name: '关闭' }));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -128,9 +140,9 @@ test('trust shows what will run and trusts exactly the shown fingerprint', async
   );
   render(<McpSettings coreReady />);
   await screen.findByText('fresh 服务器', { selector: 'strong' });
-  await user.click(within(rowOf('fresh 服务器')).getByRole('button', { name: '查看并信任' }));
+  await user.click(screen.getByRole('button', { name: '查看并信任 fresh 服务器' }));
   const shown = screen.getByRole('dialog', { name: 'fresh 服务器' });
-  const dialog = within(shown).getByRole('alertdialog', { name: '信任 fresh 服务器' });
+  const dialog = within(shown).getByRole('region', { name: '信任 fresh 服务器' });
   expect(dialog.textContent).toContain('C:\\Tools\\fresh.exe');
   expect(dialog.textContent).toContain('SHA-256 fresh-sha256');
   expect(dialog.textContent).toContain('参数：--stdio');
@@ -141,9 +153,9 @@ test('trust shows what will run and trusts exactly the shown fingerprint', async
     expected_fingerprint: 'fresh-fingerprint',
     expected_revision: 5,
   });
-  expect(await within(shown).findByText('已信任并启用 fresh 服务器，正在列出工具')).toBeTruthy();
+  expect(await within(shown).findByText('已信任并启用 fresh 服务器')).toBeTruthy();
   expect(within(shown).getByText('正在启动并列出工具…')).toBeTruthy();
-  expect(within(rowOf('fresh 服务器')).getByText('正在启动并列出工具…')).toBeTruthy();
+  expect(within(rowOf('fresh 服务器')).getByText('正在启动')).toBeTruthy();
 });
 
 test('adding a server checks it, saves it untrusted and never trusts it on save', async () => {
@@ -165,12 +177,12 @@ test('adding a server checks it, saves it untrusted and never trusts it on save'
   await screen.findByText('files 服务器', { selector: 'strong' });
   await user.click(screen.getByRole('button', { name: '添加服务器' }));
   const form = screen.getByRole('form', { name: '添加 MCP 服务器' });
-  await user.type(within(form).getByLabelText('服务器 ID'), 'git');
+  await user.type(within(form).getByLabelText('ID'), 'git');
   await user.type(within(form).getByLabelText('显示名'), 'git 服务器');
   await user.type(within(form).getByLabelText('命令'), 'C:\\Tools\\git-mcp.exe');
-  await user.type(within(form).getByLabelText('参数（每行一个）'), '--repo{enter}.');
+  await user.type(within(form).getByLabelText('参数'), '--repo{enter}.');
   await user.click(within(form).getByRole('button', { name: '检查' }));
-  expect(await within(form).findByText('配置可以使用。')).toBeTruthy();
+  expect(await within(form).findByText('可以使用')).toBeTruthy();
   expect(within(form).getByText('C:\\Tools\\git-mcp.exe', { selector: 'code' })).toBeTruthy();
   await user.click(within(form).getByRole('button', { name: '保存' }));
   expect(api.saveMcpServer).toHaveBeenCalledWith({
@@ -202,7 +214,7 @@ test('editing in the dialog keeps the server ID and names the server it replaces
   const dialog = await details('files 服务器');
   await user.click(within(dialog).getByRole('button', { name: '编辑' }));
   const form = within(dialog).getByRole('form', { name: '编辑 files 服务器' });
-  expect(within(form).getByLabelText('服务器 ID')).toHaveProperty('disabled', true);
+  expect(within(form).getByLabelText('ID')).toHaveProperty('disabled', true);
   const name = within(form).getByLabelText('显示名');
   await user.clear(name);
   await user.type(name, '文件');
@@ -227,20 +239,20 @@ test('switching, untrusting and removing name the shown revision; removal asks f
   api.removeMcpServer.mockResolvedValue(registry(servers().slice(1), 8));
   render(<McpSettings coreReady />);
   await screen.findByText('files 服务器', { selector: 'strong' });
-  await user.click(within(rowOf('files 服务器')).getByRole('button', { name: '停用' }));
+  await user.click(switchOf('files 服务器'));
   expect(api.setMcpServerEnabled).toHaveBeenCalledWith({
     id: 'files',
     expected_revision: 5,
     enabled: false,
   });
-  expect(await screen.findByText('已停用 files 服务器，正在运行的实例已停止')).toBeTruthy();
+  expect(await screen.findByText('已停用 files 服务器')).toBeTruthy();
   const dialog = await details('files 服务器');
   // The page's earlier outcome is not repeated in a dialog opened afterwards.
   expect(within(dialog).queryByRole('status')).toBeNull();
   await user.click(within(dialog).getByRole('button', { name: '撤销信任' }));
   expect(api.untrustMcpServer).toHaveBeenCalledWith({ id: 'files', expected_revision: 6 });
-  await user.click(within(dialog).getByRole('button', { name: '移除' }));
-  const confirm = within(dialog).getByRole('alertdialog', { name: '移除 files 服务器' });
+  await user.click(within(dialog).getByRole('button', { name: '移除 files 服务器' }));
+  const confirm = within(dialog).getByRole('group', { name: /^移除 files 服务器？/u });
   expect(confirm.textContent).toContain('程序文件不会被删除');
   expect(api.removeMcpServer).not.toHaveBeenCalled();
   await user.click(within(confirm).getByRole('button', { name: '移除' }));
@@ -259,8 +271,8 @@ test('a removed server’s dialog stays closed when the list has a server of tha
   render(<McpSettings coreReady />);
   await screen.findByText('files 服务器', { selector: 'strong' });
   const dialog = await details('files 服务器');
-  await user.click(within(dialog).getByRole('button', { name: '移除' }));
-  const confirm = within(dialog).getByRole('alertdialog', { name: '移除 files 服务器' });
+  await user.click(within(dialog).getByRole('button', { name: '移除 files 服务器' }));
+  const confirm = within(dialog).getByRole('group', { name: /^移除 files 服务器？/u });
   await user.click(within(confirm).getByRole('button', { name: '移除' }));
   expect(await screen.findByText('已移除 files 服务器')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -274,7 +286,7 @@ test("a refusal shows Core's sentence and reads the list again", async () => {
   });
   render(<McpSettings coreReady />);
   await screen.findByText('files 服务器', { selector: 'strong' });
-  await user.click(within(rowOf('files 服务器')).getByRole('button', { name: '停用' }));
+  await user.click(switchOf('files 服务器'));
   expect(await screen.findByText('服务器列表已被修改，请刷新后再操作')).toBeTruthy();
   await waitFor(() => expect(api.listMcpServers).toHaveBeenCalledTimes(2));
 });
@@ -309,7 +321,7 @@ test('testing the connection lists the tools, and a failed start shows its error
 
 test('nothing is offered before Core is ready', () => {
   render(<McpSettings coreReady={false} />);
-  expect(screen.getByText('Core 尚未就绪，MCP 管理暂不可用。')).toBeTruthy();
+  expect(screen.getByText('Aura Core 还没有就绪，现在读不到 MCP 服务器。')).toBeTruthy();
   expect(screen.getByRole('button', { name: '添加服务器' })).toHaveProperty('disabled', true);
   expect(api.listMcpServers).not.toHaveBeenCalled();
 });
@@ -337,14 +349,11 @@ test('an HTTP server is added by its address and its trust says where calls go',
   await screen.findByText('files 服务器', { selector: 'strong' });
   await user.click(screen.getByRole('button', { name: '添加服务器' }));
   const form = screen.getByRole('form', { name: '添加 MCP 服务器' });
-  await user.type(within(form).getByLabelText('服务器 ID'), 'web');
+  await user.type(within(form).getByLabelText('ID'), 'web');
   await user.type(within(form).getByLabelText('显示名'), 'web 服务器');
-  await user.click(within(form).getByLabelText('HTTP 地址（Streamable HTTP）'));
+  await user.click(within(form).getByRole('radio', { name: 'HTTP' }));
   await user.type(within(form).getByLabelText('地址'), url);
-  await user.type(
-    within(form).getByLabelText('请求头（每行 名字: 值，不要写密钥）'),
-    'X-Team: docs',
-  );
+  await user.type(within(form).getByLabelText('请求头'), 'X-Team: docs');
   await user.click(within(form).getByRole('button', { name: '检查' }));
   expect(await within(form).findByText(url, { selector: 'code' })).toBeTruthy();
   await user.click(within(form).getByRole('button', { name: '保存' }));
@@ -357,8 +366,8 @@ test('an HTTP server is added by its address and its trust says where calls go',
       }),
     }),
   );
-  await user.click(within(rowOf('web 服务器')).getByRole('button', { name: '查看并信任' }));
-  const dialog = screen.getByRole('alertdialog', { name: '信任 web 服务器' });
+  await user.click(screen.getByRole('button', { name: '查看并信任 web 服务器' }));
+  const dialog = screen.getByRole('region', { name: '信任 web 服务器' });
   expect(dialog.textContent).toContain('信任后 Aura 会连接');
   expect(dialog.textContent).toContain(url);
   expect(dialog.textContent).toContain('请求头 X-Team: docs');
@@ -378,7 +387,7 @@ test('a plugin’s server the user changed says so, is switched here and gets it
   await screen.findByText('kit-files 服务器', { selector: 'strong' });
   const row = rowOf('kit-files 服务器');
   expect(within(row).getByText('已修改')).toBeTruthy();
-  await user.click(within(row).getByRole('button', { name: '停用' }));
+  await user.click(switchOf('kit-files 服务器'));
   expect(api.setMcpServerEnabled).toHaveBeenCalledWith({
     id: 'kit-files',
     expected_revision: 5,
@@ -421,11 +430,12 @@ test('a plugin’s server is edited here, trusted and removed with its plugin, a
   expect(within(row).getByText('密钥还没有设置：GITHUB_TOKEN')).toBeTruthy();
   const dialog = await details('kit-files 服务器');
   expect(within(dialog).getByRole('button', { name: '编辑' })).toBeTruthy();
-  for (const name of ['移除', '撤销信任', '恢复插件默认'])
-    expect(within(dialog).queryByRole('button', { name })).toBeNull();
+  expect(
+    within(dialog).queryByRole('button', { name: /^(移除|撤销信任|恢复插件默认)/u }),
+  ).toBeNull();
   expect(within(dialog).queryByText('已修改')).toBeNull();
   await user.type(within(dialog).getByLabelText('GITHUB_TOKEN'), 'token-value');
-  await user.click(within(dialog).getByRole('button', { name: '保存' }));
+  await user.click(within(dialog).getByRole('button', { name: '保存 GITHUB_TOKEN' }));
   const [request, bytes] = api.setMcpSecret.mock.calls[0] as [unknown, Uint8Array];
   expect(request).toEqual({ server_id: 'kit-files', secret_id: secretId });
   expect(bytes.length).toBe('token-value'.length);
@@ -455,7 +465,7 @@ test("saving a plugin server's empty secret asks for it and sends nothing", asyn
   render(<McpSettings coreReady />);
   await screen.findByText('kit-files 服务器', { selector: 'strong' });
   const dialog = await details('kit-files 服务器');
-  await user.click(within(dialog).getByRole('button', { name: '保存' }));
+  await user.click(within(dialog).getByRole('button', { name: '保存 GITHUB_TOKEN' }));
   expect(await within(dialog).findByText('请先填写 GITHUB_TOKEN。')).toBeTruthy();
   expect(api.setMcpSecret).not.toHaveBeenCalled();
 });

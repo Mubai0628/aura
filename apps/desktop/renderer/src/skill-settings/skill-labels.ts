@@ -1,4 +1,5 @@
 import type { SkillSource, SkillState, SkillView } from '@aura/contracts/generated';
+import type { StateMark } from '../ui/Mark';
 
 export const skillSourceLabel = (source: SkillSource): string => {
   switch (source) {
@@ -37,17 +38,27 @@ export const skillStateLabel = (skill: SkillView): string => {
   }
 };
 
-/** The colour a Skill's state is shown in. */
-export const skillStateTone = (skill: SkillView): 'success' | 'warning' | 'danger' | 'muted' =>
-  skill.state === 'ready'
-    ? skill.missing_references.length
-      ? 'warning'
-      : 'success'
-    : skill.state === 'disabled'
-      ? 'muted'
-      : skill.state === 'invalid' || skill.state === 'unavailable'
-        ? 'danger'
-        : 'warning';
+/** A Skill's state in its line, when its switch does not say it. */
+export const skillMark = (skill: SkillView): StateMark | undefined => {
+  const about = skillStateLabel(skill);
+  const state: SkillState = skill.state;
+  switch (state) {
+    case 'ready':
+      return skill.missing_references.length
+        ? { label: '缺文件', tone: 'warning', about }
+        : undefined;
+    case 'disabled':
+      return undefined;
+    case 'not_trusted':
+      return { label: '未信任', tone: 'warning', about };
+    case 'content_changed':
+      return { label: '有变化', tone: 'warning', about };
+    case 'invalid':
+      return { label: '不能用', tone: 'danger', about };
+    case 'unavailable':
+      return { label: '读不到', tone: 'danger', about };
+  }
+};
 
 export const bytesLabel = (bytes: number): string =>
   bytes < 1024

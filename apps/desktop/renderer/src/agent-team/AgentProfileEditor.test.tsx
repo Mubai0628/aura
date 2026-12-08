@@ -43,7 +43,7 @@ test('existing conversation can edit its description and see auxiliary model usa
   render(<AgentProfileEditor sessionId="ses_main" visible />);
   const field = await screen.findByRole('textbox', { name: '会话职责简介' });
   expect((field as HTMLTextAreaElement).value).toBe('负责回归测试');
-  expect(screen.getByText(/简介生成用量：输入 50，输出 10/u)).toBeTruthy();
+  expect(screen.getByText(/输入 50 · 输出 10/u)).toBeTruthy();
   fireEvent.change(field, { target: { value: '人工编辑的职责' } });
   fireEvent.click(screen.getByRole('button', { name: '保存简介' }));
   await waitFor(() =>
@@ -76,7 +76,7 @@ test('a failed generation keeps the previous description and discloses incomplet
   render(<AgentProfileEditor sessionId="ses_main" visible />);
   const field = await screen.findByRole('textbox', { name: '会话职责简介' });
   expect((field as HTMLTextAreaElement).value).toBe('负责回归测试');
-  expect(screen.getByText(/简介生成用量.*待核对/u)).toBeTruthy();
+  expect(screen.getByText(/输出 .*待核对/u)).toBeTruthy();
   expect(screen.getByText(/这次简介未能生成/u)).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
 });

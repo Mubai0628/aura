@@ -1,4 +1,4 @@
-//! 设置 → 网络与浏览器 → Chrome: the switch, a pairing code, forgetting the paired extension and
+//! 设置 → 高级功能 → Chrome: the switch, a pairing code, forgetting the paired extension and
 //! the folder the extension is loaded from; a conversation's shared tabs, the user's "done" for a
 //! tab handed to them, the user's Stop for a conversation, and the user's tabs for the @ menu with
 //! the one the user hands to a conversation there. Only Aura's own pages reach them; a model never

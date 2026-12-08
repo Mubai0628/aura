@@ -22,6 +22,8 @@ pub mod disk_pressure;
 pub mod envelope;
 pub mod ipc_session;
 pub mod locations;
+#[cfg(feature = "memory-test-profile")]
+pub mod memory_test_profile;
 pub mod options;
 pub mod outbound_json;
 pub mod outbound_watch;

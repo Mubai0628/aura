@@ -28,6 +28,7 @@ interface MainPipeBridgeInfo {
 }
 
 interface MainPipeBridgeAddon {
+  holdDirectory?: (path: string) => HeldMemoryDirectory;
   connect(options: {
     expectedServerCreationTime?: string;
     expectedServerPid: number;
@@ -103,6 +104,31 @@ export const readCoreProcessActivity = (
     return undefined;
   }
 };
+
+export interface HeldMemoryDirectory {
+  path: string;
+  volume_serial_number: string;
+  file_id: string;
+  release(): void;
+}
+
+export function bindMemoryDirectory(
+  addonPath: string | undefined,
+  path: string,
+  identity: { volume_serial_number: string; file_id: string },
+): HeldMemoryDirectory {
+  if (!addonPath) throw new Error('directory verification unavailable');
+  const held = loadMainPipeBridge(addonPath).holdDirectory?.(path);
+  if (!held) throw new Error('directory verification unavailable');
+  if (
+    held.volume_serial_number !== identity.volume_serial_number ||
+    held.file_id !== identity.file_id
+  ) {
+    held.release();
+    throw new Error('directory identity changed');
+  }
+  return held;
+}
 
 const loadMainPipeBridge = (addonPath: string): MainPipeBridgeAddon => {
   if (process.platform !== 'win32' || process.arch !== 'x64') {

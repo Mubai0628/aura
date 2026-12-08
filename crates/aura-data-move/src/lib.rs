@@ -14,20 +14,22 @@ mod perform;
 mod plan;
 mod removal;
 mod tree;
+mod usage;
 
 pub use check::{Accepted, Choice, Context, MAX_LOCATION_CHARS, Refusal, check, room_needed};
 pub use command::{COMMAND, command};
 pub use contract::{
     StorageCheck, StorageChoice, StorageFolderOpened, StorageMoveFailure, StorageMovePart,
     StorageMoveRequest, StorageMovedPart, StorageOpenFolderRequest, StorageOverview, StoragePart,
-    StoragePlace, StorageRestart, StorageSelectedFolder, parts_of,
+    StoragePlace, StorageRestart, StorageSelectedFolder, StorageUse, StorageUseKind, parts_of,
 };
 pub use failure::{FAILURE_FILE, Failure, dismiss_failure, read_failure};
 pub use journal::{Created, JOURNAL_FILE, Journal, State};
 pub use perform::{Fault, Hooks, Outcome, Stage, perform, resume};
-pub use plan::{Item, MovePlan, Part, data_size, folder_size, plan, within};
+pub use plan::{Item, MovePlan, Part, folder_size, plan, within};
 pub use removal::{Removal, remove_old_copies};
 pub use tree::TreeCopy;
+pub use usage::data_use;
 
 use std::{io, path::PathBuf};
 

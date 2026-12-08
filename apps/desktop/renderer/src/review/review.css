@@ -218,11 +218,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.review-status,
-.review-summary,
 /* Git checked behind what is shown — quiet, on the summary's line. */
 .review-checking {
-  margin-left: 8px;
+  margin-right: 8px;
   color: var(--quiet);
   font-size: 11px;
   animation: review-checking-pulse 1.4s ease-in-out infinite;
@@ -240,18 +238,32 @@
   }
 }
 
-.review-loading {
+/* The branch, and what changed on it. */
+.review-line {
+  display: flex;
   flex: none;
-  padding: 6px 12px 0;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 6px 12px;
+}
+
+.review-line > p,
+.review-loading {
+  max-width: 100%;
   overflow: hidden;
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.review-summary {
-  padding-bottom: 6px;
+.review-line > .review-summary {
   color: var(--quiet);
+}
+
+.review-loading {
+  flex: none;
+  padding: 6px 12px 0;
 }
 
 .git-review-error {
@@ -265,23 +277,10 @@
 }
 
 .git-review-unavailable {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 12px;
-  padding: 12px;
-  border: 1px solid var(--warning-line);
-  border-radius: var(--radius-md);
-  background: var(--warning-soft);
+  margin: 4px 12px;
 }
-
-.git-review-unavailable button {
-  align-self: flex-start;
-  padding: 4px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  cursor: pointer;
+.git-review-unavailable > .pane-row {
+  border: 0;
 }
 
 /* The file list beside the changes when there is room, above them when there is not. */
@@ -329,7 +328,7 @@
   padding: 8px 6px 3px;
   color: var(--muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .review-list-folder > p {
@@ -402,7 +401,7 @@
   padding: 8px 4px 4px;
   color: var(--muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .review-card {

@@ -136,15 +136,19 @@ fn overview(now: &Now) -> Result<StorageOverview> {
         .ok()
         .flatten()
         .is_some_and(|record| !record.pending_removal.is_empty());
+    let uses = aura_data_move::data_use(current, now.production()).unwrap_or_default();
     Ok(StorageOverview {
         data: StoragePlace {
             path: shown(data_path),
-            bytes: aura_data_move::data_size(current, now.production()).unwrap_or(0),
+            bytes: uses.iter().map(|used| used.bytes).sum(),
+            free: aura_windows_platform::free_disk_space(data_path).ok(),
         },
+        uses,
         data_moved: current.location.is_some(),
         install: now.installation.as_ref().map(|(root, _)| StoragePlace {
             path: shown(root),
             bytes: aura_data_move::folder_size(root),
+            free: aura_windows_platform::free_disk_space(root).ok(),
         }),
         requested,
         failure,

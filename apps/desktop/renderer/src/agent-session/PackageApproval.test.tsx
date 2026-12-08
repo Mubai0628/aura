@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { ApprovalPanel } from './ApprovalPanel';
+import { approvalDetails } from './approval-test';
 
 afterEach(cleanup);
 
@@ -91,14 +92,16 @@ test('a package program says it runs as the user and what the session answer cov
     action: { name: 'demo' },
   });
   render(<ApprovalPanel sessionId="session" approvalId="approval" onChanged={() => {}} />);
-  expect(await screen.findByText(/工具包「Fixture Tools」的工具 user.fixture.run/)).toBeTruthy();
-  expect(screen.getByText(/以当前 Windows 用户身份运行程序/)).toBeTruthy();
-  expect(screen.getByText(/由程序自己联网，Aura 不限定它连接的地址/)).toBeTruthy();
-  expect(screen.getByText(/不覆盖内置工具或其他工具包/)).toBeTruthy();
-  expect(screen.getByText(/"name": "demo"/)).toBeTruthy();
-  // The generic native and network wording would misstate what is approved.
-  expect(screen.queryByText(/联网（普通网络工具）/)).toBeNull();
-  expect(screen.queryByText(/只覆盖这一类操作/)).toBeNull();
+  await approvalDetails();
+  expect(await screen.findByText('Fixture Tools')).toBeTruthy();
+  const facts = await approvalDetails();
+  expect(facts.工具).toBe('user.fixture.run');
+  expect(facts.身份).toContain('以你的 Windows 用户身份运行');
+  expect(facts.联网).toContain('由程序自己联网，Aura 不限定它连接的地址');
+  expect(facts.本会话允许).toContain('不含内置工具和其他工具包');
+  expect(facts.参数).toContain('"name": "demo"');
+  // The generic network wording would misstate what is approved.
+  expect(facts.地址).toBeUndefined();
 });
 
 test('read-only package programs ask every time and offer no session answer', async () => {
@@ -110,9 +113,10 @@ test('read-only package programs ask every time and offer no session answer', as
     action: {},
   });
   render(<ApprovalPanel sessionId="session" approvalId="approval" onChanged={() => {}} />);
-  expect(await screen.findByText(/只读模式下这个工具每次运行都会询问/)).toBeTruthy();
-  expect(screen.getByText(/Aura 不在系统层面拦截它联网/)).toBeTruthy();
-  expect(screen.queryByText(/「本会话允许」只覆盖/)).toBeNull();
+  const facts = await approvalDetails();
+  expect(facts.只读).toContain('每次运行都会询问');
+  expect(facts.联网).toContain('Aura 不在系统层面拦截它联网');
+  expect(facts.本会话允许).toBeUndefined();
   expect(screen.queryByRole('button', { name: '本会话允许' })).toBeNull();
 });
 
@@ -129,10 +133,9 @@ test('a package HTTP call shows the exact request and the bound credential rule'
     credentials: [{ credential_id: 'c' }],
   });
   render(<ApprovalPanel sessionId="session" approvalId="approval" onChanged={() => {}} />);
-  expect(
-    await screen.findByText(/GET https:\/\/api.fixture.invalid\/v1\/weather\?（查询参数已隐藏）/),
-  ).toBeTruthy();
-  expect(screen.getByText(/凭据只发往它允许的网站，模型看不到凭据/)).toBeTruthy();
-  expect(screen.getByText(/不覆盖内置工具或其他工具包/)).toBeTruthy();
-  expect(screen.queryByText(/城市|city=x/)).toBeNull();
+  const facts = await approvalDetails();
+  expect(facts.请求).toBe('GET https://api.fixture.invalid/v1/weather?（查询参数已隐藏）');
+  expect(facts.凭据).toContain('只发往它允许的网站，模型看不到');
+  expect(facts.本会话允许).toContain('不含内置工具和其他工具包');
+  expect(screen.queryByText(/city=x/)).toBeNull();
 });

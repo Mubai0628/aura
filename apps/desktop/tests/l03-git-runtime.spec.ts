@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { launch } from './s06/harness';
+import { settingsPage } from './settings-page';
 
 test('native Git runtime gate crosses Main, Core and preload and redetects without restarting', async () => {
   test.setTimeout(120_000);
@@ -61,13 +62,7 @@ test('native Git runtime gate crosses Main, Core and preload and redetects witho
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   try {
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-    // Git is under 设置 → 环境.
-    await page
-      .locator('.settings-navigation')
-      .getByRole('button', { name: '环境', exact: true })
-      .click();
-    const panel = page.getByRole('region', { name: 'Git 运行环境' });
+    const panel = (await settingsPage(page, '通用')).getByRole('region', { name: '运行环境' });
     await expect(panel).toContainText('本机 Git 版本低于 2.40');
     await expect(panel.getByRole('button', { name: '前往 Git 官网安装或升级' })).toBeVisible();
     const readCatalog = () =>
@@ -85,8 +80,8 @@ test('native Git runtime gate crosses Main, Core and preload and redetects witho
     // Same live Core and window. Use the existing real installation, never owner config.
     await select(realGit);
     await panel.getByRole('button', { name: '重新检测' }).click();
-    await expect(panel).toContainText('本机 Git 可用');
     await expect(panel.getByRole('button', { name: '前往 Git 官网安装或升级' })).toHaveCount(0);
+    await expect(panel.getByRole('status')).toHaveText(/^\d+\.\d+/u);
     expect(await readCatalog()).toEqual(Array<boolean>(7).fill(true));
     const reads = await page.evaluate(async (selected_root) => {
       const workspace = await window.aura.v1.createWorkspace({

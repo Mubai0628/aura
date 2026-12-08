@@ -101,7 +101,7 @@ describe('ModelAvailabilityStatus', () => {
       <ModelAvailabilityStatus onNotify={onNotify} onTerminal={onTerminal} test={seed} />,
     );
 
-    expect(screen.getByText(/请求可能已经到达 Provider/u)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '取消' }).title).toMatch(/请求可能已经发到服务商/u);
     await user.click(screen.getByRole('button', { name: '取消' }));
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(cancel).toHaveBeenLastCalledWith({

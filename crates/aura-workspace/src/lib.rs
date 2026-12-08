@@ -12,8 +12,9 @@ mod resource_facts;
 mod service;
 
 pub use agents::{
-    AgentsDocumentOutcome, AgentsInstructionDocument, AgentsScopeError, AgentsScopeResolution,
-    AgentsScopeResolver, AgentsScopeTarget, AgentsScopeTargetKind,
+    AGENTS_DOCUMENT_MAX_BYTES, AgentsDocumentOutcome, AgentsInstructionDocument, AgentsScopeError,
+    AgentsScopeResolution, AgentsScopeResolver, AgentsScopeTarget, AgentsScopeTargetKind,
+    decode_agents_document,
 };
 pub use buffer::{
     BufferCommitFact, BufferCommitPhase, BufferCommitPublisher, BufferLifecyclePreflight,
@@ -37,6 +38,7 @@ pub use resource_facts::{
     ResourceFacts, external_ancestry, external_object, external_slot, native_identity,
     verified_parent,
 };
+pub use service::canvas::CanvasWorkspace;
 pub use service::{
     WatcherBatchHook, WorkspaceOpenReport, WorkspaceRuntime, WorkspaceRuntimeOptions,
 };

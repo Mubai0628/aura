@@ -14,7 +14,7 @@ use serde_json::json;
 
 mod tool_results;
 pub(crate) use tool_results::whole_tool_result;
-pub use tool_results::{index_tool_result, tool_result};
+pub use tool_results::{index_tool_result, tool_result, tool_result_byte_length};
 
 const HARD_CHARS: usize = 262_144;
 /// A cursor that is not one this read gave.

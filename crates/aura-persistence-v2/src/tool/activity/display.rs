@@ -411,7 +411,13 @@ fn project_call(
         super::network_route::append_proxy_detail(db, call, name, &mut view);
         return Ok(view);
     };
-    let size: i64 = db.query_row("SELECT o.byte_length FROM artifacts a JOIN artifact_objects o ON o.hash=a.object_hash WHERE a.id=?1",[id.to_string()],|r|r.get(0))?;
+    let size: i64 = db.query_row(
+        "SELECT coalesce(p.raw_length,o.byte_length) FROM artifacts a
+         JOIN artifact_objects o ON o.hash=a.object_hash
+         LEFT JOIN model_packed_manifests p ON p.object_hash=o.hash WHERE a.id=?1",
+        [id.to_string()],
+        |r| r.get(0),
+    )?;
     if size > 2_097_152 {
         view.truncated = true;
         super::network_route::append_proxy_detail(db, call, name, &mut view);
@@ -677,6 +683,12 @@ pub(crate) fn title(name: &str) -> &str {
         "plugins.validate" => "检查插件",
         "plugins.dev_install" => "安装开发中的插件",
         "plugins.logs" => "读取插件日志",
+        "peers.list" => "列出会话 Agent",
+        "peers.dispatch" => "派给会话 Agent",
+        "peers.status" => "查看会话 Agent 进度",
+        "peers.result" => "读会话 Agent 结果",
+        "peers.ask" => "问会话 Agent",
+        "peers.read_source" => "复读派发原文",
         super::query::NAME => "向你提问",
         // Shown while the model writes the call; once admitted it is the tool it names.
         "tools.call" => "调用工具",

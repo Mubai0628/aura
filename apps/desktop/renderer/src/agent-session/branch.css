@@ -1,22 +1,4 @@
-/* The branch dialog's facts and the line between what a branch carried and its own turns. */
-.agent-branch-dialog {
-  width: min(460px, calc(100vw - 48px));
-}
-
-.agent-branch-facts {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding-left: 18px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--ink);
-}
-
-.agent-branch-facts li::marker {
-  color: var(--muted);
-}
-
+/* The line between what a branch carried and its own turns. */
 .agent-branch-origin {
   display: flex;
   align-items: center;
@@ -79,9 +61,9 @@
   flex: none;
   width: 16px;
   height: 16px;
-  background: currentColor;
-  mask: var(--pixel-spinner) 0 0 / 128px 16px no-repeat;
-  animation: pixel-spin 800ms steps(8) infinite;
+  background: conic-gradient(from var(--pixel-turn), transparent, currentColor);
+  mask: var(--pixel-spinner) 0 0 / 16px 16px no-repeat;
+  animation: pixel-turn 800ms linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

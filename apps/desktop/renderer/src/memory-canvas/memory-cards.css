@@ -1,0 +1,670 @@
+/* The Vault in view: its name, how many notes it has and its buttons. */
+.memory-vault {
+  max-width: 100%;
+  padding: 5px 6px 5px 10px;
+}
+
+.memory-vault header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+
+.memory-vault h3 {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 220px;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-vault .memory-count {
+  min-width: 26px;
+  margin: 0 8px 0 6px;
+  color: var(--faint);
+}
+
+.memory-vault-back {
+  flex: none;
+  height: 27px;
+  margin: 0 4px 0 -4px;
+}
+
+/* Another Vault's name is wiped in, and the way back slides out from under the card's edge. */
+.memory-stage[data-lively] .memory-vault h3 {
+  animation: memory-name-in 420ms 200ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.memory-stage[data-lively] .memory-vault-back {
+  animation: memory-back-in 360ms 120ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes memory-name-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+  }
+}
+
+@keyframes memory-back-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+.memory-vault p {
+  max-width: 270px;
+  margin: 3px 4px 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.memory-vault p.is-warning {
+  color: var(--warning);
+}
+
+.memory-vault p[role='alert'] {
+  color: var(--danger);
+}
+
+/* Core restarted a control file it could not read; weights still run, so this warns. */
+.memory-notice {
+  width: 288px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border-color: var(--warning-line);
+  background: var(--warning-soft);
+  font-size: 12px;
+}
+
+.memory-notice p {
+  margin: 0;
+}
+
+.memory-notice p + p {
+  margin-top: 4px;
+}
+
+.memory-notice code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* Search and the tools. */
+.memory-tools {
+  flex: none;
+}
+
+.memory-tools-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+}
+
+.memory-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 6px;
+  color: var(--quiet);
+}
+
+.memory-search input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.memory-search input::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
+.memory-search input:focus-visible {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+.memory-tools:has(.memory-search input:focus-visible) {
+  border-color: var(--ink);
+}
+
+.memory-matches {
+  flex: none;
+  padding-right: 6px;
+  color: var(--quiet);
+}
+
+.memory-matches:empty {
+  display: none;
+}
+
+.memory-filters,
+.memory-legend {
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  animation: memory-open 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.memory-filters .setting-row {
+  min-height: 28px;
+}
+
+.memory-legend ul {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memory-legend li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.memory-legend-disc {
+  flex: none;
+}
+
+.memory-legend-rim,
+.memory-legend-middle {
+  fill: var(--ink);
+}
+
+.memory-legend-disc.is-global .memory-legend-face,
+.memory-legend-disc.is-fixed .memory-legend-face,
+.memory-legend-disc.is-standing .memory-legend-face {
+  fill: var(--surface-selected);
+}
+
+.memory-legend-disc.is-project .memory-legend-face {
+  fill: var(--control-line);
+}
+
+.memory-legend-disc.is-workspace .memory-legend-face {
+  fill: var(--surface);
+}
+
+.memory-legend-gap {
+  fill: var(--surface);
+}
+
+.memory-legend b {
+  flex: none;
+  width: 16px;
+  height: 0;
+  border-top: 2px solid var(--idle-dot);
+}
+
+.memory-legend b.is-explicit {
+  border-top: 2px dashed var(--warning-dot);
+}
+
+/* Details of what is selected. For its first moment the pointer passes through to the canvas: the
+   second press of a double click is meant for the ball the card may have opened over. */
+.memory-inspector {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  animation:
+    memory-open 300ms cubic-bezier(0.16, 1, 0.3, 1),
+    memory-pass 320ms;
+}
+
+@keyframes memory-open {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes memory-pass {
+  0%,
+  99% {
+    pointer-events: none;
+  }
+}
+
+.memory-inspector > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 0 12px;
+}
+
+.memory-inspector h4 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-inspector-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.memory-inspector-bar > span:first-child {
+  flex: 1;
+  color: var(--quiet);
+  line-height: 27px;
+}
+
+.memory-inspector-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 8px 12px 10px;
+  overflow: auto;
+  font-size: 12.5px;
+  line-height: 19px;
+}
+
+.memory-inspector-body:empty {
+  display: none;
+}
+
+.memory-inspector-body > * {
+  flex: none;
+}
+
+.memory-inspector-body p {
+  margin: 0;
+}
+
+.memory-inspector [role='alert'] {
+  color: var(--danger);
+}
+
+/* Nothing is said of a wait that is over before it can be read. */
+.memory-waiting {
+  animation: memory-waiting 200ms 300ms backwards;
+}
+
+@keyframes memory-waiting {
+  from {
+    opacity: 0;
+  }
+}
+
+.memory-note-body {
+  max-height: 300px;
+  overflow: auto;
+  font-size: 12.5px;
+  line-height: 21px;
+}
+
+.memory-note-more summary {
+  padding: 2px 0;
+  color: var(--quiet);
+}
+
+.memory-note-fields code {
+  padding: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* What a memory is joined to hangs from its heading: a stem, and a branch to each memory. */
+.memory-inspector .setting-rule b {
+  margin-left: 2px;
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.memory-branches {
+  margin: 0;
+  padding: 0 0 0 5px;
+  list-style: none;
+}
+
+.memory-branches li {
+  position: relative;
+  padding-left: 15px;
+  animation: memory-branch-in 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes memory-branch-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+.memory-branches li::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--line-strong);
+  content: '';
+}
+
+.memory-branches li:last-child::before {
+  bottom: 50%;
+}
+
+.memory-branches li::after {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 10px;
+  height: 1px;
+  background: var(--line-strong);
+  content: '';
+}
+
+/* The two ends of a line, held by a bracket. */
+.memory-branches.is-pair li:first-child::before {
+  top: 50%;
+}
+
+.memory-branch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 25px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.memory-branch:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+/* A small ball: an ink disc, and its face inside the rim. */
+.memory-branch > i {
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--ink);
+  clip-path: polygon(
+    2px 0,
+    6px 0,
+    6px 1px,
+    7px 1px,
+    7px 2px,
+    8px 2px,
+    8px 6px,
+    7px 6px,
+    7px 7px,
+    6px 7px,
+    6px 8px,
+    2px 8px,
+    2px 7px,
+    1px 7px,
+    1px 6px,
+    0 6px,
+    0 2px,
+    1px 2px,
+    1px 1px,
+    2px 1px
+  );
+}
+
+.memory-branch > i::after {
+  position: absolute;
+  inset: 1px;
+  background: var(--surface-selected);
+  clip-path: polygon(
+    1px 0,
+    5px 0,
+    5px 1px,
+    6px 1px,
+    6px 5px,
+    5px 5px,
+    5px 6px,
+    1px 6px,
+    1px 5px,
+    0 5px,
+    0 1px,
+    1px 1px
+  );
+  content: '';
+}
+
+.memory-branch > i[data-kind='project']::after {
+  background: var(--control-line);
+}
+
+.memory-branch > i[data-kind='workspace']::after {
+  content: none;
+}
+
+.memory-branch > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-branch em {
+  flex: none;
+  color: var(--quiet);
+  font-style: normal;
+  line-height: 25px;
+}
+
+.memory-branch em.is-explicit {
+  color: var(--warning);
+}
+
+.memory-strength {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.memory-strength i {
+  width: 4px;
+  height: 8px;
+  background: var(--line);
+}
+
+.memory-strength i[data-on] {
+  background: var(--idle-dot);
+}
+
+.memory-chip {
+  display: inline-block;
+  margin: 0 4px 4px 0;
+  padding: 1px 6px;
+  background: var(--surface-selected);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.memory-chip[data-automatic] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+/* Four short figures side by side, on whole pixels. */
+.memory-figures {
+  display: grid;
+  grid-template-columns: repeat(3, 72px) auto;
+  margin: 8px 0 6px;
+}
+
+.memory-figures div + div {
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
+}
+
+.memory-figures dt {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.memory-figures dd {
+  margin: 0;
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Standing notes, the timeline, imports and what a check found. */
+.memory-dialog {
+  --dialog-width: 640px;
+}
+
+.memory-dialog-body {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.memory-dialog-body > :first-child {
+  margin-top: 0;
+}
+
+.memory-dialog-body p {
+  margin: 6px 0;
+}
+
+.memory-dialog-body h3 {
+  margin: 14px 0 6px;
+  font-size: 12.5px;
+}
+
+.memory-timeline form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 26px;
+  align-items: center;
+  gap: 4px 16px;
+  padding-bottom: 12px;
+}
+
+.memory-timeline form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--quiet);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.memory-timeline form label:nth-of-type(3) {
+  grid-area: 2 / 1;
+}
+
+.memory-timeline form label:nth-of-type(4) {
+  grid-area: 2 / 2;
+}
+
+.memory-timeline form .stone {
+  grid-area: 2 / 3;
+}
+
+/* What was changed, by whom and when: the note first, then where the change came from. */
+.memory-changes {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.memory-changes li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto 22px;
+  align-items: center;
+  gap: 1px 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.memory-changes input {
+  grid-area: 1 / 1;
+}
+
+.memory-change-title {
+  grid-area: 1 / 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-changes em {
+  grid-area: 1 / 3;
+  color: var(--quiet);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.memory-changes time {
+  grid-area: 1 / 4;
+  color: var(--faint);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+}
+
+.memory-changes .icon-button {
+  grid-area: 1 / 5;
+  width: 22px;
+  height: 22px;
+}
+
+.memory-changes small {
+  grid-area: 2 / 2 / 3 / 6;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-dialog-body code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .memory-inspector {
+    animation: memory-pass 320ms;
+  }
+}

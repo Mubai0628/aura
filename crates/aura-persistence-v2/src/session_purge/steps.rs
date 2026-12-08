@@ -7,7 +7,7 @@ use rusqlite::{Transaction, params};
 
 use super::edges::{Edges, quoted};
 use super::plan::{Batch, PurgePlan};
-use super::{collect, guards, scope::json};
+use super::{collect, guards, model_evidence, scope::json};
 
 /// Rows one delete statement takes.
 pub(super) const CHUNK: usize = 512;
@@ -109,12 +109,27 @@ fn delete(tx: &Transaction<'_>, batch: &Batch, end: usize, edges: &Edges) -> Sto
     let keys = json(&chunk.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>());
     // `+` keeps the key out of the lookup: rows are found by row ID alone, then their key is
     // compared, instead of probing every row ID with every key.
-    let mut statement = tx.prepare(&format!(
+    let parent = model_evidence::parent(batch.table);
+    let allowed = parent.as_ref().map(|parent| [parent.child]);
+    let sql = format!(
         "DELETE FROM {table} WHERE rowid IN (SELECT value FROM json_each(?1))
          AND +{key} IN (SELECT value FROM json_each(?2)) {extra}{guards}",
         extra = batch.extra,
-        guards = edges.guards(batch.table, &[], &PLANNED_CHILDREN),
-    ))?;
+        guards = edges.guards(
+            batch.table,
+            allowed.as_ref().map_or(&[], |tables| &tables[..]),
+            &PLANNED_CHILDREN
+        ),
+    );
+    if let Some(parent) = parent {
+        let mut statement = tx.prepare(&format!("{sql} RETURNING {}", quoted(parent.key)))?;
+        let removed = statement
+            .query_map(params![rowids, keys], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        model_evidence::remove_references(tx, &parent, &removed)?;
+        return Ok(removed.len());
+    }
+    let mut statement = tx.prepare(&sql)?;
     let mut deleted = statement.execute(params![rowids, keys])?;
     // Rows that point at each other: each pass deletes those nothing points at any more.
     while batch.nested && deleted < chunk.len() {

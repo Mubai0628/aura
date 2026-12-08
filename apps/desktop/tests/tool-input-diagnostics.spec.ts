@@ -78,9 +78,10 @@ test('a bad patch hash reaches the model and the visible tool detail before read
     const status = turn.locator('.agent-turn-toggle');
     await expect(status).toBeVisible();
     if ((await status.getAttribute('aria-expanded')) === 'false') await status.click();
-    const group = turn.locator('.agent-process-toggle').first();
-    await expect(group).toBeVisible();
-    if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
+    // A call that stands alone shows without a toggle.
+    const group = turn.locator('.agent-process-toggle[aria-expanded="false"]').first();
+    await expect(turn.locator('.agent-process-section').first()).toBeVisible();
+    if ((await group.count()) > 0) await group.click();
     const failed = turn
       .locator('details.agent-tool-activity')
       .filter({ hasText: '修改文件' })

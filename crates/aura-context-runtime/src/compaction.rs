@@ -202,6 +202,7 @@ pub struct PreparedCompactionModelAttempt {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CompactionExecutionFailure {
     pub code: String,
+    pub reason: Option<&'static str>,
     pub retryable: bool,
     pub side_effect_unknown: bool,
 }
@@ -229,6 +230,7 @@ pub struct CompactionAttemptFailureCommit {
     pub state: CompactionModelAttemptState,
     pub transport_attempt_id: Option<TransportAttemptId>,
     pub error_code: String,
+    pub reason: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

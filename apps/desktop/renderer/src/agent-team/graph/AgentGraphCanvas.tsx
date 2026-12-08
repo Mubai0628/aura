@@ -1,6 +1,7 @@
 import type { AgentGraphView } from '@aura/contracts/generated';
 import { useId, useMemo, type KeyboardEvent } from 'react';
 import { AppIcon } from '../../app-icons';
+import { Stone } from '../../ui/Stone';
 import { useContextMenu, type MenuEntry } from '../../ui/useContextMenu';
 import { GraphParentNodes } from './GraphParentNodes';
 import { GraphPeerLines } from './GraphPeerLines';
@@ -10,6 +11,7 @@ import { useGraphCamera } from './useGraphCamera';
 import { useGraphPlacement } from './useGraphPlacement';
 import { useGraphLink } from './useGraphLink';
 import { draggedSession, SESSION_DRAG } from './drag-data';
+import { sessionName } from './session-name';
 import '../canvas/agent-team-canvas.css';
 
 const DIRECTION: Record<string, readonly [number, number]> = {
@@ -117,7 +119,7 @@ export function AgentGraphCanvas({
         bounds.top + 8,
         '选择会话',
         view.candidates.map((candidate) => ({
-          label: candidate.name,
+          label: sessionName(candidate),
           icon: <AppIcon name="chat" />,
           run: () => onAdd(candidate.session_id),
         })),
@@ -269,21 +271,18 @@ export function AgentGraphCanvas({
         />
       ) : null}
       <div className="agent-graph-tools">
-        <button
+        <Stone
           aria-haspopup="menu"
-          aria-label="画布操作"
-          className="button is-small"
-          title="画布操作"
-          type="button"
+          label="画布操作"
+          side="below"
           onClick={(event) => menu.open(event, '画布操作', options)}
         >
           <AppIcon name="more" />
-        </button>
+        </Stone>
         {link.active ? (
-          <button className="button is-small" type="button" onClick={link.cancel}>
+          <Stone label="取消连线" side="below" onClick={link.cancel}>
             <AppIcon name="close" />
-            取消连线
-          </button>
+          </Stone>
         ) : null}
       </div>
       <div className="agent-canvas-zoom" onPointerDown={(event) => event.stopPropagation()}>
@@ -294,8 +293,8 @@ export function AgentGraphCanvas({
         <button aria-label="放大" title="放大" type="button" onClick={() => zoomBy(1.2)}>
           <AppIcon name="plus" size={12} />
         </button>
-        <button type="button" onClick={showAll}>
-          显示全部
+        <button aria-label="显示全部" title="显示全部" type="button" onClick={showAll}>
+          <AppIcon name="expand" size={12} />
         </button>
       </div>
       {menu.menu}

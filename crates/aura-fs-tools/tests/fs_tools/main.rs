@@ -22,4 +22,5 @@ mod search_old_baseline;
 mod search_perf;
 mod unindexed_lookups;
 mod vault_atomicity;
+mod vault_file_names;
 mod vault_scan_bounds;

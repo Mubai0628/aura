@@ -70,6 +70,7 @@ pub(super) fn adopted_prefix_unavailable(
 
 /// First bound tool payloads. Then omit complete older groups, retaining the continuation and
 /// its accepted input suffix. No omitted event is claimed in a new compaction's coverage.
+/// Images go last, largest first: each stays in the session and its message names it.
 pub(super) fn fit(
     input: &mut ContextPreparationInput,
     budget: &ContextBudgetSnapshot,
@@ -82,9 +83,14 @@ pub(super) fn fit(
         .saturating_mul(byte_total)
         .div_ceil(budget.estimated_input_tokens.max(1))
         .max(256);
+    let image_sources: BTreeSet<_> =
+        input.attachments.iter().map(|image| image.source_event_id).collect();
     let mut results = BTreeSet::new();
     for item in &input.recent_history_items {
-        if let LogicalConversationItem::ToolResult { tool_call_id, content, .. } = item
+        if let LogicalConversationItem::ToolResult {
+            source_event_id, tool_call_id, content, ..
+        } = item
+            && !image_sources.contains(source_event_id)
             && !is_cleared_tool_result(content)
             && content.len() as u64 >= needed.min(4096)
         {
@@ -93,7 +99,7 @@ pub(super) fn fit(
     }
     let mut changed = clear_tool_results(&mut input.recent_history_items, &results) > 0;
     if !changed {
-        let mut keep = BTreeSet::new();
+        let mut keep = image_sources;
         if let Some(LogicalConversationItem::User { source_event_id, content, .. }) = input
             .recent_history_items
             .iter()
@@ -139,7 +145,7 @@ pub(super) fn fit(
             }
             let (group, rest) = items.split_at(count);
             items = rest;
-            if keep.contains(&crate::agent_application::compaction::event_id(first)) {
+            if group.iter().any(|item| keep.contains(&item.source_event_id())) {
                 continue;
             }
             for item in group {
@@ -192,15 +198,8 @@ pub(super) fn fit(
             .filter(|image| !deferred_images.contains(&image.artifact_id))
             .max_by_key(|image| image.byte_length)
     {
-        let id = image.artifact_id;
-        let name = serde_json::to_string(&image.display_name)?;
-        deferred_images.insert(id);
-        record_gap(
-            input,
-            &format!(
-                "Image {name} ({id}) remains in the session but did not fit in this request. Its pixels were not delivered. Continue other work and request a specific crop or page only if its contents are needed."
-            ),
-        );
+        // The next pass applies the selection again and adds the image's notice to its message.
+        deferred_images.insert(image.artifact_id);
         changed = true;
     }
     if changed {
@@ -308,3 +307,7 @@ pub(super) fn no_progress(
         actions,
     })
 }
+
+#[cfg(test)]
+#[path = "recovery_tests.rs"]
+mod tests;

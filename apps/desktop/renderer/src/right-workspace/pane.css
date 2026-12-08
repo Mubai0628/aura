@@ -1,0 +1,61 @@
+/* A page in the right sidebar: a bar with its name and buttons, then one line for each thing. */
+.pane-bar,
+.pane-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+}
+.pane-bar h3 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+.pane-bar b {
+  color: var(--quiet);
+  font-size: 12px;
+  font-weight: 400;
+}
+.pane-bar > div {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.pane-row {
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.pane-row > code {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  background: none;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-row > p {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 6px 0;
+}
+.pane-row > time {
+  flex: none;
+  color: var(--quiet);
+  font-size: 12px;
+}
+.pane-row.is-warning {
+  color: var(--warning);
+}
+.pane-row > svg {
+  flex: none;
+}
+.pane-none {
+  margin: 34px 0;
+  color: var(--quiet);
+  font-size: 12.5px;
+  text-align: center;
+}

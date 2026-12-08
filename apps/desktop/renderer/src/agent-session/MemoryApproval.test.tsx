@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { ApprovalPanel } from './ApprovalPanel';
+import { approvalDetails } from './approval-test';
 afterEach(cleanup);
 
 function install(deleting: boolean, project: boolean) {
@@ -51,20 +52,21 @@ function install(deleting: boolean, project: boolean) {
 test('ReadOnly memory approval names its global Vault and bound session range', async () => {
   install(false, false);
   render(<ApprovalPanel sessionId="session" approvalId="approval" onChanged={() => {}} />);
-  expect(await screen.findByText('全局记忆')).toBeTruthy();
-  expect(screen.getByText('构建经验')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '本会话允许' })).toBeTruthy();
+  expect(await approvalDetails()).toMatchObject({ 记忆库: '全局记忆', 标题: '构建经验' });
+  expect(screen.getByRole('button', { name: '本会话允许' }).getAttribute('aria-description')).toBe(
+    '本会话写这个记忆库，不含普通文件',
+  );
   expect(screen.queryByText('this body must not be dumped')).toBeNull();
 });
 test('deletion names the project Vault and never offers session or workspace consent', async () => {
   install(true, true);
   render(<ApprovalPanel sessionId="session" approvalId="approval" onChanged={() => {}} />);
-  expect(await screen.findByText('永久删除记忆文件')).toBeTruthy();
-  expect(screen.getByText('当前项目记忆')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '仅此一次' })).toBeTruthy();
+  const facts = await approvalDetails();
+  expect(facts).toMatchObject({ 操作: '永久删除记忆文件', 记忆库: '当前项目记忆' });
+  expect(facts.本会话允许).toBeUndefined();
+  expect(screen.getByRole('button', { name: '仅此一次' }).getAttribute('aria-description')).toBe(
+    '只放行这一次，下次还会问',
+  );
   expect(screen.queryByRole('button', { name: '本会话允许' })).toBeNull();
   expect(screen.queryByRole('button', { name: '本工作区允许' })).toBeNull();
-  // The card does not mention 「本会话允许」 when it does not offer it.
-  expect(screen.queryByText(/「本会话允许」/u)).toBeNull();
-  expect(screen.getByText('这类操作每次都会询问；批准只覆盖这一次调用。')).toBeTruthy();
 });

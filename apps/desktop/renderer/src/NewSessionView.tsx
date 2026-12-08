@@ -21,6 +21,7 @@ import { OceanBackdrop } from './ocean/OceanBackdrop';
 import { ConversationAttachments } from './composer-attachments/ConversationAttachments';
 import { FULL_ACCESS_DELETES } from './security/full-access-notice';
 import { SendingMessage } from './agent-session/SendingMessage';
+import { useFirstMessage } from './agent-session/first-message';
 import { useSending } from './agent-session/sending';
 import type { SessionNavigationItem } from './app-shell-types';
 import { otherConversations } from './composer-references/conversations';
@@ -31,12 +32,15 @@ const MODEL_NEXT = '请再点发送，仍不行请到设置里检查这个模型
 export function NewSessionView({
   draft,
   onOpenSettings,
+  onSending,
   onAccepted,
   onInspect,
   conversations,
 }: {
   draft: ComposerDraft;
-  onOpenSettings: (section: 'models' | 'security' | 'tools' | 'memory') => void;
+  onOpenSettings: (section: 'models' | 'general' | 'tools' | 'memory') => void;
+  /** The first message is on its way, before its conversation is made. */
+  onSending?: ((localId: string) => void) | undefined;
   onAccepted: (localId: string, sessionId: string) => void;
   onInspect: (sessionId: string) => void;
   /** The conversations of its workspace, which its message may refer to with "@". */
@@ -44,6 +48,7 @@ export function NewSessionView({
 }) {
   const catalog = useDraftModelChoices();
   const sending = useSending(draft.id);
+  const { composer, place, remember, arrived } = useFirstMessage(sending !== undefined);
   const [defaultMode, setDefaultMode] = useState<PermissionMode>();
   const [confirmFull, setConfirmFull] = useState(false);
   const binding = useRef<{ sessionId: string; revision: string; modelId: string } | undefined>(
@@ -62,6 +67,7 @@ export function NewSessionView({
     };
   }, []);
   const prepare = async (modelId: string) => {
+    onSending?.(draft.id);
     const current = getComposerDraft(draft.id) ?? draft;
     let id = current.serverSessionId;
     if (!id) {
@@ -151,20 +157,30 @@ export function NewSessionView({
       <header className="conversation-header">
         <h2>新会话</h2>
       </header>
-      <div className="new-session-body">
+      <div className="new-session-body" data-sent={sending ? '' : undefined}>
         <OceanBackdrop />
+        <div aria-hidden={sending ? true : undefined} className="new-session-welcome">
+          <span>AURA</span>
+          {/* No subtitle under the title. */}
+          <h1>从一个想法开始</h1>
+        </div>
         {sending ? (
-          <div className="new-session-sending">
-            <SendingMessage sending={sending} />
+          <div className="conversation-scroll new-session-sending" ref={place}>
+            <div className="conversation-column">
+              <div className="agent-conversation">
+                <SendingMessage sending={sending} />
+              </div>
+            </div>
           </div>
-        ) : (
-          <div className="new-session-welcome">
-            <span>AURA</span>
-            {/* No subtitle under the title. */}
-            <h1>从一个想法开始</h1>
-          </div>
-        )}
-        <div className="new-session-composer">
+        ) : null}
+        <div
+          className="new-session-composer"
+          ref={composer}
+          onClickCapture={remember}
+          onKeyDownCapture={(event) => {
+            if (event.key === 'Enter') remember();
+          }}
+        >
           {draft.serverSessionId && draft.needsReview && (
             <button
               type="button"
@@ -188,8 +204,11 @@ export function NewSessionView({
             }}
             preparation={{
               prepare,
-              accepted: (id, text) => {
+              accepted: async (id, text) => {
                 rememberFirstTitle(id, text);
+                // Core has the message: the draft no longer keeps it while it travels.
+                updateComposerDraft(draft.id, { text: '' });
+                await arrived();
                 onAccepted(draft.id, id);
               },
             }}
@@ -198,7 +217,7 @@ export function NewSessionView({
             }}
             onOpenModelSettings={() => onOpenSettings('models')}
             onOpenPromptInspector={() => undefined}
-            onOpenSecuritySettings={() => onOpenSettings('security')}
+            onOpenSecuritySettings={() => onOpenSettings('general')}
             onSetPermissionMode={async (mode) => {
               if (mode === 'full_access') setConfirmFull(true);
               else updateComposerDraft(draft.id, { permissionMode: mode });

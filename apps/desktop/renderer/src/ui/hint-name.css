@@ -1,0 +1,57 @@
+/* How far across the row the hint has come, in hundredths of its width. */
+@property --seam {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.hint-name {
+  --seam: 0;
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  /* Both texts measure the seam on this box, so it runs through them at one place. */
+  container-type: inline-size;
+  /* Leaving goes back at once and a little faster. */
+  transition: --seam 220ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+.hint-name > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* As wide as its words: the space beside them shows no hint. */
+.hint-words {
+  justify-self: start;
+  max-width: 100%;
+}
+.hint-words.is-pressable {
+  cursor: pointer;
+}
+.hint-name[data-hint] > .hint-words {
+  z-index: 1;
+  mask-image: linear-gradient(
+    to right,
+    transparent calc(var(--seam) * 1.24cqw - 24cqw),
+    #000 calc(var(--seam) * 1.24cqw)
+  );
+}
+.hint-text {
+  color: var(--quiet);
+  font-size: var(--note-text, 12px);
+  pointer-events: none;
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(var(--seam) * 1.24cqw - 24cqw),
+    transparent calc(var(--seam) * 1.24cqw)
+  );
+}
+.hint-name:has(> .hint-words:hover),
+.setting-row:has(:is(.aura-switch, .segmented-option, select, input):focus-visible) .hint-name {
+  --seam: 100;
+  transition: --seam 340ms cubic-bezier(0.45, 0.05, 0.25, 1) 70ms;
+}

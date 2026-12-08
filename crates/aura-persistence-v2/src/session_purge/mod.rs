@@ -12,6 +12,7 @@
 mod collect;
 mod edges;
 pub(crate) mod guards;
+mod model_evidence;
 mod plan;
 mod scope;
 mod steps;

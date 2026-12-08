@@ -2,16 +2,24 @@ use super::*;
 
 impl Provider {
     pub async fn scenario(scenario: Scenario) -> Self {
-        Self::serve(scenario, false).await
+        Self::serve(scenario, false, None).await
+    }
+
+    pub async fn plain_for_requests(requests: usize) -> Self {
+        Self::serve(Scenario::Plain, false, Some(requests)).await
     }
 
     /// The scenario, with every compaction answered in shape but past four times the summary
     /// length it was asked for: each pass falls short.
     pub async fn scenario_with_long_compactions(scenario: Scenario) -> Self {
-        Self::serve(scenario, true).await
+        Self::serve(scenario, true, None).await
     }
 
-    async fn serve(scenario: Scenario, long_compactions: bool) -> Self {
+    async fn serve(
+        scenario: Scenario,
+        long_compactions: bool,
+        request_limit: Option<usize>,
+    ) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("real Provider fixture request and response");
@@ -36,7 +44,7 @@ impl Provider {
             // A branch and its source both continue, so that scenario answers more; so does a turn of
             // eleven reads, a compaction asked twice on the step's request and then in parts, and three
             // turns reading another conversation.
-            let connections = if matches!(
+            let default_connections = if matches!(
                 scenario,
                 Scenario::Branching
                     | Scenario::BranchingCompaction
@@ -54,7 +62,7 @@ impl Provider {
             } else {
                 8
             };
-            for ordinal in 0..connections {
+            for ordinal in 0..request_limit.unwrap_or(default_connections) {
                 let (mut stream, _) =
                     listener.accept().await.expect("real Provider fixture request and response");
                 let mut raw = Vec::new();
@@ -93,6 +101,14 @@ impl Provider {
                     .lock()
                     .expect("real Provider fixture request and response")
                     .push(body.clone());
+                if matches!(scenario, Scenario::AssistRecall) {
+                    if (2..=3).contains(&ordinal) {
+                        entered_park.notify_one();
+                        release.notified().await;
+                    }
+                    send(&mut stream, ordinal, assist_recall::reply(&body, ordinal)).await;
+                    continue;
+                }
                 // DeepSeek's search, as `web.search` reaches it through the gateway.
                 if String::from_utf8_lossy(&raw[..raw.len().min(512)])
                     .starts_with("POST /v1/tools/search ")

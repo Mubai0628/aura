@@ -1,5 +1,5 @@
-//! Settings routes that start nothing a model can reach: 设置 → 环境 (`ui.settings.*`),
-//! → 网络与浏览器 (`browser.settings.*`) and → 系统 → 存储 (`storage.*`).
+//! Settings routes that start nothing a model can reach: 设置 → 通用 (`ui.settings.*`),
+//! → 高级功能 (`browser.settings.*`) and → 存储 (`storage.*`).
 use std::path::Path;
 
 use aura_config::SettingsFacade;

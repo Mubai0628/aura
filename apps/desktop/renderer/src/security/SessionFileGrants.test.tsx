@@ -42,7 +42,7 @@ test('S06 F2 shows persistent file scope and withdraws the exact revision', asyn
   expect(await screen.findByText(/C:\\fixture\\note.txt/)).toBeTruthy();
   // The section lists the approvals; their lifetime rules were shown in the approval
   // card's details when they were given.
-  const files = within(screen.getByRole('region', { name: '会话文件批准' }));
+  const files = within(screen.getByRole('region', { name: '文件批准' }));
   expect(files.queryByText(/模式变化和 Core 重启后仍有效|被其他程序替换时/u)).toBeNull();
   await userEvent.setup().click(screen.getByRole('button', { name: '撤销文件批准' }));
   await waitFor(() =>

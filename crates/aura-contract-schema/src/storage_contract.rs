@@ -9,6 +9,8 @@ pub(super) fn register(generator: &mut schemars::SchemaGenerator) {
     generator.subschema_for::<aura_old_data::OldDataFailure>();
     generator.subschema_for::<aura_data_move::StorageOverview>();
     generator.subschema_for::<aura_data_move::StoragePlace>();
+    generator.subschema_for::<aura_data_move::StorageUse>();
+    generator.subschema_for::<aura_data_move::StorageUseKind>();
     generator.subschema_for::<aura_data_move::StorageMoveRequest>();
     generator.subschema_for::<aura_data_move::StorageMoveFailure>();
     generator.subschema_for::<aura_data_move::StorageChoice>();

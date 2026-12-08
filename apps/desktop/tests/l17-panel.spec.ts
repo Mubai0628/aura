@@ -166,16 +166,16 @@ test('L17 a panel plugin written by the model with the Skill is installed in dev
     const plugins = await pluginSettings(page);
     const row = pluginRow(plugins, 'usage-panel');
     await expect(row).toContainText('开发中');
-    await expect(row).toContainText('未信任，内容都不提供');
+    await expect(row).toContainText('未信任');
 
     // The user reviews and trusts it; its panel is then offered in the conversation's sidebar.
-    await row.getByRole('button', { name: '查看并信任' }).click();
+    await row.getByRole('button', { name: '查看并信任 usage-panel' }).click();
     const dialog = page.getByRole('dialog', { name: 'usage-panel' });
     await dialog
       .getByRole('region', { name: 'usage-panel 的内容' })
       .getByRole('button', { name: '信任并启用' })
       .click();
-    await expect(row).toContainText('可用');
+    await expect(row.getByRole('switch', { name: '启用 usage-panel' })).toBeChecked();
 
     // Exported as a ZIP file where the user chooses, offered under the plugin's name and version.
     const zip = join(root, 'exported.zip');
@@ -187,7 +187,7 @@ test('L17 a panel plugin written by the model with the Skill is installed in dev
         return { canceled: false, filePath: path };
       });
     }, zip);
-    await dialog.getByRole('button', { name: '导出…' }).click();
+    await dialog.getByRole('button', { name: '导出' }).click();
     await expect(dialog.getByRole('status').filter({ hasText: '已导出' })).toBeVisible();
     const asked = await app.evaluate(() => Reflect.get(globalThis, 'auraExportAsked') as unknown);
     expect(asked).toMatchObject([{ defaultPath: 'usage-panel-0.1.0.zip' }]);

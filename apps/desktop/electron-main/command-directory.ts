@@ -85,6 +85,7 @@ export function agentRouteHandler(
   chromeRoot?: () => string | undefined,
   /** Closes Aura for the launcher to start again; `false` when no launcher started it. */
   restart?: () => boolean,
+  uiSettings?: (snapshot: AgentMainResult['ui.settings.get']) => Promise<void>,
 ) {
   type Served = (
     event: IpcMainInvokeEvent,
@@ -140,6 +141,19 @@ export function agentRouteHandler(
     'browser.settings.update': async (_event, params) => {
       const snapshot = await supervisor.requestAgent('browser.settings.update', params as never);
       browserSettings?.(snapshot);
+      return snapshot;
+    },
+    'ui.settings.get': async () => {
+      const snapshot = await supervisor.requestAgent('ui.settings.get', {});
+      await uiSettings?.(snapshot);
+      return snapshot;
+    },
+    'ui.settings.update': async (_event, params) => {
+      const snapshot = await supervisor.requestAgent(
+        'ui.settings.update',
+        params as AgentMainParams['ui.settings.update'],
+      );
+      await uiSettings?.(snapshot);
       return snapshot;
     },
   };

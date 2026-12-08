@@ -97,13 +97,14 @@ async fn management_reads_do_not_create_vaults_and_settings_use_revision_cas() {
     assert!(!root.join(".memories").exists());
     assert!(!services(&state).broker.memory().roots().global.exists());
     let settings = success(&state, "memory.settings.get", json!({})).await;
-    assert_eq!(settings["settings"]["automatic_maintenance"], true);
-    let update = json!({"expected_revision":settings["revision"],"settings":{"automatic_maintenance":false,"event_retention_days":17}});
+    assert_eq!(settings["settings"]["native_association"]["ordinary_rare_words"], true);
+    let update = json!({"expected_revision":settings["revision"],"settings":{"native_association":{"ordinary_rare_words":false,"auto_tags":true}}});
     let saved = success(&state, "memory.settings.update", update.clone()).await;
-    assert_eq!(saved["settings"]["event_retention_days"], 17);
+    assert_eq!(saved["settings"]["native_association"]["ordinary_rare_words"], false);
+    assert_eq!(saved["settings"]["native_association"]["auto_tags"], true);
     let conflict = request(&state, "memory.settings.update", update).await;
     assert_eq!(conflict["error"]["data"]["code"], "memory.conflict");
-    let invalid=request(&state,"memory.settings.update",json!({"expected_revision":saved["revision"],"settings":{"automatic_maintenance":true,"event_retention_days":0}})).await;
+    let invalid=request(&state,"memory.settings.update",json!({"expected_revision":saved["revision"],"settings":{"native_association":{"search_related_total":129}}})).await;
     assert!(invalid.get("error").is_some());
     assert_eq!(success(&state, "memory.settings.get", json!({})).await, saved);
     assert!(!root.join(".memories").exists());

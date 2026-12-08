@@ -1,0 +1,44 @@
+.segmented {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  height: var(--field-h, 22px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.segmented-block {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: 1px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  transition: transform 260ms cubic-bezier(0.3, 1.25, 0.4, 1);
+}
+.segmented-option {
+  position: relative;
+  padding: 0 var(--segment-pad, 9px);
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: calc(var(--field-h, 22px) - 2px);
+  white-space: nowrap;
+  transition: color 200ms ease;
+}
+.segmented-option:hover:not(:disabled) {
+  color: var(--ink);
+}
+.segmented-option[aria-checked='true'],
+.segmented-option[aria-checked='true']:hover:not(:disabled) {
+  color: var(--on-accent);
+}
+.segmented-option:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.segmented:has(:disabled) {
+  opacity: 0.5;
+}

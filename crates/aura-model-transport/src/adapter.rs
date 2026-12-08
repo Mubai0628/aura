@@ -1,3 +1,6 @@
+mod embedding;
+pub use embedding::build_embedding_request_plan;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, SystemTime},

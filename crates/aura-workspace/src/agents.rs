@@ -10,6 +10,7 @@ use thiserror::Error;
 use crate::{SecurePathResolver, WorkspaceError, decode_text};
 
 const AGENTS_FILE_NAME: &str = "AGENTS.md";
+pub const AGENTS_DOCUMENT_MAX_BYTES: u64 = 128 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AgentsScopeTargetKind {
@@ -127,22 +128,28 @@ impl AgentsScopeResolver {
                 limit_bytes: self.max_document_bytes,
             });
         }
-        let decoded = decode_text(&bytes)?;
-        let normalized_content = decoded.text.replace("\r\n", "\n").replace('\r', "\n");
-        if normalized_content.chars().any(|character| {
-            (character <= '\u{001f}' && !matches!(character, '\n' | '\t'))
-                || character == '\u{007f}'
-        }) {
-            return Err(AgentsScopeError::ForbiddenControl { path: path.clone() });
-        }
-        let byte_length = u64::try_from(normalized_content.len()).unwrap_or(u64::MAX);
-        Ok(AgentsInstructionDocument {
-            path: path.clone(),
-            content_hash: ContentHash::sha256(normalized_content.as_bytes()),
-            normalized_content,
-            byte_length,
-        })
+        decode_agents_document(path, &bytes)
     }
+}
+
+pub fn decode_agents_document(
+    path: &WorkspacePath,
+    bytes: &[u8],
+) -> Result<AgentsInstructionDocument, AgentsScopeError> {
+    let decoded = decode_text(bytes)?;
+    let normalized_content = decoded.text.replace("\r\n", "\n").replace('\r', "\n");
+    if normalized_content.chars().any(|character| {
+        (character <= '\u{001f}' && !matches!(character, '\n' | '\t')) || character == '\u{007f}'
+    }) {
+        return Err(AgentsScopeError::ForbiddenControl { path: path.clone() });
+    }
+    let byte_length = u64::try_from(normalized_content.len()).unwrap_or(u64::MAX);
+    Ok(AgentsInstructionDocument {
+        path: path.clone(),
+        content_hash: ContentHash::sha256(normalized_content.as_bytes()),
+        normalized_content,
+        byte_length,
+    })
 }
 
 fn candidates_for_targets(

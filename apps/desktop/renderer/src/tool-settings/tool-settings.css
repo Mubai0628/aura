@@ -1,0 +1,22 @@
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--tile-gap, 10px) / 2);
+  margin: 6px 0 2px;
+}
+.tool-search {
+  flex: none;
+  width: 220px;
+}
+.tool-rows .hint-words {
+  font-family: var(--font-mono);
+  font-size: var(--note-text, 12px);
+}
+/* A tool that is always there has a pin where the others have their switch. */
+.tool-pin {
+  display: grid;
+  flex: none;
+  width: var(--switch-w, 34px);
+  place-items: center;
+  color: var(--quiet);
+}

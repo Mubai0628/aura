@@ -4,7 +4,7 @@
 
 ## 第一次设置
 
-1. 在 Aura 的“设置 → 网络与浏览器 → Chrome”里打开“Chrome 控制”。
+1. 在 Aura 的“设置 → 高级功能 → Chrome”里打开“Chrome 控制”。
 2. 点“打开扩展文件夹”。Aura 把扩展放在它的数据文件夹里（`%LOCALAPPDATA%\Aura` 下这个安装对应的文件夹里的 `chrome\extension`）。
 3. 在 Chrome 地址栏打开 `chrome://extensions`，打开右上角的“开发者模式”，点“加载已解压的扩展程序”，选这个文件夹。
 4. 在 Aura 的设置页点“配对”，记下配对码（5 分钟内有效）。在 Chrome 工具栏点 Aura 的图标打开侧边栏，输入配对码，点“配对”。侧边栏显示“已连接”就好了。

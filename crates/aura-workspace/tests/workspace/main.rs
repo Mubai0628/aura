@@ -3,6 +3,7 @@
 mod archive_while_indexing;
 mod catalog_concurrency;
 mod catalog_incremental;
+mod catalog_retention;
 mod catalog_reuse;
 mod index_correctness;
 mod lifecycle_failure_log;

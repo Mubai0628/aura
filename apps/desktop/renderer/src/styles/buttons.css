@@ -91,18 +91,6 @@
   box-shadow: none;
 }
 
-.button.is-danger.is-solid {
-  border-color: var(--danger);
-  color: var(--on-accent);
-  background: var(--danger);
-  box-shadow: 2px 2px 0 var(--danger-line);
-}
-
-.button.is-danger.is-solid:hover:not(:disabled),
-.button.is-danger.is-solid:active:not(:disabled) {
-  background: var(--danger);
-}
-
 .button.is-ghost {
   border-color: transparent;
   color: var(--muted);
@@ -140,9 +128,9 @@
   margin: auto;
   color: var(--muted);
   content: '';
-  background: currentColor;
-  mask: var(--pixel-spinner) 0 0 / 128px 16px no-repeat;
-  animation: pixel-spin 800ms steps(8) infinite;
+  background: conic-gradient(from var(--pixel-turn), transparent, currentColor);
+  mask: var(--pixel-spinner) 0 0 / 16px 16px no-repeat;
+  animation: pixel-turn 800ms linear infinite;
 }
 
 .button.is-primary[aria-busy='true']::after {

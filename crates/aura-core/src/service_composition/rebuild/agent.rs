@@ -62,7 +62,7 @@ impl RuntimeDependentRebuilder {
             // construction responsibility and this slot is filled before it is released.
             supervisor: agent_supervision::RunSupervisor::new(),
         });
-        owners.execution.control_resources.register_runtime(self.settings.paths(), &self.release);
+        owners.execution.register_runtime(self.settings.paths(), &self.release);
         // A security authority supplied **before** this owner set existed could not bind the
         // turn journal. It is bound here, which is the same binding startup makes and the only
         // other order the supply chain can take.

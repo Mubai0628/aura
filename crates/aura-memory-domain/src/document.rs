@@ -2,7 +2,9 @@ use aura_domain_common::{MemoryId, SessionId, UtcTimestamp, WorkspaceId, Workspa
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// Maximum size with the status written as "active". Other status spellings have a small reserve.
 pub const MAX_NOTE_BYTES: usize = 1_048_576;
+pub const MAX_STORED_NOTE_BYTES: usize = MAX_NOTE_BYTES + "superseded".len() - "active".len();
 pub const MAX_BATCH: usize = 100;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -60,7 +62,7 @@ pub struct MemoryMetadata {
     pub conflicts_with_ids: Vec<MemoryId>,
     /// Flat properties outside Aura's schema, such as Obsidian `aliases`, kept
     /// verbatim (one entry per property, list items included) and written back
-    /// after Aura's fields. They are the user's: never interpreted or sent anywhere.
+    /// after Aura's fields. The reserved unknown-field marker records repair placeholders.
     #[serde(skip)]
     pub user_properties: Vec<String>,
 }
@@ -133,16 +135,29 @@ pub struct MemoryDocument {
 }
 
 impl MemoryDocument {
+    /// The canonical title used by storage, relationships, and recall.
     pub fn title(&self) -> String {
-        self.body
-            .lines()
-            .find_map(|l| l.trim().strip_prefix("# "))
-            .unwrap_or("未命名记忆")
-            .chars()
-            .take(200)
-            .collect()
+        if let Some(title) = self.body.lines().find_map(|l| l.trim().strip_prefix("# ")) {
+            return title.chars().take(200).collect();
+        }
+        self.imported_title()
+            .map_or_else(|| UNTITLED_MEMORY_TITLE.into(), |title| title.chars().take(200).collect())
+    }
+
+    /// A label for desktop views of the verified Markdown.
+    pub fn display_title(&self) -> String {
+        crate::display_title::title(self)
+    }
+
+    pub(crate) fn imported_title(&self) -> Option<String> {
+        self.metadata.user_properties.iter().find_map(|field| {
+            let value = field.strip_prefix("aura_import_title:")?;
+            serde_json::from_str::<String>(value.trim()).ok()
+        })
     }
 }
+
+pub const UNTITLED_MEMORY_TITLE: &str = "未命名记忆";
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum MemoryFormatError {
@@ -174,4 +189,8 @@ pub struct MemoryHistory {
     pub after_hash: Option<String>,
     pub title: String,
     pub at: UtcTimestamp,
+    // The journal keeps the receipt. IPC projects it on the desktop timeline entry only.
+    #[schemars(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_source: Option<crate::MemoryImportOrigin>,
 }

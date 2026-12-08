@@ -17,6 +17,7 @@ pub struct BrokerJournal(
     Arc<Mutex<V2Store>>,
     Arc<aura_memory::MemoryService>,
     super::store_check::StoreCheck,
+    super::model_storage_conversion::Conversion,
 );
 
 /// How one dispatched command ended, as the ledger is allowed to record it.
@@ -69,17 +70,26 @@ impl BrokerJournal {
         )?;
         let check =
             super::store_check::StoreCheck::start(store.pending_check(), store.database_path());
-        Ok(Self(Arc::new(Mutex::new(store)), memory, check))
+        let conversion = super::model_storage_conversion::Conversion::new(
+            store.database_path(),
+            Arc::new(check.verdict()),
+        );
+        Ok(Self(Arc::new(Mutex::new(store)), memory, check, conversion))
     }
 
     /// This process is exiting normally (Main asked). The next open owes only the quick
     /// check, unless this one is not known to be sound: then it owes the full check. Says
     /// whether the normal exit was recorded.
     pub fn prepare_exit(&self) -> anyhow::Result<bool> {
+        self.3.stop();
         let store = self.lock()?;
         let marked = self.2.record_exit(&store)?;
         append_core_log("store_clean_exit", serde_json::json!({ "marked": marked }));
         Ok(marked)
+    }
+
+    pub fn start_model_payload_conversion(&self) {
+        self.3.start(&self.0);
     }
     /// The background check found the Store damaged; Core's status says so.
     pub fn store_damaged(&self) -> bool {

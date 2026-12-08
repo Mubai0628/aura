@@ -1,6 +1,7 @@
 import type { AgentGraphView } from '@aura/contracts/generated';
 import { useId } from 'react';
 import { ConfirmationDialog } from '../../ConfirmationDialog';
+import { sessionName } from './session-name';
 
 export interface MergePreview {
   base: AgentGraphView;
@@ -43,7 +44,7 @@ export function GraphMergeDialog({
                 <h3>{index === 0 ? '当前画布' : '加入方画布'}</h3>
                 <ul>
                   {shown.map((profile) => (
-                    <li key={profile.session_id}>{profile.name}</li>
+                    <li key={profile.session_id}>{sessionName(profile)}</li>
                   ))}
                   {archived > 0 ? <li>归档会话 {archived} 个</li> : null}
                 </ul>

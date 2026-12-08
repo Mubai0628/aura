@@ -70,8 +70,11 @@ test('Git commits and branches preserve their approval matrix and Native notice 
       'bounded_output',
       'child_process_control',
     ]);
-    // The card shows the model's explanation; the facts are under 查看详情.
-    await page.locator('.agent-approval').getByText('查看详情').click();
+    // The card shows the model's explanation; the facts are behind 详情.
+    await page
+      .locator('.agent-approval')
+      .getByRole('button', { name: '详情', exact: true })
+      .click();
     await expect(
       page
         .locator('.agent-approval')

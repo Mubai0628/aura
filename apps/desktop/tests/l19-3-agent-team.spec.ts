@@ -172,9 +172,14 @@ test('L19.3 the 多 Agent page shows, decides and stops sub-agents', async ({}, 
     const canvas = page.locator('.conversation-canvas');
     await expect(leadCard).toHaveAttribute('aria-current', 'true');
     await expect(page.getByRole('region', { name: /子 Agent 记录/u })).toHaveCount(0);
-    // Picking its card shows its whole record in the main area over the conversation, which takes
-    // no input meanwhile: read only, with 停止 and the approval it waits for. The page shows none.
+    // A click only selects the card. Opening it (a double click, or Enter) shows its whole record
+    // in the main area over the conversation, which takes no input meanwhile: read only, with 停止
+    // and the approval it waits for. The page shows none.
     await firstCard.click();
+    await expect(firstCard).toHaveAttribute('aria-pressed', 'true');
+    await expect(firstCard).toHaveAttribute('aria-current', 'false');
+    await expect(page.getByRole('region', { name: /子 Agent 记录/u })).toHaveCount(0);
+    await firstCard.dblclick();
     await expect(firstCard).toHaveAttribute('aria-current', 'true');
     await expect(firstLine).toHaveAttribute('data-chosen', 'true');
     const record = area.getByRole('region', { name: `子 Agent 记录：${FIRST.name}` });
@@ -250,10 +255,11 @@ test('L19.3 the 多 Agent page shows, decides and stops sub-agents', async ({}, 
     await page.screenshot({ path: info.outputPath('l19-3-canvas-expanded.png') });
     await agentsPage.getByRole('button', { name: '还原多 Agent 页', exact: true }).click();
     await expect(main).not.toHaveAttribute('data-right-expanded', 'true');
-    // A pick while it fills the main area shows there, and the page goes back to the sidebar.
+    // Opening a card while it fills the main area shows it there, and the page goes back to the
+    // sidebar.
     await agentsPage.getByRole('button', { name: '放大多 Agent 页', exact: true }).click();
     await expect(main).toHaveAttribute('data-right-expanded', 'true');
-    await firstCard.click();
+    await firstCard.dblclick();
     await expect(main).not.toHaveAttribute('data-right-expanded', 'true');
     await expect(record).toBeVisible();
 
@@ -273,13 +279,16 @@ test('L19.3 the 多 Agent page shows, decides and stops sub-agents', async ({}, 
     await expect(attention.getByRole('region', { name: '当前任务审批' })).toContainText(
       `子 Agent · ${SECOND.name}`,
     );
-    await secondCard.click();
+    await secondCard.dblclick();
     const stopped = area.getByRole('region', { name: `子 Agent 记录：${SECOND.name}` });
     await expect(stopped).toContainText(SECOND.file);
     await stopped.getByRole('button', { name: '停止', exact: true }).click();
     await expect(secondCard).toHaveCount(0);
+    // A stopped sub-agent folds into its parent's card; the parent's menu unfolds it again.
     await leadCard.click({ button: 'right' });
-    await agentsPage.getByRole('menuitem', { name: '展开全部已停止（1）' }).click();
+    await page.getByRole('menuitem', { name: '展开子 Agent', exact: true }).click();
+    await page.getByRole('menuitem', { name: '已停止（1）', exact: true }).click();
+    await page.getByRole('menuitem', { name: '展开全部', exact: true }).click();
     // What Aura tells the main agent about the stop runs up the line as the stop.
     await expect(board.locator('.agent-canvas-flow[data-agent="A2"]')).toHaveAttribute(
       'data-kind',

@@ -31,8 +31,8 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.agent-graph-tools .button {
-  gap: 6px;
+.agent-graph-tools > .stone:first-child {
+  --tip-at: 100%;
 }
 .agent-graph-groups {
   display: grid;
@@ -111,9 +111,19 @@
   outline: 2px solid var(--focus);
   outline-offset: -3px;
 }
+/* Filling the main area: a team alone takes the whole width, several share it. */
 @container (min-width: 900px) {
   .agent-graph-groups {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 620px), 1fr));
+  }
+}
+@container (min-width: 1200px) {
+  .agent-graph-team {
+    gap: 12px;
+    padding: 18px 22px 20px;
+  }
+  .agent-graph-team h3 {
+    font-size: 16px;
   }
 }
 @media (max-width: 480px) {

@@ -72,8 +72,7 @@ export function SettingsForm({
   };
   return (
     <fieldset className="package-settings" disabled={disabled}>
-      <legend>工具设置</legend>
-      <p>这些设置随验证一起运行；安装时使用的就是通过验证的这一份。</p>
+      <legend title="这些设置随验证一起运行；安装时使用的就是通过验证的这一份。">工具设置</legend>
       {needing.map((tool) => {
         const draft = drafts[tool.tool_key] ?? { configuration: '', url: '' };
         return (
@@ -92,9 +91,10 @@ export function SettingsForm({
               </label>
             )}
             {endpointSlot(tool) === undefined ? null : (
-              <label>
+              <label className="setting-row">
                 服务地址
                 <input
+                  className="line-field"
                   onChange={(event) => update(tool.tool_key, { ...draft, url: event.target.value })}
                   placeholder="https://api.example.com/v1"
                   value={draft.url}

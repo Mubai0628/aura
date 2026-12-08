@@ -1,4 +1,4 @@
-//! 设置 → 环境: the interface settings — whether the session shows its debugging information
+//! 设置 → 通用: the interface settings — whether the session shows its debugging information
 //! and which terminal a new terminal tab opens. Reading is ReadOnly; saving names the revision
 //! the page showed. Neither starts anything.
 use super::*;

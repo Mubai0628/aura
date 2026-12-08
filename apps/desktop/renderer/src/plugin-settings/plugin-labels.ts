@@ -7,20 +7,12 @@ import type {
   PluginState,
   PluginView,
 } from '@aura/contracts/generated';
+import type { StateMark } from '../ui/Mark';
 
 export { bytesLabel } from '../skill-settings/skill-labels';
 
-/** The colour a state is shown in: usable, needs the user, or cannot be used. */
+/** The colour a background service's state is shown in. */
 export type StateTone = 'success' | 'warning' | 'danger' | 'muted' | 'active';
-
-export const pluginStateTone = (state: PluginState): StateTone =>
-  state === 'ready'
-    ? 'success'
-    : state === 'disabled'
-      ? 'muted'
-      : state === 'invalid' || state === 'unavailable'
-        ? 'danger'
-        : 'warning';
 
 export const pluginStateLabel = (plugin: PluginView): string => {
   const state: PluginState = plugin.state;
@@ -40,8 +32,26 @@ export const pluginStateLabel = (plugin: PluginView): string => {
   }
 };
 
-/** “Skill 2 · 命令 3 · MCP 1 · Hook 1”, leaving out what the plugin does not bring. */
-export const countsLabel = (counts: PluginCounts): string =>
+/** A plugin's state in its line, when its switch does not say it. */
+export const pluginMark = (plugin: PluginView): StateMark | undefined => {
+  const about = pluginStateLabel(plugin);
+  switch (plugin.state) {
+    case 'ready':
+    case 'disabled':
+      return undefined;
+    case 'not_trusted':
+      return { label: '未信任', tone: 'warning', about };
+    case 'content_changed':
+      return { label: '有变化', tone: 'warning', about };
+    case 'invalid':
+      return { label: '不能用', tone: 'danger', about };
+    case 'unavailable':
+      return { label: '读不到', tone: 'danger', about };
+  }
+};
+
+/** How many of each kind the plugin brings. */
+export const pluginParts = (counts: PluginCounts) =>
   [
     ['Skill', counts.skills],
     ['命令', counts.commands],
@@ -51,8 +61,12 @@ export const countsLabel = (counts: PluginCounts): string =>
     ['后台服务', counts.services ?? 0],
     ['渠道', counts.channels ?? 0],
     ['主题', counts.themes ?? 0],
-  ]
-    .filter(([, count]) => Number(count) > 0)
+  ] as const;
+
+/** “Skill 2 · 命令 3 · MCP 1 · Hook 1”, leaving out what the plugin does not bring. */
+export const countsLabel = (counts: PluginCounts): string =>
+  pluginParts(counts)
+    .filter(([, count]) => count > 0)
     .map(([label, count]) => `${label} ${count}`)
     .join(' · ') || '没有可用的内容';
 

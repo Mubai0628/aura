@@ -1,6 +1,11 @@
 import type { ManagedProcessViewV1 } from '@aura/contracts/generated';
 import { useEffect, useRef, useState } from 'react';
+import { AppIcon } from '../app-icons';
+import { PaneBar } from '../right-workspace/Pane';
 import { ShellExecutionDetails } from '../ShellExecutionDetails';
+import { ToolIcon } from '../tool-icon';
+import { clock, dayTime } from '../ui/dates';
+import { Stone } from '../ui/Stone';
 import { terminalApi } from './store';
 import './process-panel.css';
 import { processListFailure, processStopFailure } from './failure-words';
@@ -17,7 +22,7 @@ export function ProcessPanel({
   return sessionId ? (
     <Processes key={sessionId} sessionId={sessionId} onViewTerminal={onViewTerminal} />
   ) : (
-    <p className="process-empty">请先选择会话。</p>
+    <p className="pane-none">请先选择会话</p>
   );
 }
 function Processes({
@@ -82,53 +87,60 @@ function Processes({
   };
   return (
     <section className="process-panel" aria-label="会话后台进程">
-      <div className="process-toolbar">
-        <span>模型的后台进程</span>
-        <button type="button" onClick={() => void refresh.current()}>
-          刷新
-        </button>
-      </div>
+      <PaneBar count={processes.length || undefined} name="后台进程">
+        <Stone label="刷新" side="below" onClick={() => void refresh.current()}>
+          <AppIcon name="refresh" />
+        </Stone>
+      </PaneBar>
       {error ? <p role="alert">{error}</p> : null}
       {stopError ? <p role="alert">{stopError}</p> : null}
       {processes.length ? (
         <ul>
-          {processes.map((process) => (
-            <li key={process.tool_call_id}>
-              <strong>{process.kind === 'terminal' ? 'Agent 终端' : 'Shell 后台进程'}</strong>
-              <pre>{process.command}</pre>
-              <p>开始于 {new Date(process.started_at).toLocaleString()}</p>
-              <div>
-                <button
-                  type="button"
+          {processes.map((process) => {
+            const agent = process.kind === 'terminal';
+            return (
+              <li
+                aria-label={agent ? 'Agent 终端' : 'Shell 后台进程'}
+                className="pane-row"
+                key={process.tool_call_id}
+              >
+                <AppIcon name={agent ? 'model' : 'terminal'} />
+                <code title={process.command}>{process.command}</code>
+                <time dateTime={process.started_at} title={`开始于 ${dayTime(process.started_at)}`}>
+                  {clock(process.started_at)}
+                </time>
+                <Stone
+                  label={process.terminal_id ? '查看终端' : '查看输出'}
                   onClick={() =>
                     process.terminal_id
                       ? onViewTerminal(process.terminal_id)
                       : setSelected(process.tool_call_id)
                   }
                 >
-                  {process.terminal_id ? '查看终端' : '查看输出'}
-                </button>
-                <button
-                  type="button"
+                  <AppIcon name="eye" />
+                </Stone>
+                <Stone
+                  busy={busy === process.tool_call_id}
                   disabled={!!busy}
+                  label="停止"
+                  tone="danger"
                   onClick={() => void stop(process.tool_call_id)}
                 >
-                  {busy === process.tool_call_id ? '停止中…' : '停止'}
-                </button>
-              </div>
-            </li>
-          ))}
+                  <ToolIcon name="circle-slash" size={16} />
+                </Stone>
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <p className="process-empty">本会话没有仍在运行的后台进程。</p>
+        <p className="pane-none">没有后台进程</p>
       )}
       {selected ? (
-        <>
-          <button type="button" onClick={() => setSelected('')}>
-            关闭输出记录
-          </button>
-          <ShellExecutionDetails sessionId={sessionId} callId={selected} />
-        </>
+        <ShellExecutionDetails
+          callId={selected}
+          sessionId={sessionId}
+          onClose={() => setSelected('')}
+        />
       ) : null}
     </section>
   );

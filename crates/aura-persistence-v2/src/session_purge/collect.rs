@@ -74,12 +74,17 @@ pub(super) fn next(tx: &Transaction<'_>, plan: &mut PurgePlan) -> StoreResult<()
     let mut hashes: Vec<String> = gone.iter().map(|(_, hash)| hash.clone()).collect();
     hashes.sort();
     hashes.dedup();
+    let mut objects = tx.prepare(&format!(
+        "DELETE FROM artifact_objects WHERE hash IN (SELECT value FROM json_each(?1)){}
+         RETURNING hash",
+        plan.edges.guards("artifact_objects", &["model_packed_manifests"], &[]),
+    ))?;
+    let deleted = objects
+        .query_map([json(&hashes)], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
     tx.execute(
-        &format!(
-            "DELETE FROM artifact_objects WHERE hash IN (SELECT value FROM json_each(?1)){}",
-            plan.edges.guards("artifact_objects", &[], &[]),
-        ),
-        [json(&hashes)],
+        "DELETE FROM model_packed_manifests WHERE object_hash IN (SELECT value FROM json_each(?1))",
+        [json(&deleted)],
     )?;
     plan.report.artifacts += gone.len();
     Ok(())

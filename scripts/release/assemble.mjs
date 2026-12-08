@@ -34,6 +34,7 @@ import {
   sha256File,
 } from './layout.mjs';
 import { releaseNotices } from './notices.mjs';
+import { findEmbeddingCrt } from './vc-runtime.mjs';
 
 const REPOSITORY = resolve(import.meta.dirname, '../..');
 const RUNTIME_PIN = JSON.parse(
@@ -135,7 +136,12 @@ export async function assemble(options) {
   const out = resolve(options.out);
   assert.ok(!existsSync(out), `the release folder already exists: ${out}`);
   const namespace = namespaceOf(options.namespace);
-  const sources = { desktop: resolve(options.desktop), binaries: resolve(options.binaries) };
+  const vcRuntime = findEmbeddingCrt();
+  const sources = {
+    desktop: resolve(options.desktop),
+    binaries: resolve(options.binaries),
+    vcRuntime: vcRuntime.root,
+  };
   const hashes = new Map();
   for (const component of COMPONENTS) {
     hashes.set(component.id, await sha256File(join(sources[component.from], component.path)));
@@ -149,8 +155,8 @@ export async function assemble(options) {
   const version = join(payload, 'versions', options.version);
   await mkdir(join(payload, 'versions'), { recursive: true });
   await cp(sources.desktop, version, { recursive: true, errorOnExist: true, force: false });
-  for (const component of COMPONENTS.filter((entry) => entry.from === 'binaries')) {
-    await cp(join(sources.binaries, component.path), join(version, component.path), {
+  for (const component of COMPONENTS.filter((entry) => entry.from !== 'desktop')) {
+    await cp(join(sources[component.from], component.path), join(version, component.path), {
       errorOnExist: true,
       force: false,
     });
@@ -198,10 +204,13 @@ export async function assemble(options) {
     components.push({
       component_id: component.id,
       kind: component.kind,
-      version: options.version,
+      version: component.from === 'vcRuntime' ? vcRuntime.version : options.version,
       relative_path: component.path,
       content_hash: { algorithm: 'sha256', hex: copied },
-      protocol_version: PROTOCOL_VERSION,
+      protocol_version:
+        component.id === 'aura-memory-embedding-worker' || component.from === 'vcRuntime'
+          ? null
+          : PROTOCOL_VERSION,
     });
   }
   const releaseId = releaseBundleId(

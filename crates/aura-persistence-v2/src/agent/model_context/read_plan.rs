@@ -152,9 +152,11 @@ impl ReadPlan {
         let mut event_size =
             db.prepare("SELECT length(CAST(payload AS BLOB)) FROM events WHERE event_id=?1")?;
         let mut result_sizes = db.prepare(
-            "SELECT e.event_id,o.byte_length FROM events e
+            "SELECT e.event_id,coalesce(p.raw_length,o.byte_length) FROM events e
              JOIN artifacts a ON a.id=json_extract(e.payload,'$.model_visible_result_ref')
-             JOIN artifact_objects o ON o.hash=a.object_hash WHERE e.owner=?1 AND e.kind='tool.call_completed'"
+             JOIN artifact_objects o ON o.hash=a.object_hash
+             LEFT JOIN model_packed_manifests p ON p.object_hash=o.hash
+             WHERE e.owner=?1 AND e.kind='tool.call_completed'",
         )?;
         let mut latest_active = true;
         let mut candidates = Vec::new();

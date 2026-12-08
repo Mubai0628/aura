@@ -46,7 +46,7 @@ async fn takes_images(runtime: &crate::RuntimeState, model: ModelProfileId, on: 
     .await;
 }
 
-/// The models 设置 → 电脑操控 names.
+/// The models 设置 → 高级功能 names.
 async fn name_models(runtime: &crate::RuntimeState, models: Value) {
     let snapshot = crate::r03_tests::success(runtime, "computer.settings.get", json!({})).await;
     let mut settings = snapshot["settings"].clone();

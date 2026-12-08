@@ -3,11 +3,13 @@ import { ok as assert } from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { addHttpCredential, openHttpCredentials, useHttpCredential } from './http-credentials';
 import { launch, answer, finished, submit, pending } from './s06/harness';
 import { armReadOnlyWrite } from './s06/setup';
 import { httpService } from './s07/http-service';
 import { networkProvider } from './s07/provider';
 import { seedPreviousHttp } from './s09/upgrade-http';
+import { settingsPage } from './settings-page';
 
 async function target(page: Page) {
   return page.evaluate(async () => {
@@ -39,14 +41,6 @@ async function target(page: Page) {
     };
   });
 }
-async function openSettings(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page
-    .locator('.settings-navigation')
-    .getByRole('button', { name: '工具', exact: true })
-    .click();
-}
-
 // eslint-disable-next-line no-empty-pattern -- isolated real Electron/Core and synthetic owned Credential.
 test('S09 builtin upgrade preserves the UI configuration and HTTP credential website without rebinding', async ({}, info) => {
   test.setTimeout(240_000);
@@ -71,21 +65,21 @@ test('S09 builtin upgrade preserves the UI configuration and HTTP credential web
     const session = setup.sessionId as string;
     await answer(current.page, session, 'deny');
     await finished(current.page, session);
-    await openSettings(current.page);
+    await settingsPage(current.page, '工具');
     // HTTP tools load by default, so the user's own setting to carry over is switching it off.
-    await current.page.getByLabel('http.request 默认加载', { exact: true }).uncheck();
-    await current.page.getByRole('button', { name: '保存配置', exact: true }).click();
-    await expect(current.page.getByText('工具配置已保存。', { exact: true })).toBeVisible();
-    await current.page
-      .getByRole('button', { name: '管理 HTTP 凭据与允许网站', exact: true })
-      .click();
-    const details = current.page.getByRole('region', { name: 'HTTP 工具凭据', exact: true });
-    const manager = details.getByRole('region', { name: '管理工具凭据', exact: true });
-    await manager.getByLabel('名称', { exact: true }).fill(displayName);
-    await manager.getByLabel('密钥', { exact: true }).fill(secret);
-    await manager.getByLabel('允许网站（每行一个来源）').fill(http.url);
-    await manager.getByRole('button', { name: '创建凭据', exact: true }).click();
-    await expect(manager.getByRole('status')).toContainText('变更已提交');
+    await current.page.getByRole('switch', { name: 'http.request 默认加载' }).click();
+    await expect
+      .poll(() =>
+        current.page.evaluate(async () => {
+          const read = await window.aura.v1.readAgentToolSettings({});
+          if (!read.ok) return read;
+          const http = read.value.tools.find((tool) => tool.name === 'http.request');
+          return http && read.value.fixed_tool_ids.includes(http.tool_id);
+        }),
+      )
+      .toBe(false);
+    const { keys } = await openHttpCredentials(current.page);
+    await addHttpCredential(keys, displayName, secret, http.url);
     const before = await target(current.page);
     cleanupTarget = before;
     const list = await current.page.evaluate(
@@ -96,10 +90,7 @@ test('S09 builtin upgrade preserves the UI configuration and HTTP credential web
     credentialId = list.value.credentials.find(
       (r) => r.display_name === displayName,
     )!.credential_id;
-    await details.getByRole('button', { name: '读取可用 Credential', exact: true }).click();
-    await details.getByLabel('Credential').selectOption(credentialId);
-    await details.getByRole('button', { name: '绑定所选 Credential', exact: true }).click();
-    await expect(details.getByRole('status').first()).toContainText('Credential 绑定已提交');
+    await useHttpCredential(keys, displayName);
     const bound = await target(current.page);
     cleanupTarget = bound;
     expect(bound.bound?.credential_id).toBe(credentialId);
@@ -108,13 +99,11 @@ test('S09 builtin upgrade preserves the UI configuration and HTTP credential web
     const previousId = await seedPreviousHttp(root, before.request.tool_instance_id);
     current = await launch(root);
     appOpen = true;
-    await openSettings(current.page);
+    await settingsPage(current.page, '工具');
     await expect(
-      current.page.getByLabel('http.request 默认加载', { exact: true }),
+      current.page.getByRole('switch', { name: 'http.request 默认加载' }),
     ).not.toBeChecked();
-    await current.page
-      .getByRole('button', { name: '管理 HTTP 凭据与允许网站', exact: true })
-      .click();
+    const { dialog } = await openHttpCredentials(current.page);
     const after = await target(current.page);
     cleanupTarget = after;
     expect(after.request.tool_instance_id).toBe(before.request.tool_instance_id);
@@ -130,6 +119,7 @@ test('S09 builtin upgrade preserves the UI configuration and HTTP credential web
     expect(
       carried.value.credentials.find((r) => r.credential_id === credentialId)?.allowed_origins,
     ).toEqual([http.url]);
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
     await current.page.getByRole('button', { name: '返回会话', exact: true }).click();
     provider.setAction('http.request', { url: http.url, credential: 'api_key' });
     await submit(current.page, session, '使用沿用的凭据调用本地服务');

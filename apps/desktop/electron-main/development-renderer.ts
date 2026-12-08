@@ -25,10 +25,15 @@ export function developmentRenderer(
   return { url: DEVELOPMENT_RENDERER_URL, instance };
 }
 
-export function guardDevelopmentRenderer(
+/**
+ * Only this start's development server may answer at its address. Vite lets its prebuilt packages
+ * be cached for a year, and a cached answer carries the marker of the start that fetched it, so
+ * what earlier starts left in the cache is dropped first.
+ */
+export async function guardDevelopmentRenderer(
   session: Session,
   renderer: DevelopmentRenderer | undefined,
-): void {
+): Promise<void> {
   if (renderer === undefined) return;
   session.webRequest.onHeadersReceived({ urls: [`${renderer.url}/*`] }, (details, answer) => {
     const instances = Object.entries(details.responseHeaders ?? {})
@@ -36,4 +41,5 @@ export function guardDevelopmentRenderer(
       .flatMap(([, value]) => value);
     answer({ cancel: instances.length !== 1 || instances[0] !== renderer.instance });
   });
+  await session.clearCache().catch(() => undefined);
 }

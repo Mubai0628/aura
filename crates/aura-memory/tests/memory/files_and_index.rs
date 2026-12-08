@@ -4,6 +4,66 @@ use aura_memory::{MemoryError, MemorySearch, MemoryStatus, MemoryWrite, Vault};
 use support::{Fixture, actor};
 
 #[test]
+fn cache_records_the_file_stamp_on_writes_and_external_rebuilds() {
+    use aura_persistence_core::open_reader;
+    use std::{fs, time::UNIX_EPOCH};
+
+    let fixture = Fixture::project();
+    let write = fixture.write("rules/stamped.md", "# Known revision\nFirst line.\n");
+    let path = fixture.root.join(write.path.as_str());
+    fixture.vault.write(&[write], &actor()).expect("publish indexed note");
+    let cache = fixture.temp.path().join("cache/memory.db");
+    let check = || {
+        let reader = open_reader(&cache).expect("cache");
+        let (size, modified, unknown): (i64, i64, String) = reader.query_row(
+            "SELECT file_size,file_mtime,unknown_fields FROM memory_entries WHERE relative_path='rules/stamped.md'",
+            [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?))
+        ).expect("stored file stamp");
+        let stats = fs::metadata(&path).expect("Markdown stats");
+        assert_eq!(size as u64, stats.len());
+        assert_eq!(
+            modified as u128,
+            stats
+                .modified()
+                .expect("mtime")
+                .duration_since(UNIX_EPOCH)
+                .expect("recent mtime")
+                .as_nanos()
+        );
+        assert_eq!(unknown, "[]");
+    };
+    check();
+    let text = fs::read_to_string(&path)
+        .expect("Markdown")
+        .replace("First line.", "External replacement.");
+    fs::write(path.clone(), text).expect("external edit");
+    fixture.vault.rebuild().expect("update the external stamp");
+    check();
+}
+
+#[test]
+fn a_query_without_terms_uses_entry_dates_without_reading_fts() {
+    use aura_persistence_core::Connection;
+
+    let fixture = Fixture::project();
+    let mut older = fixture.write("rules/whole-second.md", "# Older\n");
+    older.note.metadata.updated_at = "2026-11-27T12:00:00Z".parse().expect("timestamp");
+    let mut newer = fixture.write("rules/subsecond.md", "# Newer\n");
+    newer.note.metadata.updated_at = "2026-11-27T12:00:00.001Z".parse().expect("timestamp");
+    fixture.vault.write(&[older, newer], &actor()).expect("notes at different revisions");
+    let cache = Connection::open(fixture.temp.path().join("cache/memory.db")).expect("cache");
+    cache.execute("DROP TABLE memory_fts", []).expect("make the full-text table unavailable");
+
+    let result = fixture
+        .vault
+        .search(&MemorySearch { limit: Some(1), ..Default::default() })
+        .expect("entry-only search");
+    assert_eq!(result.hits.len(), 1);
+    assert_eq!(result.hits[0].path, "rules/subsecond.md");
+    assert!(result.hits[0].excerpt.is_empty());
+}
+
+#[test]
 fn reads_and_rebuilds_do_not_create_vault_first_write_creates_complete_layout() {
     let f = Fixture::project();
     assert!(!f.root.exists());
@@ -139,7 +199,8 @@ fn ranking_and_status_filters_keep_conflicts_and_hide_forgotten_archived_superse
         ("archive", MemoryStatus::Archived, 5),
         ("superseded", MemoryStatus::Superseded, 5),
     ] {
-        let mut w = f.write(&format!("conventions/{name}.md"), "# Rust 构建约定\n");
+        let mut w = f
+            .write(&format!("conventions/{name}.md"), &format!("# Rust 构建约定\n条目 {name}。\n"));
         w.note.metadata.status = status;
         w.note.metadata.importance = importance;
         writes.push(w);

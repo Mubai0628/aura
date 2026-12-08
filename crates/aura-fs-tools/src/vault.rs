@@ -1,6 +1,9 @@
 //! Vault file operations reuse the filesystem broker's WorkspacePath parser,
 //! SecurePathResolver and handle-bound publication primitives. This narrower
 //! root rejects junctions and hardlinks even if their target stays inside it.
+mod read_batch;
+pub use read_batch::VaultReadBatch;
+
 use aura_domain_common::{Revision, WorkspaceId, WorkspacePath};
 use aura_windows_platform::{
     HandleBoundPublishedFile, NativeFileIdentity, NativePathInfo, VerifiedFile, final_path_within,
@@ -24,6 +27,14 @@ pub enum VaultFileError {
     Io(#[from] io::Error),
     #[error("unsafe Vault path or file identity")]
     UnsafePath,
+    #[error("Vault contains more than {limit} user notes")]
+    NoteLimit { limit: usize },
+    #[error(
+        "Vault traversal work limit reached; reduce the number of folders or unrelated files and retry"
+    )]
+    TraversalLimit,
+    #[error("Vault file exceeds the size limit of {limit} bytes")]
+    FileTooLarge { limit: u64 },
     #[error("Vault content conflict; current hash: {current_hash:?}")]
     Conflict { current_hash: Option<String> },
     #[error("Vault publication failed: {0}")]
@@ -34,6 +45,7 @@ pub enum VaultFileError {
 
 pub struct VaultFileSystem {
     root: PathBuf,
+    file_limit: u64,
     anchor: NativePathInfo,
     tail: PathBuf,
     root_identity: std::sync::Mutex<Option<NativeFileIdentity>>,
@@ -48,11 +60,25 @@ pub struct VaultRead {
     pub bytes: Vec<u8>,
     pub hash: String,
     pub identity: NativeFileIdentity,
+    pub modified: Option<std::time::SystemTime>,
 }
 pub struct VaultEntry {
     pub path: WorkspacePath,
     pub directory: bool,
+    stamp: Option<VaultFileStamp>,
 }
+#[derive(Clone, Copy)]
+pub struct VaultFileStamp {
+    pub size: u64,
+    pub modified: std::time::SystemTime,
+}
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ScanMode {
+    Markdown,
+    All,
+    CountMarkdown,
+}
+
 struct Parents {
     held: Vec<VerifiedFile>,
     leaf: String,
@@ -65,7 +91,11 @@ impl Parents {
 
 impl VaultFileSystem {
     pub fn new(root: PathBuf) -> Result<Self, VaultFileError> {
-        if !root.is_absolute() {
+        Self::with_file_limit(root, MAX_BYTES)
+    }
+
+    pub fn with_file_limit(root: PathBuf, file_limit: u64) -> Result<Self, VaultFileError> {
+        if !root.is_absolute() || !(1..=64 * 1024 * 1024).contains(&file_limit) {
             return Err(VaultFileError::UnsafePath);
         }
         reject_ancestor_links(&root)?;
@@ -84,6 +114,7 @@ impl VaultFileSystem {
         }
         Ok(Self {
             root,
+            file_limit,
             anchor: anchor.info().clone(),
             tail,
             root_identity: std::sync::Mutex::new(None),
@@ -99,6 +130,10 @@ impl VaultFileSystem {
         let parents = self.parents(&WorkspacePath::parse(".identity").expect("leaf"), false)?;
         Ok(parents.parent().info().identity.clone())
     }
+    pub fn directory_identity(&self) -> Result<aura_domain_common::FileIdentity, VaultFileError> {
+        Ok(wire_identity(&self.identity()?))
+    }
+
     pub fn ensure_directories(&self, directories: &[&str]) -> Result<(), VaultFileError> {
         for directory in directories {
             let path = WorkspacePath::parse(format!("{directory}/.layout"))
@@ -114,10 +149,7 @@ impl VaultFileSystem {
             display_name: "Vault".into(),
             selected_root: self.root.display().to_string(),
             canonical_root: root.info().final_path.display().to_string(),
-            root_identity: Some(aura_domain_common::FileIdentity {
-                volume_serial_number: i.volume_serial_number.to_string(),
-                file_id: i.file_id.iter().map(|b| format!("{b:02x}")).collect(),
-            }),
+            root_identity: Some(wire_identity(i)),
             state: WorkspaceState::Online,
             revision: Revision::INITIAL,
             catalog_freshness: CatalogFreshness::Unavailable,
@@ -185,18 +217,20 @@ impl VaultFileSystem {
         Ok(Parents { held, leaf })
     }
     pub fn read(&self, path: &WorkspacePath) -> Result<VaultRead, VaultFileError> {
+        self.read_inner(path, self.file_limit).map_err(size_as_unsafe)
+    }
+
+    pub fn read_bounded(
+        &self,
+        path: &WorkspacePath,
+        limit: u64,
+    ) -> Result<VaultRead, VaultFileError> {
+        self.read_inner(path, limit.min(self.file_limit))
+    }
+
+    fn read_inner(&self, path: &WorkspacePath, limit: u64) -> Result<VaultRead, VaultFileError> {
         let parents = self.parents(path, false)?;
-        let absolute = parents.parent().info().final_path.join(&parents.leaf);
-        let info = inspect_existing_path(&absolute, false)?;
-        if info.is_reparse_point
-            || info.is_directory
-            || info.number_of_links != 1
-            || !final_path_within(parents.parent().info(), &info)
-        {
-            return Err(VaultFileError::UnsafePath);
-        }
-        let held = open_held_for_read(&absolute)?;
-        checked_read(&held)
+        read_leaf(parents.parent(), &parents.leaf, limit)
     }
     /// Prevalidate the whole batch, publish with held parents and exclusive
     /// hash checks, compensate earlier effects if a later publication fails.
@@ -216,8 +250,8 @@ impl VaultFileSystem {
             if actual != change.expected_hash {
                 return Err(VaultFileError::Conflict { current_hash: actual });
             }
-            if change.bytes.as_ref().is_some_and(|b| b.len() as u64 > MAX_BYTES) {
-                return Err(VaultFileError::UnsafePath);
+            if change.bytes.as_ref().is_some_and(|b| b.len() as u64 > self.file_limit) {
+                return Err(VaultFileError::FileTooLarge { limit: self.file_limit });
             }
             before.push(previous.map(|r| r.bytes));
         }
@@ -263,7 +297,7 @@ impl VaultFileSystem {
             publication.commit()?;
         } else {
             let held = open_held_for_move(&target)?;
-            let read = checked_read(&held)?;
+            let read = checked_read_bounded(&held, self.file_limit).map_err(size_as_unsafe)?;
             if Some(&read.hash) != change.expected_hash.as_ref() {
                 return Err(VaultFileError::Conflict { current_hash: Some(read.hash) });
             }
@@ -274,19 +308,38 @@ impl VaultFileSystem {
         Ok(())
     }
     pub fn list_markdown(&self, max_files: usize) -> Result<Vec<WorkspacePath>, VaultFileError> {
-        Ok(self.scan(max_files, false)?.into_iter().map(|entry| entry.path).collect())
+        Ok(self.scan(max_files, ScanMode::Markdown)?.into_iter().map(|entry| entry.path).collect())
+    }
+    pub fn list_markdown_stamps(
+        &self,
+        max_files: usize,
+    ) -> Result<Vec<(WorkspacePath, Option<VaultFileStamp>)>, VaultFileError> {
+        Ok(self
+            .scan(max_files, ScanMode::Markdown)?
+            .into_iter()
+            .map(|entry| (entry.path, entry.stamp))
+            .collect())
     }
     pub fn list_all(&self, max_files: usize) -> Result<Vec<VaultEntry>, VaultFileError> {
-        self.scan(max_files, true)
+        self.scan(max_files, ScanMode::All)
     }
-    fn scan(&self, max_files: usize, all: bool) -> Result<Vec<VaultEntry>, VaultFileError> {
+    pub fn check_markdown_capacity(&self, limit: usize) -> Result<(), VaultFileError> {
+        self.scan(limit, ScanMode::CountMarkdown).map(|_| ())
+    }
+    fn scan(&self, max_files: usize, mode: ScanMode) -> Result<Vec<VaultEntry>, VaultFileError> {
         if !self.exists()? {
             return Ok(vec![]);
         }
         let held = self.parents(&WorkspacePath::parse(".scan").expect("leaf"), false)?;
         let root = held.parent().info().final_path.clone();
+        let all = mode == ScanMode::All;
+        let mut notes = 0usize;
         let mut pending = vec![(root, String::new())];
         let mut files = vec![];
+        // Traversal has a separate work bound so directories and support files do not
+        // consume note slots. Full-tree callers also budget entries they will export.
+        let work_limit =
+            if all { max_files } else { max_files.saturating_mul(16).saturating_add(256) };
         let mut visited = 0usize;
         while let Some((directory, prefix)) = pending.pop() {
             if inspect_existing_path(&directory, false)?.is_reparse_point {
@@ -301,40 +354,88 @@ impl VaultFileSystem {
                 // Bound actual scan work, including empty directories and files
                 // excluded from the Markdown index, rather than only matches.
                 visited += 1;
-                if visited > max_files {
-                    return Err(VaultFileError::UnsafePath);
+                if visited > work_limit {
+                    return Err(VaultFileError::TraversalLimit);
                 }
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if !all && (name.starts_with('.') || name.eq_ignore_ascii_case("README.md")) {
+                let filename = entry.file_name();
+                let name = filename.to_string_lossy();
+                if !all
+                    && (name.starts_with('.')
+                        || (prefix.is_empty() && name.eq_ignore_ascii_case("README.md")))
+                {
+                    continue;
+                }
+                let markdown =
+                    Path::new(&*name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+                if mode == ScanMode::CountMarkdown && !entry.file_type()?.is_dir() {
+                    // Counting only needs the directory entry. Opening files, constructing paths,
+                    // reading timestamps and sorting results belong to the index scan.
+                    notes += usize::from(markdown);
+                    if notes > max_files {
+                        return Err(VaultFileError::NoteLimit { limit: max_files });
+                    }
                     continue;
                 }
                 let rel = format!("{prefix}{name}");
                 let path = WorkspacePath::parse(&rel).map_err(|_| VaultFileError::UnsafePath)?;
-                let info = inspect_existing_path(&entry.path(), false)?;
-                if info.is_reparse_point {
-                    if all {
-                        return Err(VaultFileError::UnsafePath);
-                    }
-                    if name.ends_with(".md") {
-                        files.push(VaultEntry { path, directory: false });
-                    }
-                    continue;
+                let (reparse, directory, stamp) = if all {
+                    let info = inspect_existing_path(&entry.path(), false)?;
+                    (info.is_reparse_point, info.is_directory, None)
+                } else {
+                    // Directory enumeration supplies a stamp, including for files we never open.
+                    // A stamp is only an index hint; content reads still bind verified handles.
+                    let metadata = entry.metadata()?;
+                    let reparse = is_reparse(&metadata);
+                    let stamp = (!reparse && metadata.is_file())
+                        .then(|| {
+                            metadata
+                                .modified()
+                                .ok()
+                                .map(|modified| VaultFileStamp { size: metadata.len(), modified })
+                        })
+                        .flatten();
+                    (reparse, metadata.is_dir(), stamp)
+                };
+                if reparse && all {
+                    return Err(VaultFileError::UnsafePath);
                 }
-                if info.is_directory {
+                if !reparse && directory {
                     if all {
-                        files.push(VaultEntry { path, directory: true });
+                        files.push(VaultEntry { path, directory: true, stamp: None });
                     }
                     pending.push((entry.path(), format!("{rel}/")));
-                } else if all || name.to_ascii_lowercase().ends_with(".md") {
-                    files.push(VaultEntry { path, directory: false });
-                }
-                if files.len() > max_files || pending.len() > max_files {
-                    return Err(VaultFileError::UnsafePath);
+                } else if all || markdown {
+                    notes += 1;
+                    if notes > max_files {
+                        return Err(VaultFileError::NoteLimit { limit: max_files });
+                    }
+                    if mode != ScanMode::CountMarkdown {
+                        files.push(VaultEntry { path, directory: false, stamp });
+                    }
                 }
             }
         }
         files.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
         Ok(files)
+    }
+}
+
+#[cfg(windows)]
+fn is_reparse(metadata: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse(metadata: &std::fs::Metadata) -> bool {
+    metadata.file_type().is_symlink()
+}
+
+fn wire_identity(identity: &NativeFileIdentity) -> aura_domain_common::FileIdentity {
+    aura_domain_common::FileIdentity {
+        volume_serial_number: identity.volume_serial_number.to_string(),
+        file_id: identity.file_id.iter().map(|b| format!("{b:02x}")).collect(),
     }
 }
 
@@ -350,22 +451,48 @@ fn reject_ancestor_links(root: &Path) -> Result<(), VaultFileError> {
     Ok(())
 }
 
-fn checked_read(held: &VerifiedFile) -> Result<VaultRead, VaultFileError> {
-    if held.info().is_reparse_point
-        || held.info().is_directory
-        || held.info().number_of_links != 1
-        || held.file().metadata()?.len() > MAX_BYTES
+fn read_leaf(parent: &VerifiedFile, leaf: &str, limit: u64) -> Result<VaultRead, VaultFileError> {
+    let absolute = parent.info().final_path.join(leaf);
+    let info = inspect_existing_path(&absolute, false)?;
+    if info.is_reparse_point
+        || info.is_directory
+        || info.number_of_links != 1
+        || !final_path_within(parent.info(), &info)
     {
         return Err(VaultFileError::UnsafePath);
     }
-    let mut bytes = vec![];
-    held.file().take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_BYTES {
+    let held = open_held_for_read(&absolute)?;
+    if held.info().identity != info.identity || !final_path_within(parent.info(), held.info()) {
         return Err(VaultFileError::UnsafePath);
+    }
+    checked_read_bounded(&held, limit)
+}
+
+fn size_as_unsafe(error: VaultFileError) -> VaultFileError {
+    match error {
+        VaultFileError::FileTooLarge { .. } => VaultFileError::UnsafePath,
+        error => error,
+    }
+}
+
+fn checked_read_bounded(held: &VerifiedFile, limit: u64) -> Result<VaultRead, VaultFileError> {
+    let metadata = held.file().metadata()?;
+    if held.info().is_reparse_point || held.info().is_directory || held.info().number_of_links != 1
+    {
+        return Err(VaultFileError::UnsafePath);
+    }
+    if metadata.len() > limit {
+        return Err(VaultFileError::FileTooLarge { limit });
+    }
+    let mut bytes = vec![];
+    held.file().take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(VaultFileError::FileTooLarge { limit });
     }
     Ok(VaultRead {
         hash: blake3::hash(&bytes).to_hex().to_string(),
         bytes,
         identity: held.info().identity.clone(),
+        modified: metadata.modified().ok(),
     })
 }

@@ -206,10 +206,7 @@ test('while the conversation is copied the dialog says so and what comes next', 
   expect(within(dialog).getByRole('status').textContent).toBe(
     '正在打开分支：先带上最近的几轮，较早的消息会在分支里继续复制。',
   );
-  expect(within(dialog).getByRole('button', { name: '正在新建分支…' })).toHaveProperty(
-    'disabled',
-    true,
-  );
+  expect(within(dialog).getByRole('button', { name: '新建分支' })).toHaveProperty('disabled', true);
   answer({ ok: true, value: made });
   await waitFor(() => expect(onBranched).toHaveBeenCalledWith(made));
 });

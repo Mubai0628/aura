@@ -38,6 +38,15 @@ function currentState(body) {
   throw new Error('Compiled current task state missing');
 }
 
+function hasTaskState(body) {
+  try {
+    currentState(body);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function fixtureProvider({ noTool = false, long = true, observeRequest = null } = {}) {
   const requests = [];
   const errors = [];
@@ -57,6 +66,36 @@ export async function fixtureProvider({ noTool = false, long = true, observeRequ
       const body = JSON.parse(raw);
       // An optional test observer validates the real wire without retaining authentication.
       observeRequest?.({ authorization: request.headers.authorization, body });
+      // Work Aura does on its own after a turn (organizing memory, updating the conversation's
+      // profile) sends no tools and no task state. It is not a step of this fixture's task:
+      // answer "nothing to change" in the shape each asks for.
+      if (!body.tools?.length && !hasTaskState(body)) {
+        const memory = body.messages?.some(
+          (message) =>
+            typeof message.content === 'string' &&
+            message.content.includes('Return only JSON conforming to this schema (version 1)'),
+        );
+        const content = memory
+          ? { schema_version: 1, candidates: [], events: [] }
+          : { description: null };
+        response.writeHead(200, {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-cache',
+        });
+        const chunk = {
+          id: 'r10-auxiliary',
+          choices: [
+            {
+              index: 0,
+              delta: { role: 'assistant', content: JSON.stringify(content) },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 },
+        };
+        response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+        return;
+      }
       const state = currentState(body);
       const turn = state.turn.turn_task_id;
       const step = counts.get(turn) ?? 0;

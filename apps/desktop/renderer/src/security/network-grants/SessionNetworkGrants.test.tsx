@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { SessionNetworkGrants } from './SessionNetworkGrants';
@@ -35,11 +35,10 @@ test('Git consent names its exact branch and repository rather than all destinat
   Object.assign(window, { aura: { v1: { listNetworkSessionConsents: list } } });
   render(<SessionNetworkGrants sessionId="session-a" open />);
   expect(
-    await screen.findByText(
-      /Git 普通推送批准.*fixture.invalid\/repo.git.*review.*仓库 aaaaaaaaaaaa/u,
-    ),
+    await screen.findByText(/fixture.invalid\/repo.git.*review.*仓库 aaaaaaaaaaaa/u),
   ).toBeTruthy();
-  expect(screen.queryByText(/Git 普通推送批准 · 全部目标/u)).toBeNull();
+  expect(screen.getByText('Git 普通推送')).toBeTruthy();
+  expect(screen.queryByText(/全部目标/u)).toBeNull();
 });
 
 test('shows durable scope and revokes the exact revision without claiming an unconfirmed stop', async () => {
@@ -59,7 +58,7 @@ test('shows durable scope and revokes the exact revision without claiming an unc
     aura: { v1: { listNetworkSessionConsents: list, revokeNetworkSessionConsent: revoke } },
   });
   render(<SessionNetworkGrants sessionId="session-a" open />);
-  expect(await screen.findByText(/全部目标 · 生效中/u)).toBeTruthy();
+  expect(await screen.findByText('全部目标 · 本会话有效')).toBeTruthy();
   // The section lists the approvals; their rules were shown when they were given.
   expect(
     screen.queryByText(/重启和模式切换不会撤销|旧网络批准|只覆盖列出|独立于运行批准/u),
@@ -96,8 +95,9 @@ test('labels Shell network answers separately from ordinary HTTP and web answers
   });
   Object.assign(window, { aura: { v1: { listNetworkSessionConsents: list } } });
   render(<SessionNetworkGrants sessionId="session-a" open />);
-  expect(await screen.findByText(/Shell 联网批准 · 全部目标/u)).toBeTruthy();
-  expect(screen.getByText(/联网（普通网络工具） · 全部目标/u)).toBeTruthy();
+  expect(await screen.findByText('Shell 联网')).toBeTruthy();
+  expect(screen.getByText('普通网络工具')).toBeTruthy();
+  expect(screen.getAllByText(/^全部目标/u)).toHaveLength(2);
   // That the proxy variables are not enforced is said in the Shell approval's details.
   expect(screen.queryByText(/代理环境变量.*未强制/u)).toBeNull();
 });
@@ -106,11 +106,11 @@ test('does not display stale network grants after switching sessions', async () 
   const list = vi.fn().mockResolvedValue({ ok: true, value: [] });
   Object.assign(window, { aura: { v1: { listNetworkSessionConsents: list } } });
   const view = render(<SessionNetworkGrants sessionId="session-a" open />);
-  await screen.findByText('当前没有会话联网批准。');
+  // A kind without any takes no room.
+  await waitFor(() => expect(view.container.textContent).toBe(''));
   list.mockReturnValue(new Promise(() => undefined));
   view.rerender(<SessionNetworkGrants sessionId="session-b" open />);
   expect(screen.getByText('正在读取联网批准…')).toBeTruthy();
-  expect(screen.queryByText('当前没有会话联网批准。')).toBeNull();
 });
 
 test('a package answer names its package version, not all destinations', async () => {
@@ -148,11 +148,9 @@ test('a package answer names its package version, not all destinations', async (
     aura: { v1: { listNetworkSessionConsents: list, packages: { invoke: packages } } },
   });
   render(<SessionNetworkGrants sessionId="session-a" open />);
-  expect(
-    await screen.findByText(/工具包批准 · 工具包「Fixture Tools」（内容指纹 cccccccccccc）/u),
-  ).toBeTruthy();
+  expect(await screen.findByText(/^「Fixture Tools」（内容指纹 cccccccccccc）/u)).toBeTruthy();
   expect(packages).toHaveBeenCalledWith('packages.list', {});
-  expect(screen.queryByText(/工具包批准 · 全部目标/u)).toBeNull();
+  expect(screen.queryByText(/全部目标/u)).toBeNull();
 });
 
 test('an approval with an end time shows it as a local time', async () => {
@@ -177,6 +175,6 @@ test('an approval with an end time shows it as a local time', async () => {
     },
   });
   render(<SessionNetworkGrants sessionId="session-a" open />);
-  expect(await screen.findByText(/到期：16:00/u)).toBeTruthy();
+  expect(await screen.findByText(/到期 16:00/u)).toBeTruthy();
   expect(screen.queryByText(/T\d\d:\d\d/u)).toBeNull();
 });

@@ -148,7 +148,7 @@ function show(turns: unknown[]) {
 async function callsRead() {
   for (const status of screen.queryAllByRole('button', { name: /^已完成/u }))
     if (status.getAttribute('aria-expanded') === 'false') fireEvent.click(status);
-  await screen.findByRole('button', { name: /用鼠标键盘操作程序/u });
+  await screen.findAllByText(/用鼠标键盘操作程序/u);
 }
 
 test('a turn the user took the desktop over in offers no 继续, whatever its row carries', async () => {
@@ -171,7 +171,7 @@ test('a turn the user took the desktop over in offers no 继续, whatever its ro
 test('a turn a restart cut off keeps its own 继续, which continues that turn', async () => {
   answer('continue_control');
   show([turn('cut', { state: 'recovery_required', reason: 'agent.core_restarted' })]);
-  await screen.findByRole('button', { name: /用鼠标键盘操作程序/u });
+  await screen.findAllByText(/用鼠标键盘操作程序/u);
   expect(screen.getAllByRole('button', { name: '继续' })).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
   await waitFor(() => expect(continueAgent).toHaveBeenCalledTimes(1));

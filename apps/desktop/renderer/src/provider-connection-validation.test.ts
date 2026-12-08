@@ -38,9 +38,7 @@ describe('provider connection validation', () => {
       'chat_output_token_field',
       'connect_ms',
     ]);
-    expect(customModelsPathIssue('custom', 'models')).toBe(
-      '模型目录请求路径必须以 / 开头，例如 /models',
-    );
+    expect(customModelsPathIssue('custom', 'models')).toBe('列表路径要以 / 开头，例如 /models');
   });
 
   it('requires both OpenAI Chat fields and accepts a complete Chat configuration', () => {
@@ -52,7 +50,7 @@ describe('provider connection validation', () => {
       }),
     ).toContainEqual({
       field: 'chat_output_token_field',
-      message: 'OpenAI Chat Completions 必须选择 Output Token Field',
+      message: '请选择输出字段',
     });
   });
 

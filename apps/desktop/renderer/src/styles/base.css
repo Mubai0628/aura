@@ -118,6 +118,11 @@ textarea {
   font: inherit;
 }
 
+/* One bold throughout: every weight of the variable faces takes its own time to set up. */
+:where(b, strong, h1, h2, h3, h4, h5, h6, th) {
+  font-weight: 600;
+}
+
 /* Code, paths and identifiers in the code font rather than the browser's default monospace. */
 code,
 kbd,
@@ -258,6 +263,7 @@ input[type='radio']:checked {
   position: relative;
   width: 100%;
   height: 100dvh;
-  overflow: hidden;
+  /* Unlike hidden, a clipped window cannot be scrolled by moving the focus. */
+  overflow: clip;
   background: var(--canvas);
 }

@@ -1,3 +1,4 @@
+pub(crate) mod canvas;
 mod indexing;
 mod online;
 mod saving;
@@ -33,7 +34,6 @@ use aura_workspace_domain::{
 use crate::path::domain_identity;
 use crate::resource_facts::ResourceFacts;
 use crate::{BufferStore, CatalogOptions, PathCatalog, SecurePathResolver, WorkspaceError};
-
 /// The volume's case rule in the form the resource comparison uses.
 ///
 /// The mapping is total and explicit so a new platform answer is a compile error rather than a
@@ -107,6 +107,8 @@ impl Default for WorkspaceRuntimeOptions {
     }
 }
 
+type WorkspaceOnlineObserver = dyn Fn(WorkspaceId, bool) + Send + Sync;
+
 pub struct WorkspaceRuntime {
     buffers: Arc<BufferStore>,
     catalogs: RwLock<HashMap<WorkspaceId, Arc<PathCatalog>>>,
@@ -121,6 +123,7 @@ pub struct WorkspaceRuntime {
     eligibility: Arc<EligibilityOwner>,
     lifecycles: Mutex<HashMap<WorkspaceId, lifecycle::LifecycleRuntimeEntry>>,
     options: WorkspaceRuntimeOptions,
+    online_observer: RwLock<Option<Arc<WorkspaceOnlineObserver>>>,
     persistence: Arc<PersistenceCoordinator>,
     projection_signals: WorkspaceProjectionSignals,
     resolvers: RwLock<HashMap<WorkspaceId, Arc<SecurePathResolver>>>,
@@ -134,7 +137,7 @@ pub struct WorkspaceRuntime {
 ///
 /// A cold start with a large store spends its time in exactly one of these
 /// fields — recovery reconciliation, the session projection, a catalog load,
-/// an unproven-text repair, a rebuild scan, or the watcher spawn — and this
+/// a rebuild scan or the watcher spawn — and this
 /// record is how a reader tells which without re-running anything.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize)]
 pub struct WorkspaceOpenReport {
@@ -145,10 +148,6 @@ pub struct WorkspaceOpenReport {
     pub online_workspaces: u64,
     /// Persisted catalog loads across those workspaces.
     pub catalog_load_ms: u64,
-    /// Unproven-text repairs across those workspaces.
-    pub catalog_repair_ms: u64,
-    /// Rebuilt paths the repairs re-read.
-    pub repaired_paths: u64,
     /// Rebuild (scan + persist) across those workspaces.
     pub catalog_rebuild_ms: u64,
     /// Files whose stored text a proof still covered at open, so nothing was read.
@@ -225,6 +224,7 @@ impl WorkspaceRuntime {
             eligibility,
             lifecycles: Mutex::new(HashMap::new()),
             options,
+            online_observer: RwLock::default(),
             persistence,
             projection_signals: WorkspaceProjectionSignals::new(),
             resolvers: RwLock::new(HashMap::new()),
@@ -238,11 +238,7 @@ impl WorkspaceRuntime {
             if workspace.state == WorkspaceState::Online {
                 let Some(install) = runtime.install_at_open(workspace) else { continue };
                 report.online_workspaces += 1;
-                report.catalog_load_ms += install.catalog.load_ms
-                    + install.catalog.recent_use_ms
-                    + install.catalog.content_paths_ms;
-                report.catalog_repair_ms += install.catalog.repair_ms;
-                report.repaired_paths += install.catalog.repaired_paths;
+                report.catalog_load_ms += install.catalog.load_ms + install.catalog.recent_use_ms;
                 report.catalog_rebuild_ms += install.rebuild_ms;
                 report.catalog_reused += install.reconcile.reused;
                 report.catalog_rehydrated += install.reconcile.rehydrated;
@@ -327,6 +323,12 @@ impl WorkspaceRuntime {
     ) -> Result<ResourceFacts, WorkspaceError> {
         let resolver = self.resolver(workspace_id)?;
         Ok(ResourceFacts::root(resolver, session_id).with_case_rule(volume_case_rule_domain()))
+    }
+
+    /// Called when a project's verified root becomes available or is taken out of service.
+    pub fn set_online_observer(&self, observe: impl Fn(WorkspaceId, bool) + Send + Sync + 'static) {
+        *self.online_observer.write().unwrap_or_else(|error| error.into_inner()) =
+            Some(Arc::new(observe));
     }
 
     pub fn resolver(

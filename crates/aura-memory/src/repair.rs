@@ -1,11 +1,13 @@
 use crate::*;
 use aura_domain_common::{MemoryId, UtcTimestamp, WorkspacePath};
 use aura_fs_tools::vault::VaultChange;
+#[cfg(test)]
+mod rebuild_tests;
 
 pub(crate) struct PendingRepair {
     owner: (String, Option<aura_domain_common::SessionId>),
     at: std::time::Instant,
-    preview: MemoryRepairPreview,
+    preview: MemoryDesktopRepairPreview,
     files: Vec<RepairFile>,
 }
 struct RepairFile {
@@ -18,7 +20,14 @@ struct RepairFile {
 
 impl Vault {
     pub fn preview_repair(&self, actor: &WriteActor) -> MemoryResult<MemoryRepairPreview> {
-        self.rebuild()?;
+        self.preview_desktop_repair(actor).map(Into::into)
+    }
+
+    pub fn preview_desktop_repair(
+        &self,
+        actor: &WriteActor,
+    ) -> MemoryResult<MemoryDesktopRepairPreview> {
+        self.reconcile()?;
         let mut state = self.lock();
         let mut files = vec![];
         let mut changes = vec![];
@@ -57,39 +66,6 @@ impl Vault {
             let category = name.split_once('/').map_or("experience", |(category, _)| category);
             let fixed = match repair_missing_fields(text, self.scope().scope(), category) {
                 Ok(Some(fixed)) => fixed,
-                Ok(None) if reason == "missing or ambiguous local relation" => {
-                    let mut note = parse(text)?;
-                    let mut ambiguous = false;
-                    for ids in [
-                        &mut note.metadata.related_ids,
-                        &mut note.metadata.supersedes_ids,
-                        &mut note.metadata.conflicts_with_ids,
-                    ] {
-                        let mut valid = vec![];
-                        for id in ids.iter() {
-                            match state.index.id_count(&id.to_string())? {
-                                0 => {}
-                                1 => valid.push(*id),
-                                _ => {
-                                    ambiguous = true;
-                                    valid.push(*id);
-                                }
-                            }
-                        }
-                        *ids = valid;
-                    }
-                    if ambiguous
-                        || note.metadata.status == MemoryStatus::Conflicted
-                            && note.metadata.conflicts_with_ids.is_empty()
-                    {
-                        manual.push(MemoryInvalidFile {
-                            path: name,
-                            reason: "关联含重复 ID 或冲突对象已缺失；请手动决定".into(),
-                        });
-                        continue;
-                    }
-                    (note, vec!["移除不在此 Vault 中的关联；正文未改动".into()])
-                }
                 _ => {
                     manual.push(MemoryInvalidFile {
                         path: name,
@@ -116,8 +92,9 @@ impl Vault {
                 });
                 continue;
             }
-            changes.push(MemoryRepairChange {
+            changes.push(MemoryDesktopRepairChange {
                 path: path.clone(),
+                title: Some(crate::display::title(&fixed.0)),
                 expected_hash: Some(read.hash.clone()),
                 proposed_hash: blake3::hash(&bytes).to_hex().to_string(),
                 changes: fixed.1,
@@ -134,8 +111,9 @@ impl Vault {
         // .gitignore is never offered back.
         for (name, bytes) in crate::writer::layout_files(&state, self.scope().scope())? {
             let path = WorkspacePath::parse(name).expect("layout leaf");
-            changes.push(MemoryRepairChange {
+            changes.push(MemoryDesktopRepairChange {
                 path: path.clone(),
+                title: None,
                 expected_hash: None,
                 proposed_hash: blake3::hash(bytes).to_hex().to_string(),
                 changes: vec![format!("补建 {name}；不改正文")],
@@ -149,7 +127,7 @@ impl Vault {
             });
         }
         let token = format!("repair_{}", MemoryId::new());
-        let preview = MemoryRepairPreview {
+        let preview = MemoryDesktopRepairPreview {
             preview_token: token.clone(),
             changes,
             manual,
@@ -175,6 +153,7 @@ impl Vault {
         token: &str,
         actor: &WriteActor,
     ) -> MemoryResult<MemoryRepairPreview> {
+        let _permit = self.reserve_index_rebuild()?;
         let mut state = self.lock();
         if state.recovery_required {
             return Err(MemoryError::RecoveryRequired);
@@ -211,6 +190,7 @@ impl Vault {
                 after_hash: Some(blake3::hash(&f.bytes).to_hex().to_string()),
                 title: f.title.clone(),
                 at: UtcTimestamp::now(),
+                import_source: None,
             })
             .collect::<Vec<_>>();
         if !changes.is_empty() {
@@ -220,10 +200,9 @@ impl Vault {
             crate::journal::publish(&mut state, &changes, &history)?;
             crate::writer::refresh_cache(&mut state, &[], &[], &history);
         }
-        drop(state);
         // The batch is committed, so the repair is done. A rebuild that fails here leaves the
         // index's own notice (verify, then rebuild) and does not make the repair's outcome unknown.
-        let _ = self.rebuild();
-        Ok(pending.preview)
+        let _ = self.synchronize_index(&mut state, true, false);
+        Ok(pending.preview.into())
     }
 }

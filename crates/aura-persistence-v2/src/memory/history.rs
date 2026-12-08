@@ -1,10 +1,11 @@
 use super::MemoryIndex;
-use aura_memory_domain::{MemoryHistory, MemoryTimelineEntry, MemoryTimelineQuery};
+use aura_memory_domain::{
+    MemoryHistory, MemoryImportOrigin, MemoryTimelineEntry, MemoryTimelineQuery,
+};
 use aura_persistence_core::{PersistenceCoreError as Error, StoreResult};
-use rusqlite::params;
+use rusqlite::{Connection, params};
 
-const COLUMNS: &str =
-    "memory_id,relative_path,action,actor,session_id,turn_id,before_hash,after_hash,title,at";
+const COLUMNS: &str = "memory_id,relative_path,action,actor,session_id,turn_id,before_hash,after_hash,title,at,import_source_json";
 
 impl MemoryIndex {
     pub fn timeline(&self, query: &MemoryTimelineQuery) -> StoreResult<Vec<MemoryTimelineEntry>> {
@@ -37,27 +38,35 @@ impl MemoryIndex {
         while let Some(row) = rows.next()? {
             items.push(MemoryTimelineEntry {
                 event: decode(row)?,
-                cursor: row.get(10)?,
-                category: row.get(11)?,
+                cursor: row.get(11)?,
+                category: row.get(12)?,
                 session_name_at_write: None,
+                import_source: decode_import(row)?,
             });
         }
         Ok(items)
     }
 
     pub fn creation_history(&self, id: &str) -> StoreResult<Option<MemoryHistory>> {
-        let mut s = self.connection.prepare(&format!("SELECT {COLUMNS} FROM memory_history WHERE memory_id=?1 AND action='create' ORDER BY sequence LIMIT 2"))?;
+        let mut s = self.connection.prepare(&format!("SELECT {COLUMNS} FROM memory_history WHERE memory_id=?1 AND action IN ('create','import') ORDER BY sequence LIMIT 2"))?;
         let mut rows = s.query([id])?;
-        let one = rows.next()?.map(decode).transpose()?;
+        let one = rows
+            .next()?
+            .map(|row| {
+                let mut event = decode(row)?;
+                event.import_source = decode_import(row)?;
+                Ok::<_, Error>(event)
+            })
+            .transpose()?;
         Ok(if rows.next()?.is_some() { None } else { one })
     }
 
     pub fn append_history(&mut self, history: &[MemoryHistory]) -> StoreResult<()> {
-        let tx = self.connection.transaction()?;
-        for h in history {
-            let record_hash = blake3::hash(&serde_json::to_vec(h)?).to_hex().to_string();
-            tx.execute("INSERT OR IGNORE INTO memory_history(record_hash,memory_id,relative_path,action,actor,session_id,turn_id,before_hash,after_hash,title,at) VALUES(?11,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)", params![h.id.map(|id|id.to_string()),h.path,h.action,h.actor,h.session_id.map(|s|s.to_string()),h.turn_id,h.before_hash,h.after_hash,h.title,h.at.to_string(),record_hash])?;
+        if history.is_empty() {
+            return Ok(());
         }
+        let tx = self.connection.transaction()?;
+        insert_history(&tx, history)?;
         tx.commit()?;
         Ok(())
     }
@@ -70,21 +79,37 @@ impl MemoryIndex {
         }
         Ok(result)
     }
-    /// The newest record of each given path. A watcher delta needs only these to
-    /// tell Aura's own publications from external edits; it never rereads all records.
-    pub fn latest_history_for(&self, paths: &[String]) -> StoreResult<Vec<MemoryHistory>> {
-        let mut s = self.connection.prepare(&format!(
-            "SELECT {COLUMNS} FROM memory_history WHERE relative_path=?1 ORDER BY sequence DESC LIMIT 1"
-        ))?;
-        let mut result = vec![];
-        for path in paths {
-            let mut rows = s.query([path])?;
-            if let Some(r) = rows.next()? {
-                result.push(decode(r)?);
-            }
-        }
-        Ok(result)
+}
+
+pub(super) fn insert_history(
+    connection: &Connection,
+    history: &[MemoryHistory],
+) -> StoreResult<()> {
+    if history.is_empty() {
+        return Ok(());
     }
+    let mut statement = connection.prepare(
+        "INSERT OR IGNORE INTO memory_history(record_hash,memory_id,relative_path,action,actor,session_id,turn_id,before_hash,after_hash,title,at,import_source_json)
+         VALUES(?11,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?12)",
+    )?;
+    for h in history {
+        let record_hash = blake3::hash(&serde_json::to_vec(h)?).to_hex().to_string();
+        statement.execute(params![
+            h.id.map(|id| id.to_string()),
+            h.path,
+            h.action,
+            h.actor,
+            h.session_id.map(|s| s.to_string()),
+            h.turn_id,
+            h.before_hash,
+            h.after_hash,
+            h.title,
+            h.at.to_string(),
+            record_hash,
+            h.import_source.as_ref().map(serde_json::to_string).transpose()?,
+        ])?;
+    }
+    Ok(())
 }
 
 fn decode(r: &rusqlite::Row<'_>) -> StoreResult<MemoryHistory> {
@@ -104,5 +129,12 @@ fn decode(r: &rusqlite::Row<'_>) -> StoreResult<MemoryHistory> {
         after_hash: r.get(7)?,
         title: r.get(8)?,
         at: r.get::<_, String>(9)?.parse().map_err(|_| Error::Invalid("memory timestamp"))?,
+        import_source: None,
     })
+}
+
+fn decode_import(row: &rusqlite::Row<'_>) -> StoreResult<Option<MemoryImportOrigin>> {
+    row.get::<_, Option<String>>(10)?
+        .map(|source| serde_json::from_str(&source).map_err(Into::into))
+        .transpose()
 }

@@ -83,11 +83,10 @@ fn archiving_leaves_a_large_index_to_jobs_other_writes_run_between() {
         clearing.clear_archived_workspace_index(indexed).expect("cleared")
     });
     eprintln!("{removed} rows removed; {writes} writes meanwhile, the longest {longest:?}");
-    assert!(removed >= ENTRIES as u64 * 2, "the entries and their text rows ({removed})");
+    assert_eq!(removed, ENTRIES as u64, "all catalog entries were cleared");
     assert!(longest < Duration::from_millis(800), "a write waited {longest:?}");
     assert!(persistence.archived_workspaces_with_index().expect("leftovers").is_empty());
     assert!(persistence.load_workspace_catalog(indexed).expect("index").0.is_empty());
-    assert!(persistence.workspace_content_paths(indexed).expect("text").is_empty());
 }
 
 #[test]
@@ -150,7 +149,7 @@ fn replacing_a_large_index_with_a_small_one_runs_in_jobs() {
     assert!(longest < Duration::from_millis(800), "a write waited {longest:?}");
     let (stored, _, _) = persistence.load_workspace_catalog(indexed).expect("the stored index");
     assert_eq!(stored.len(), 10);
-    assert_eq!(persistence.workspace_content_paths(indexed).expect("text paths").len(), 10);
+    assert!(stored.iter().all(|row| row.content_hash.is_some()));
     assert_eq!(
         persistence.workspace(indexed).expect("workspace").catalog_freshness,
         CatalogFreshness::Fresh

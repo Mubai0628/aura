@@ -1,0 +1,20 @@
+{
+  "upstream": "https://github.com/fxsjy/jieba",
+  "tag": "v0.42.1",
+  "license": "MIT",
+  "usage": "dictionary words/frequencies only; no HMM or neural model",
+  "files": [
+    {
+      "file": "dict.txt",
+      "source": "https://raw.githubusercontent.com/fxsjy/jieba/v0.42.1/jieba/dict.txt",
+      "bytes": 5071852,
+      "sha256": "7197c3211ddd98962b036cdf40324d1ea2bfaa12bd028e68faa70111a88e12a8"
+    },
+    {
+      "file": "LICENSE",
+      "source": "https://raw.githubusercontent.com/fxsjy/jieba/v0.42.1/LICENSE",
+      "bytes": 1075,
+      "sha256": "18ba0984839f85853b29fadaf992f7dba8fd0ca0fbeae34de2b8735222dc7a37"
+    }
+  ]
+}

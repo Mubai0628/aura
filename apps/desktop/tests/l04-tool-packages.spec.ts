@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { armReadOnlyWrite } from './s06/setup';
 import { answer, finished, launch, pending, submit } from './s06/harness';
 import { writeProvider, type ProviderRequest } from './s06-file-write-provider.mjs';
 import { throughEntry } from './tool-entry';
+import { settingsPage } from './settings-page';
 
 const TOOL = 'user.org.aura.l04.fixture';
 
@@ -130,15 +131,6 @@ async function payloadCount(root: string) {
   }
 }
 
-async function packagesPanel(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page
-    .locator('.settings-navigation')
-    .getByRole('button', { name: '工具', exact: true })
-    .click();
-  return page.getByRole('region', { name: '工具包', exact: true });
-}
-
 // eslint-disable-next-line no-empty-pattern -- actual Electron, Core and package files use isolated data.
 test('L04 an imported package is verified, installed, called by the model, disabled and uninstalled', async ({}, info) => {
   test.setTimeout(300_000);
@@ -154,9 +146,14 @@ test('L04 an imported package is verified, installed, called by the model, disab
     await app.evaluate(({ dialog }, path) => {
       Reflect.set(dialog, 'showOpenDialog', async () => ({ canceled: false, filePaths: [path] }));
     }, packageRoot);
-    const panel = await packagesPanel(page);
-    await panel.getByRole('button', { name: '导入目录', exact: true }).click();
-    const review = panel.getByRole('region', { name: '工具包版本' });
+    const panel = (await settingsPage(page, '工具')).getByRole('region', {
+      name: '工具包',
+      exact: true,
+    });
+    await panel.getByRole('button', { name: '导入工具包文件夹', exact: true }).click();
+    // The imported version is reviewed in the package's dialog.
+    const dialog = page.getByRole('dialog');
+    const review = dialog.getByRole('region', { name: '工具包版本' });
     await expect(review).toContainText('以你的身份运行');
     // The "runs as you" notice reads as text: one character per line made it hundreds of
     // pixels tall.
@@ -164,13 +161,18 @@ test('L04 an imported package is verified, installed, called by the model, disab
     await expect(notice).toContainText('以你的 Windows');
     expect((await notice.boundingBox())?.height ?? Infinity).toBeLessThan(150);
     await review.getByRole('button', { name: '准备验证', exact: true }).click();
-    await panel
-      .getByRole('dialog', { name: '批准运行验证' })
+    await dialog
+      .getByRole('group', { name: '批准运行验证' })
       .getByRole('button', { name: '批准并运行验证', exact: true })
       .click();
     await expect(review).toContainText('验证通过', { timeout: 90_000 });
     await review.getByRole('button', { name: '安装：信任这个版本并启用', exact: true }).click();
-    await expect(panel).toContainText('已安装 1.0.0', { timeout: 30_000 });
+    const installed = dialog.getByRole('region', { name: '已安装的工具包' });
+    await expect(installed).toContainText('1.0.0', { timeout: 30_000 });
+    await expect(installed).toContainText('已启用');
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+    const item = panel.getByRole('listitem');
+    await expect(item.getByRole('switch', { name: /^启用 /u })).toBeChecked();
 
     // ReadOnly asks every time and offers no session answer for a package program.
     const setup = await armReadOnlyWrite(page, workspace, model.provider.url, {
@@ -208,24 +210,24 @@ test('L04 an imported package is verified, installed, called by the model, disab
     ]);
 
     // Disabling takes effect at once: the next turn neither sees nor finds the tool.
-    const installed = panel.getByRole('region', { name: '已安装的工具包' });
-    await panel.getByRole('button', { name: '管理', exact: true }).click();
-    await installed.getByRole('button', { name: '停用', exact: true }).click();
-    await installed
-      .getByRole('dialog', { name: '确认工具包更改' })
-      .getByRole('button', { name: '确认', exact: true })
+    await item.getByRole('switch', { name: /^启用 /u }).click();
+    await item
+      .getByRole('group', { name: /^停用 /u })
+      .getByRole('button', { name: '停用', exact: true })
       .click();
-    await expect(installed).toContainText('已停用');
+    await expect(item.getByRole('switch', { name: /^启用 /u })).not.toBeChecked();
     model.disable();
     await submit(page, session, '再试一次');
     await finished(page, session);
     expect(model.facts.foundAfterDisable).toBe(false);
 
     // Uninstall removes it, and nothing references the content: it is collected.
-    await installed.getByRole('button', { name: '卸载', exact: true }).click();
-    await installed
-      .getByRole('dialog', { name: '确认工具包更改' })
-      .getByRole('button', { name: '确认', exact: true })
+    await item.getByRole('button', { name: /^管理 /u }).click();
+    await expect(installed).toContainText('已停用');
+    await dialog.getByRole('button', { name: /^卸载 /u }).click();
+    await dialog
+      .getByRole('group', { name: /^卸载 /u })
+      .getByRole('button', { name: '卸载', exact: true })
       .click();
     await expect
       .poll(async () =>

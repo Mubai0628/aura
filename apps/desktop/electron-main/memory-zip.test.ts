@@ -22,13 +22,13 @@ const handle = {
   entries: files.length,
   total_bytes: files.reduce((n, file) => n + file.data.length, 0),
 };
-function source(tamper = false): Pick<CoreDomainRequests, 'memory'> {
+function source(tamper = false, entries = files): Pick<CoreDomainRequests, 'memory'> {
   return {
     memory: (async (
       command: string,
       input: { index: number; offset: number; max_bytes: number },
     ) => {
-      const file = files[input.index]!;
+      const file = entries[input.index]!;
       if (command === 'memory.export.entry')
         return {
           path: file.path,
@@ -78,4 +78,25 @@ test('export ZIP opens independently, preserves UTF-8 and invalid files, and con
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('frozen ZIP entries retain the bounded space for the visibility status', async () => {
+  const limit = 1024 * 1024;
+  const data = Buffer.alloc(limit + 3, 0x61);
+  Buffer.from('---\nstatus: forgotten\n---\n').copy(data);
+  const entries = [{ path: 'full.md', directory: false, data }];
+  const archive = await buildVaultZip(source(false, entries), {
+    export_id: 'fixture',
+    entries: 1,
+    total_bytes: data.length,
+  });
+  expect(archive.includes(data)).toBe(true);
+  const tooLarge = [{ ...entries[0]!, data: Buffer.alloc(limit + 5) }];
+  await expect(
+    buildVaultZip(source(false, tooLarge), {
+      export_id: 'fixture',
+      entries: 1,
+      total_bytes: tooLarge[0]!.data.length,
+    }),
+  ).rejects.toThrow('上限');
 });

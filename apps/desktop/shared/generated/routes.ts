@@ -174,6 +174,30 @@ import type {
   GitReadResultV1,
   GitRuntimeStatusV1,
   GitWorkspaceReadRequestV1,
+  GraphDetails,
+  GraphDetailsRequest,
+  GraphExplainRequest,
+  GraphExplanation,
+  GraphFit,
+  GraphFitRequest,
+  GraphHiddenRequest,
+  GraphHiddenResult,
+  GraphList,
+  GraphListRequest,
+  GraphNeighbors,
+  GraphNeighborsRequest,
+  GraphOpenRequest,
+  GraphPlaceRequest,
+  GraphPlaceResult,
+  GraphPull,
+  GraphPullRequest,
+  GraphSession,
+  GraphTagsRequest,
+  GraphTagsResult,
+  GraphVisibilityRequest,
+  GraphVisibilityResult,
+  GraphWikiRequest,
+  GraphWikiResult,
   HookInvocationList,
   HookInvocationListRequest,
   HookListRequest,
@@ -228,24 +252,43 @@ import type {
   MemoryBatchReadRequest,
   MemoryDesktopActionResult,
   MemoryDesktopRepairApply,
+  MemoryDesktopRepairPreview,
   MemoryDesktopRequest,
   MemoryDesktopSnapshot,
+  MemoryEmbeddingChoices,
   MemoryExportChunk,
   MemoryExportChunkRequest,
   MemoryExportCloseRequest,
   MemoryExportEntry,
   MemoryExportEntryRequest,
   MemoryExportHandle,
-  MemoryRepairPreview,
+  MemoryForgetRequest,
+  MemoryForgetResult,
+  MemoryForgottenListRequest,
+  MemoryForgottenPage,
+  MemoryImportConfirm,
+  MemoryImportPick,
+  MemoryImportPrepare,
+  MemoryImportProjects,
+  MemoryImportQuery,
+  MemoryImportSnapshot,
+  MemoryImportTaskRequest,
+  MemoryLocalEmbeddingRequest,
+  MemoryLocalEmbeddingStatus,
   MemoryRepairResult,
   MemorySessionConsentView,
   MemorySettingsSnapshot,
   MemorySettingsUpdate,
+  MemoryStandingListRequest,
+  MemoryStandingNote,
+  MemoryStandingPage,
+  MemoryStandingSetRequest,
   MemoryTimeline,
   MemoryTimelineRequest,
   MemoryValidation,
   MemoryVaultRequest,
   MemoryVaultStatus,
+  MemoryVectorCoverage,
   MentionedFileRequest,
   ModelAvailabilityTestCancelRequest,
   ModelAvailabilityTestCancelResult,
@@ -319,6 +362,9 @@ import type {
   PeerManageRequest,
   PermissionDefaults,
   PermissionGrant,
+  PersonalInstructionsRestore,
+  PersonalInstructionsSave,
+  PersonalInstructionsView,
   PluginChangeRequest,
   PluginCommandRunRequest,
   PluginConfigureRequest,
@@ -453,6 +499,13 @@ import type {
   UiSettingsUpdate,
   UserTerminalOpenRequestV1,
   UserTerminalWriteRequestV1,
+  VectorEndpoints,
+  VectorModelSettings,
+  VectorModelSettingsUpdate,
+  VectorModels,
+  VectorModelsRequest,
+  VectorProbeRequest,
+  VectorProbeResult,
   WorkspaceArchiveCommand,
   WorkspaceCreateCommand,
   WorkspaceCreateResult,
@@ -1349,6 +1402,15 @@ export type PackageMainResult = {
 };
 export type PackageMainCommand = keyof PackageMainParams;
 export type MemoryMainParams = {
+  'memory.vault.forget': MemoryForgetRequest;
+  'memory.vault.restore': MemoryForgetRequest;
+  'memory.vault.forgotten': MemoryForgottenListRequest;
+  'memory.instructions.get': EmptyToolInput;
+  'memory.instructions.save': PersonalInstructionsSave;
+  'memory.instructions.restore': PersonalInstructionsRestore;
+  'memory.instructions.open_directory': EmptyToolInput;
+  'memory.vault.standing.list': MemoryStandingListRequest;
+  'memory.vault.standing.set': MemoryStandingSetRequest;
   'memory.vault.timeline': MemoryTimelineRequest;
   'memory.vault.read_many': MemoryBatchReadRequest;
   'memory.vaults.get': MemoryDesktopRequest;
@@ -1356,13 +1418,52 @@ export type MemoryMainParams = {
   'memory.settings.update': MemorySettingsUpdate;
   'memory.vault.validate': MemoryVaultRequest;
   'memory.vault.rebuild': MemoryVaultRequest;
+  'memory.vault.vectors.get': MemoryVaultRequest;
+  'memory.vault.vectors.rebuild': MemoryVaultRequest;
+  'memory.semantic.models': EmptyToolInput;
+  'memory.semantic.local.status': EmptyToolInput;
+  'memory.semantic.local.install': MemoryLocalEmbeddingRequest;
+  'memory.semantic.local.cancel': EmptyToolInput;
+  'memory.semantic.retry': EmptyToolInput;
+  'memory.semantic.local.uninstall': EmptyToolInput;
   'memory.vault.repair.preview': MemoryVaultRequest;
   'memory.vault.repair.apply': MemoryDesktopRepairApply;
   'memory.vault.open_directory': MemoryVaultRequest;
-  'memory.maintenance.open_log': MemoryVaultRequest;
   'memory.vault.export': MemoryVaultRequest;
+  'memory.import.choose': MemoryImportPick;
+  'memory.import.projects': EmptyToolInput;
+  'memory.import.get': MemoryImportQuery;
+  'memory.import.confirm': MemoryImportConfirm;
+  'memory.import.advance': MemoryImportTaskRequest;
+  'memory.import.cancel': MemoryImportTaskRequest;
+  'memory.vector_model.get': EmptyToolInput;
+  'memory.vector_model.update': VectorModelSettingsUpdate;
+  'memory.vector_model.endpoints': EmptyToolInput;
+  'memory.vector_model.models': VectorModelsRequest;
+  'memory.vector_model.probe': VectorProbeRequest;
+  'memory.canvas.open': GraphOpenRequest;
+  'memory.canvas.pull': GraphPullRequest;
+  'memory.canvas.list': GraphListRequest;
+  'memory.canvas.neighbors': GraphNeighborsRequest;
+  'memory.canvas.explain': GraphExplainRequest;
+  'memory.canvas.details': GraphDetailsRequest;
+  'memory.canvas.fit': GraphFitRequest;
+  'memory.canvas.place': GraphPlaceRequest;
+  'memory.canvas.hidden': GraphHiddenRequest;
+  'memory.canvas.visibility': GraphVisibilityRequest;
+  'memory.canvas.wiki': GraphWikiRequest;
+  'memory.canvas.tags': GraphTagsRequest;
 };
 export type MemoryMainResult = {
+  'memory.vault.forget': MemoryForgetResult;
+  'memory.vault.restore': MemoryForgetResult;
+  'memory.vault.forgotten': MemoryForgottenPage;
+  'memory.instructions.get': PersonalInstructionsView;
+  'memory.instructions.save': PersonalInstructionsView;
+  'memory.instructions.restore': PersonalInstructionsView;
+  'memory.instructions.open_directory': MemoryDesktopActionResult;
+  'memory.vault.standing.list': MemoryStandingPage;
+  'memory.vault.standing.set': MemoryStandingNote;
   'memory.vault.timeline': MemoryTimeline;
   'memory.vault.read_many': MemoryBatchRead;
   'memory.vaults.get': MemoryDesktopSnapshot;
@@ -1370,11 +1471,41 @@ export type MemoryMainResult = {
   'memory.settings.update': MemorySettingsSnapshot;
   'memory.vault.validate': MemoryValidation;
   'memory.vault.rebuild': MemoryVaultStatus;
-  'memory.vault.repair.preview': MemoryRepairPreview;
+  'memory.vault.vectors.get': MemoryVectorCoverage;
+  'memory.vault.vectors.rebuild': MemoryVectorCoverage;
+  'memory.semantic.models': MemoryEmbeddingChoices;
+  'memory.semantic.local.status': MemoryLocalEmbeddingStatus;
+  'memory.semantic.local.install': MemoryLocalEmbeddingStatus;
+  'memory.semantic.local.cancel': MemoryLocalEmbeddingStatus;
+  'memory.semantic.retry': MemoryLocalEmbeddingStatus;
+  'memory.semantic.local.uninstall': MemoryLocalEmbeddingStatus;
+  'memory.vault.repair.preview': MemoryDesktopRepairPreview;
   'memory.vault.repair.apply': MemoryRepairResult;
   'memory.vault.open_directory': MemoryDesktopActionResult;
-  'memory.maintenance.open_log': MemoryDesktopActionResult;
   'memory.vault.export': MemoryDesktopActionResult;
+  'memory.import.choose': MemoryImportSnapshot;
+  'memory.import.projects': MemoryImportProjects;
+  'memory.import.get': MemoryImportSnapshot;
+  'memory.import.confirm': MemoryImportSnapshot;
+  'memory.import.advance': MemoryImportSnapshot;
+  'memory.import.cancel': MemoryImportSnapshot;
+  'memory.vector_model.get': VectorModelSettings;
+  'memory.vector_model.update': VectorModelSettings;
+  'memory.vector_model.endpoints': VectorEndpoints;
+  'memory.vector_model.models': VectorModels;
+  'memory.vector_model.probe': VectorProbeResult;
+  'memory.canvas.open': GraphSession;
+  'memory.canvas.pull': GraphPull;
+  'memory.canvas.list': GraphList;
+  'memory.canvas.neighbors': GraphNeighbors;
+  'memory.canvas.explain': GraphExplanation;
+  'memory.canvas.details': GraphDetails;
+  'memory.canvas.fit': GraphFit;
+  'memory.canvas.place': GraphPlaceResult;
+  'memory.canvas.hidden': GraphHiddenResult;
+  'memory.canvas.visibility': GraphVisibilityResult;
+  'memory.canvas.wiki': GraphWikiResult;
+  'memory.canvas.tags': GraphTagsResult;
 };
 export type MemoryMainCommand = keyof MemoryMainParams;
 export type GitCoreParams = {
@@ -1749,6 +1880,14 @@ export type PackageCoreResult = {
 };
 export type PackageCoreCommand = keyof PackageCoreParams;
 export type MemoryCoreParams = {
+  'memory.vault.forget': MemoryForgetRequest;
+  'memory.vault.restore': MemoryForgetRequest;
+  'memory.vault.forgotten': MemoryForgottenListRequest;
+  'memory.instructions.get': EmptyToolInput;
+  'memory.instructions.save': PersonalInstructionsSave;
+  'memory.instructions.restore': PersonalInstructionsRestore;
+  'memory.vault.standing.list': MemoryStandingListRequest;
+  'memory.vault.standing.set': MemoryStandingSetRequest;
   'memory.vault.timeline': MemoryTimelineRequest;
   'memory.vault.read_many': MemoryBatchReadRequest;
   'memory.vaults.get': MemoryDesktopRequest;
@@ -1756,14 +1895,53 @@ export type MemoryCoreParams = {
   'memory.settings.update': MemorySettingsUpdate;
   'memory.vault.validate': MemoryVaultRequest;
   'memory.vault.rebuild': MemoryVaultRequest;
+  'memory.vault.vectors.get': MemoryVaultRequest;
+  'memory.vault.vectors.rebuild': MemoryVaultRequest;
+  'memory.semantic.models': EmptyToolInput;
+  'memory.semantic.local.status': EmptyToolInput;
+  'memory.semantic.local.install': MemoryLocalEmbeddingRequest;
+  'memory.semantic.local.cancel': EmptyToolInput;
+  'memory.semantic.retry': EmptyToolInput;
+  'memory.semantic.local.uninstall': EmptyToolInput;
   'memory.vault.repair.preview': MemoryVaultRequest;
   'memory.vault.repair.apply': MemoryDesktopRepairApply;
+  'memory.import.prepare': MemoryImportPrepare;
+  'memory.import.projects': EmptyToolInput;
+  'memory.import.get': MemoryImportQuery;
+  'memory.import.confirm': MemoryImportConfirm;
+  'memory.import.advance': MemoryImportTaskRequest;
+  'memory.import.cancel': MemoryImportTaskRequest;
   'memory.export.prepare': MemoryVaultRequest;
   'memory.export.entry': MemoryExportEntryRequest;
   'memory.export.chunk': MemoryExportChunkRequest;
   'memory.export.close': MemoryExportCloseRequest;
+  'memory.vector_model.get': EmptyToolInput;
+  'memory.vector_model.update': VectorModelSettingsUpdate;
+  'memory.vector_model.endpoints': EmptyToolInput;
+  'memory.vector_model.models': VectorModelsRequest;
+  'memory.vector_model.probe': VectorProbeRequest;
+  'memory.canvas.open': GraphOpenRequest;
+  'memory.canvas.pull': GraphPullRequest;
+  'memory.canvas.list': GraphListRequest;
+  'memory.canvas.neighbors': GraphNeighborsRequest;
+  'memory.canvas.explain': GraphExplainRequest;
+  'memory.canvas.details': GraphDetailsRequest;
+  'memory.canvas.fit': GraphFitRequest;
+  'memory.canvas.place': GraphPlaceRequest;
+  'memory.canvas.hidden': GraphHiddenRequest;
+  'memory.canvas.visibility': GraphVisibilityRequest;
+  'memory.canvas.wiki': GraphWikiRequest;
+  'memory.canvas.tags': GraphTagsRequest;
 };
 export type MemoryCoreResult = {
+  'memory.vault.forget': MemoryForgetResult;
+  'memory.vault.restore': MemoryForgetResult;
+  'memory.vault.forgotten': MemoryForgottenPage;
+  'memory.instructions.get': PersonalInstructionsView;
+  'memory.instructions.save': PersonalInstructionsView;
+  'memory.instructions.restore': PersonalInstructionsView;
+  'memory.vault.standing.list': MemoryStandingPage;
+  'memory.vault.standing.set': MemoryStandingNote;
   'memory.vault.timeline': MemoryTimeline;
   'memory.vault.read_many': MemoryBatchRead;
   'memory.vaults.get': MemoryDesktopSnapshot;
@@ -1771,12 +1949,43 @@ export type MemoryCoreResult = {
   'memory.settings.update': MemorySettingsSnapshot;
   'memory.vault.validate': MemoryValidation;
   'memory.vault.rebuild': MemoryVaultStatus;
-  'memory.vault.repair.preview': MemoryRepairPreview;
+  'memory.vault.vectors.get': MemoryVectorCoverage;
+  'memory.vault.vectors.rebuild': MemoryVectorCoverage;
+  'memory.semantic.models': MemoryEmbeddingChoices;
+  'memory.semantic.local.status': MemoryLocalEmbeddingStatus;
+  'memory.semantic.local.install': MemoryLocalEmbeddingStatus;
+  'memory.semantic.local.cancel': MemoryLocalEmbeddingStatus;
+  'memory.semantic.retry': MemoryLocalEmbeddingStatus;
+  'memory.semantic.local.uninstall': MemoryLocalEmbeddingStatus;
+  'memory.vault.repair.preview': MemoryDesktopRepairPreview;
   'memory.vault.repair.apply': MemoryRepairResult;
+  'memory.import.prepare': MemoryImportSnapshot;
+  'memory.import.projects': MemoryImportProjects;
+  'memory.import.get': MemoryImportSnapshot;
+  'memory.import.confirm': MemoryImportSnapshot;
+  'memory.import.advance': MemoryImportSnapshot;
+  'memory.import.cancel': MemoryImportSnapshot;
   'memory.export.prepare': MemoryExportHandle;
   'memory.export.entry': MemoryExportEntry;
   'memory.export.chunk': MemoryExportChunk;
   'memory.export.close': MemoryDesktopActionResult;
+  'memory.vector_model.get': VectorModelSettings;
+  'memory.vector_model.update': VectorModelSettings;
+  'memory.vector_model.endpoints': VectorEndpoints;
+  'memory.vector_model.models': VectorModels;
+  'memory.vector_model.probe': VectorProbeResult;
+  'memory.canvas.open': GraphSession;
+  'memory.canvas.pull': GraphPull;
+  'memory.canvas.list': GraphList;
+  'memory.canvas.neighbors': GraphNeighbors;
+  'memory.canvas.explain': GraphExplanation;
+  'memory.canvas.details': GraphDetails;
+  'memory.canvas.fit': GraphFit;
+  'memory.canvas.place': GraphPlaceResult;
+  'memory.canvas.hidden': GraphHiddenResult;
+  'memory.canvas.visibility': GraphVisibilityResult;
+  'memory.canvas.wiki': GraphWikiResult;
+  'memory.canvas.tags': GraphTagsResult;
 };
 export type MemoryCoreCommand = keyof MemoryCoreParams;
 export type ConfigRecoveryMainParams = {
@@ -4415,6 +4624,105 @@ export const MAIN_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'memory.vault.forget': {
+    method: 'memory.vault.forget',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryForgetRequest',
+    response_type: 'MemoryForgetResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.restore': {
+    method: 'memory.vault.restore',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryForgetRequest',
+    response_type: 'MemoryForgetResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.forgotten': {
+    method: 'memory.vault.forgotten',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryForgottenListRequest',
+    response_type: 'MemoryForgottenPage',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.instructions.get': {
+    method: 'memory.instructions.get',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'PersonalInstructionsView',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.instructions.save': {
+    method: 'memory.instructions.save',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'PersonalInstructionsSave',
+    response_type: 'PersonalInstructionsView',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.instructions.restore': {
+    method: 'memory.instructions.restore',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'PersonalInstructionsRestore',
+    response_type: 'PersonalInstructionsView',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.instructions.open_directory': {
+    method: 'memory.instructions.open_directory',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryDesktopActionResult',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.standing.list': {
+    method: 'memory.vault.standing.list',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryStandingListRequest',
+    response_type: 'MemoryStandingPage',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.standing.set': {
+    method: 'memory.vault.standing.set',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryStandingSetRequest',
+    response_type: 'MemoryStandingNote',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
   'memory.vault.timeline': {
     method: 'memory.vault.timeline',
     owner: 'memory',
@@ -4492,13 +4800,101 @@ export const MAIN_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'memory.vault.vectors.get': {
+    method: 'memory.vault.vectors.get',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryVaultRequest',
+    response_type: 'MemoryVectorCoverage',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.vectors.rebuild': {
+    method: 'memory.vault.vectors.rebuild',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryVaultRequest',
+    response_type: 'MemoryVectorCoverage',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.models': {
+    method: 'memory.semantic.models',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryEmbeddingChoices',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.local.status': {
+    method: 'memory.semantic.local.status',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.local.install': {
+    method: 'memory.semantic.local.install',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryLocalEmbeddingRequest',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.local.cancel': {
+    method: 'memory.semantic.local.cancel',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.retry': {
+    method: 'memory.semantic.retry',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.local.uninstall': {
+    method: 'memory.semantic.local.uninstall',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
   'memory.vault.repair.preview': {
     method: 'memory.vault.repair.preview',
     owner: 'memory',
     surface: 'main',
     auth: 'trusted_renderer',
     request_type: 'MemoryVaultRequest',
-    response_type: 'MemoryRepairPreview',
+    response_type: 'MemoryDesktopRepairPreview',
     idempotency: 'read_only',
     cancellation: 'none',
     test_only: false,
@@ -4525,17 +4921,6 @@ export const MAIN_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
-  'memory.maintenance.open_log': {
-    method: 'memory.maintenance.open_log',
-    owner: 'memory',
-    surface: 'main',
-    auth: 'trusted_renderer',
-    request_type: 'MemoryVaultRequest',
-    response_type: 'MemoryDesktopActionResult',
-    idempotency: 'read_only',
-    cancellation: 'none',
-    test_only: false,
-  },
   'memory.vault.export': {
     method: 'memory.vault.export',
     owner: 'memory',
@@ -4544,6 +4929,259 @@ export const MAIN_ROUTES = {
     request_type: 'MemoryVaultRequest',
     response_type: 'MemoryDesktopActionResult',
     idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.choose': {
+    method: 'memory.import.choose',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryImportPick',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.projects': {
+    method: 'memory.import.projects',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryImportProjects',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.get': {
+    method: 'memory.import.get',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryImportQuery',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.confirm': {
+    method: 'memory.import.confirm',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryImportConfirm',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.advance': {
+    method: 'memory.import.advance',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryImportTaskRequest',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.cancel': {
+    method: 'memory.import.cancel',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryImportTaskRequest',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.get': {
+    method: 'memory.vector_model.get',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'VectorModelSettings',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.update': {
+    method: 'memory.vector_model.update',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'VectorModelSettingsUpdate',
+    response_type: 'VectorModelSettings',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.endpoints': {
+    method: 'memory.vector_model.endpoints',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'EmptyToolInput',
+    response_type: 'VectorEndpoints',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.models': {
+    method: 'memory.vector_model.models',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'VectorModelsRequest',
+    response_type: 'VectorModels',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.probe': {
+    method: 'memory.vector_model.probe',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'VectorProbeRequest',
+    response_type: 'VectorProbeResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.open': {
+    method: 'memory.canvas.open',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphOpenRequest',
+    response_type: 'GraphSession',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.pull': {
+    method: 'memory.canvas.pull',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphPullRequest',
+    response_type: 'GraphPull',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.list': {
+    method: 'memory.canvas.list',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphListRequest',
+    response_type: 'GraphList',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.neighbors': {
+    method: 'memory.canvas.neighbors',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphNeighborsRequest',
+    response_type: 'GraphNeighbors',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.explain': {
+    method: 'memory.canvas.explain',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphExplainRequest',
+    response_type: 'GraphExplanation',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.details': {
+    method: 'memory.canvas.details',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphDetailsRequest',
+    response_type: 'GraphDetails',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.fit': {
+    method: 'memory.canvas.fit',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphFitRequest',
+    response_type: 'GraphFit',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.place': {
+    method: 'memory.canvas.place',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphPlaceRequest',
+    response_type: 'GraphPlaceResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.hidden': {
+    method: 'memory.canvas.hidden',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphHiddenRequest',
+    response_type: 'GraphHiddenResult',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.visibility': {
+    method: 'memory.canvas.visibility',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphVisibilityRequest',
+    response_type: 'GraphVisibilityResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.wiki': {
+    method: 'memory.canvas.wiki',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphWikiRequest',
+    response_type: 'GraphWikiResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.tags': {
+    method: 'memory.canvas.tags',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'GraphTagsRequest',
+    response_type: 'GraphTagsResult',
+    idempotency: 'read_only',
     cancellation: 'none',
     test_only: false,
   },
@@ -7975,6 +8613,94 @@ export const CORE_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'memory.vault.forget': {
+    method: 'memory.vault.forget',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryForgetRequest',
+    response_type: 'MemoryForgetResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.restore': {
+    method: 'memory.vault.restore',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryForgetRequest',
+    response_type: 'MemoryForgetResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.forgotten': {
+    method: 'memory.vault.forgotten',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryForgottenListRequest',
+    response_type: 'MemoryForgottenPage',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.instructions.get': {
+    method: 'memory.instructions.get',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'EmptyToolInput',
+    response_type: 'PersonalInstructionsView',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.instructions.save': {
+    method: 'memory.instructions.save',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'PersonalInstructionsSave',
+    response_type: 'PersonalInstructionsView',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.instructions.restore': {
+    method: 'memory.instructions.restore',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'PersonalInstructionsRestore',
+    response_type: 'PersonalInstructionsView',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.standing.list': {
+    method: 'memory.vault.standing.list',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryStandingListRequest',
+    response_type: 'MemoryStandingPage',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.standing.set': {
+    method: 'memory.vault.standing.set',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryStandingSetRequest',
+    response_type: 'MemoryStandingNote',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
   'memory.vault.timeline': {
     method: 'memory.vault.timeline',
     owner: 'memory',
@@ -8052,13 +8778,101 @@ export const CORE_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'memory.vault.vectors.get': {
+    method: 'memory.vault.vectors.get',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryVaultRequest',
+    response_type: 'MemoryVectorCoverage',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vault.vectors.rebuild': {
+    method: 'memory.vault.vectors.rebuild',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryVaultRequest',
+    response_type: 'MemoryVectorCoverage',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.models': {
+    method: 'memory.semantic.models',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryEmbeddingChoices',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.local.status': {
+    method: 'memory.semantic.local.status',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.local.install': {
+    method: 'memory.semantic.local.install',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryLocalEmbeddingRequest',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.local.cancel': {
+    method: 'memory.semantic.local.cancel',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.retry': {
+    method: 'memory.semantic.retry',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.semantic.local.uninstall': {
+    method: 'memory.semantic.local.uninstall',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryLocalEmbeddingStatus',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
   'memory.vault.repair.preview': {
     method: 'memory.vault.repair.preview',
     owner: 'memory',
     surface: 'core',
     auth: 'authenticated_main',
     request_type: 'MemoryVaultRequest',
-    response_type: 'MemoryRepairPreview',
+    response_type: 'MemoryDesktopRepairPreview',
     idempotency: 'read_only',
     cancellation: 'none',
     test_only: false,
@@ -8070,6 +8884,72 @@ export const CORE_ROUTES = {
     auth: 'authenticated_main',
     request_type: 'MemoryDesktopRepairApply',
     response_type: 'MemoryRepairResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.prepare': {
+    method: 'memory.import.prepare',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryImportPrepare',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.projects': {
+    method: 'memory.import.projects',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'EmptyToolInput',
+    response_type: 'MemoryImportProjects',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.get': {
+    method: 'memory.import.get',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryImportQuery',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.confirm': {
+    method: 'memory.import.confirm',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryImportConfirm',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.advance': {
+    method: 'memory.import.advance',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryImportTaskRequest',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.import.cancel': {
+    method: 'memory.import.cancel',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryImportTaskRequest',
+    response_type: 'MemoryImportSnapshot',
     idempotency: 'command_invocation',
     cancellation: 'none',
     test_only: false,
@@ -8114,6 +8994,193 @@ export const CORE_ROUTES = {
     auth: 'authenticated_main',
     request_type: 'MemoryExportCloseRequest',
     response_type: 'MemoryDesktopActionResult',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.get': {
+    method: 'memory.vector_model.get',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'EmptyToolInput',
+    response_type: 'VectorModelSettings',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.update': {
+    method: 'memory.vector_model.update',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'VectorModelSettingsUpdate',
+    response_type: 'VectorModelSettings',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.endpoints': {
+    method: 'memory.vector_model.endpoints',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'EmptyToolInput',
+    response_type: 'VectorEndpoints',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.models': {
+    method: 'memory.vector_model.models',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'VectorModelsRequest',
+    response_type: 'VectorModels',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.vector_model.probe': {
+    method: 'memory.vector_model.probe',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'VectorProbeRequest',
+    response_type: 'VectorProbeResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.open': {
+    method: 'memory.canvas.open',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphOpenRequest',
+    response_type: 'GraphSession',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.pull': {
+    method: 'memory.canvas.pull',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphPullRequest',
+    response_type: 'GraphPull',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.list': {
+    method: 'memory.canvas.list',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphListRequest',
+    response_type: 'GraphList',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.neighbors': {
+    method: 'memory.canvas.neighbors',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphNeighborsRequest',
+    response_type: 'GraphNeighbors',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.explain': {
+    method: 'memory.canvas.explain',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphExplainRequest',
+    response_type: 'GraphExplanation',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.details': {
+    method: 'memory.canvas.details',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphDetailsRequest',
+    response_type: 'GraphDetails',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.fit': {
+    method: 'memory.canvas.fit',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphFitRequest',
+    response_type: 'GraphFit',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.place': {
+    method: 'memory.canvas.place',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphPlaceRequest',
+    response_type: 'GraphPlaceResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.hidden': {
+    method: 'memory.canvas.hidden',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphHiddenRequest',
+    response_type: 'GraphHiddenResult',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.visibility': {
+    method: 'memory.canvas.visibility',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphVisibilityRequest',
+    response_type: 'GraphVisibilityResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.wiki': {
+    method: 'memory.canvas.wiki',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphWikiRequest',
+    response_type: 'GraphWikiResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.canvas.tags': {
+    method: 'memory.canvas.tags',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'GraphTagsRequest',
+    response_type: 'GraphTagsResult',
     idempotency: 'read_only',
     cancellation: 'none',
     test_only: false,
@@ -8971,4 +10038,4 @@ export function coreRoute(method: string) {
     ? CORE_ROUTES[method as keyof typeof CORE_ROUTES]
     : undefined;
 }
-export const ROUTE_COUNTS = { main: 321, core: 325 } as const;
+export const ROUTE_COUNTS = { main: 360, core: 364 } as const;

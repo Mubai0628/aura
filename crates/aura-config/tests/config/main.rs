@@ -11,6 +11,7 @@ mod l13_browser_settings;
 mod l15_skill_choices;
 mod l17_plugin_theme;
 mod l18_computer_settings;
+mod memory_embedding;
 mod p02_config;
 mod s05_domain_independence;
 mod s05_health_regressions;

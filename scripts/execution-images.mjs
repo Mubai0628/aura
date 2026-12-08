@@ -27,6 +27,8 @@ export const DEVELOPMENT_OUTPUTS = {
   core: 'aura-core.exe',
   sandbox_host: 'aura-sandbox-host.exe',
   egress_proxy: 'aura-egress-proxy.exe',
+  // The memory embedding worker's kind in a release manifest (release/layout.mjs).
+  web_runtime: 'aura-memory-embedding-worker.exe',
   elevated_helper: 'aura-elevated-helper.exe',
   main_pipe_bridge: resolve(REPOSITORY_ROOT, 'apps/desktop/dist/native/aura-main-pipe.node'),
 };

@@ -35,6 +35,18 @@ export function ProcessSection({
         ? part.message.partial
         : part.callIds.some((callId) => callUnderWay(calls.get(callId))),
     );
+  // One call is one line already; a line above it would only name it twice.
+  const only = parts.length === 1 && parts[0]!.kind === 'tools' && count === 1;
+  if (only)
+    return (
+      <ActivitySession.Provider value={item.turn.session_id}>
+        <section className="agent-process-section">
+          {sectionCallIds(parts).map((callId) => (
+            <ToolActivity callId={callId} ended={terminal} entry={calls.get(callId)} key={callId} />
+          ))}
+        </section>
+      </ActivitySession.Provider>
+    );
   return (
     <ActivitySession.Provider value={item.turn.session_id}>
       <section className="agent-process-section">

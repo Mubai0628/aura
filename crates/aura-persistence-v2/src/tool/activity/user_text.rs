@@ -9,7 +9,7 @@ use aura_execution_contract::SideEffectStateV1;
 use aura_tool_contract::{ToolResultOutcomeV1, ToolResultV1};
 
 /// Detail lines that begin with one of these are for debugging: the renderer shows them only
-/// while 设置 → 环境 → 显示调试信息 is on.
+/// while 设置 → 通用 → 显示调试信息 is on.
 pub(crate) const CODE_LINE: &str = "错误码：";
 pub(crate) const MODEL_LINE: &str = "给模型的说明：";
 
@@ -134,6 +134,9 @@ const CAUSES: &[(&str, &str, &str)] = &[
     ("fs.target_changed", "文件在模型读取之后被改过", "模型会重新读取再改"),
     ("fs.invalid_patch", "补丁和文件现在的内容对不上", "模型会重新读取后再改"),
     ("fs.file_in_use", "另一个程序正占用这个文件", "关闭那个程序后模型可以重试"),
+    ("fs.permission_denied", "系统拒绝访问这个文件或文件夹", "检查访问权限后可以重试"),
+    ("fs.directory_not_empty", "文件夹不是空的", "请先检查里面的文件和要删除的范围"),
+    ("fs.delete.recycle_failed", "回收站没能接收这一项", "请在文件资源管理器中确认后重试"),
     ("fs.range_too_large", "要读的范围太大", "模型会缩小范围再读"),
     ("fs.cancelled", "调用在完成前被停止了", "需要时模型会重新调用"),
     ("fs.changeset_failed", "改动没能完成", "模型会重新读取文件后再试"),
@@ -207,9 +210,9 @@ const CAUSES: &[(&str, &str, &str)] = &[
     ("computer.busy", "另一个对话正在使用电脑", "等它用完后可以让模型重试"),
     ("computer.stopped", "电脑操控被停止了", ""),
     ("browser.debugging_off", "“允许模型调试网页”没有打开", "需要时用这一行的按钮打开"),
-    ("browser.disabled", "内置浏览器已在设置里关闭", "需要时在 设置 → 网络与浏览器 里打开"),
+    ("browser.disabled", "内置浏览器已在设置里关闭", "需要时在 设置 → 高级功能 里打开"),
     ("browser.unavailable", "浏览器设置还没准备好", "稍后可以让模型重试"),
-    ("computer.off", "电脑操控没有打开", "需要时在 设置 → 电脑操控 里打开"),
+    ("computer.off", "电脑操控没有打开", "需要时在 设置 → 高级功能 里打开"),
     ("computer.unavailable", "电脑操控现在用不了", ""),
     ("http.credential_rebind_required", "这个工具的凭据要求变了", "请到 设置 → 工具 重新绑定凭据"),
     ("package.timed_out", "程序超过了时限，被停止", "模型会决定是否重试"),
@@ -500,6 +503,24 @@ mod tests {
                 !said.contains("model") && !said.contains("模型会收到原因并决定下一步"),
                 "{code} has its own words: {said}"
             );
+        }
+    }
+
+    #[test]
+    fn a_delete_failure_names_the_folder_or_the_recycle_bin() {
+        for (code, cause) in [
+            ("fs.directory_not_empty", "文件夹不是空的"),
+            ("fs.delete.recycle_failed", "回收站没能接收这一项"),
+        ] {
+            let rejected = result(
+                ToolResultOutcomeV1::OperationRejected {
+                    error: error(code, "The refusal in the model's words."),
+                },
+                SideEffectStateV1::NoEffect,
+            );
+            let said = line("fs.delete", &rejected).expect("user-visible result");
+            assert!(said.contains(cause), "{code}: {said}");
+            assert!(!said.contains("模型会收到原因并决定下一步"), "{code}: {said}");
         }
     }
 

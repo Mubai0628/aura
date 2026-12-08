@@ -108,7 +108,7 @@ test('one metadata subscription ignores a late old snapshot after a newer push',
 
 test('security and terminal notices are scoped and automatically recover', () => {
   const { rerender } = render(
-    <ProjectionCompatibilityNotice surface="security" sessionId={session} />,
+    <ProjectionCompatibilityNotice surface="general" sessionId={session} />,
   );
   act(() =>
     projectionCompatibilityStore.accept(
@@ -122,7 +122,7 @@ test('security and terminal notices are scoped and automatically recover', () =>
     ),
   );
   expect(screen.getByRole('status').textContent).toContain('会话权限');
-  rerender(<ProjectionCompatibilityNotice surface="security" sessionId={other} />);
+  rerender(<ProjectionCompatibilityNotice surface="general" sessionId={other} />);
   expect(screen.queryByRole('status')).toBeNull();
   act(() =>
     projectionCompatibilityStore.accept(

@@ -39,6 +39,7 @@ const httpConfig = (auth?: McpServerConfig['transport']): McpServerConfig => ({
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
   api.listMcpServers.mockResolvedValue(registry([]));
+  api.describeMcpServer.mockResolvedValue({ ok: false, error: { message: 'x' } });
   api.saveMcpServer.mockImplementation(async ({ server }) => registry([view(server)], 6));
   api.setMcpSecret.mockResolvedValue({ ok: true, value: { secret_id: SECRET_ID } });
   Object.defineProperty(window, 'aura', { configurable: true, value: { v1: api } });
@@ -50,15 +51,15 @@ async function addForm() {
   render(<McpSettings coreReady />);
   await user.click(await screen.findByRole('button', { name: '添加服务器' }));
   const form = screen.getByRole('form', { name: '添加 MCP 服务器' });
-  await user.type(within(form).getByLabelText('服务器 ID'), 'web');
+  await user.type(within(form).getByLabelText('ID'), 'web');
   return { user, form };
 }
 
 test('an HTTP secret goes only on its own channel; the configuration names its ID', async () => {
   const { user, form } = await addForm();
-  await user.click(within(form).getByLabelText('HTTP 地址（Streamable HTTP）'));
+  await user.click(within(form).getByRole('radio', { name: 'HTTP' }));
   await user.type(within(form).getByLabelText('地址'), 'https://mcp.example.com/mcp');
-  await user.click(within(form).getByLabelText('密钥（Authorization: Bearer）'));
+  await user.click(within(form).getByRole('radio', { name: 'Bearer' }));
   const field = within(form).getByLabelText('密钥') as HTMLInputElement;
   expect(field.type).toBe('password');
   await user.type(field, SECRET);
@@ -85,10 +86,10 @@ test('an HTTP secret goes only on its own channel; the configuration names its I
 
 test('a secret the server needs is asked for before anything is saved', async () => {
   const { user, form } = await addForm();
-  await user.click(within(form).getByLabelText('HTTP 地址（Streamable HTTP）'));
+  await user.click(within(form).getByRole('radio', { name: 'HTTP' }));
   await user.type(within(form).getByLabelText('地址'), 'https://mcp.example.com/mcp');
-  await user.click(within(form).getByLabelText('密钥（放在指定的请求头）'));
-  await user.type(within(form).getByLabelText('放密钥的请求头'), 'X-Api-Key');
+  await user.click(within(form).getByRole('radio', { name: '请求头' }));
+  await user.type(within(form).getByLabelText('请求头名'), 'X-Api-Key');
   await user.click(within(form).getByRole('button', { name: '保存' }));
   expect(await within(form).findByText('请填写认证密钥')).toBeTruthy();
   expect(api.setMcpSecret).not.toHaveBeenCalled();
@@ -123,7 +124,7 @@ test('editing keeps the saved secret unless a new one is typed', async () => {
 test("a program's secret variable is written on the secret channel and named by ID", async () => {
   const { user, form } = await addForm();
   await user.type(within(form).getByLabelText('命令'), 'C:\\Tools\\server.exe');
-  await user.click(within(form).getByRole('button', { name: '添加变量' }));
+  await user.click(within(form).getByRole('button', { name: '添加密钥变量' }));
   await user.type(within(form).getByLabelText('变量名'), 'GITHUB_TOKEN');
   await user.type(within(form).getByLabelText('GITHUB_TOKEN的值'), SECRET);
   await user.click(within(form).getByRole('button', { name: '保存' }));
@@ -178,9 +179,8 @@ test('the trust dialog lists how a server signs in, and never a secret', async (
   render(<McpSettings coreReady />);
   const list = await screen.findByRole('list', { name: 'MCP 服务器' });
   const dialog = async (name: string) => {
-    const rows = within(list).getAllByRole('button', { name: '查看并信任' });
-    await user.click(rows[['web 服务器', '登录服务器', '程序服务器'].indexOf(name)] as HTMLElement);
-    return screen.getByRole('alertdialog', { name: `信任 ${name}` });
+    await user.click(within(list).getByRole('button', { name: `查看并信任 ${name}` }));
+    return screen.getByRole('region', { name: `信任 ${name}` });
   };
   expect((await dialog('web 服务器')).textContent).toContain(
     '认证：密钥（请求头 X-Api-Key），由 Aura 的网络网关附加',
@@ -203,9 +203,9 @@ test('a secret that did not reach Core says neither it nor the server was saved'
     },
   });
   const { user, form } = await addForm();
-  await user.click(within(form).getByLabelText('HTTP 地址（Streamable HTTP）'));
+  await user.click(within(form).getByRole('radio', { name: 'HTTP' }));
   await user.type(within(form).getByLabelText('地址'), 'https://mcp.example.com/mcp');
-  await user.click(within(form).getByLabelText('密钥（Authorization: Bearer）'));
+  await user.click(within(form).getByRole('radio', { name: 'Bearer' }));
   await user.type(within(form).getByLabelText('密钥'), SECRET);
   await user.click(within(form).getByRole('button', { name: '保存' }));
   expect(
@@ -226,9 +226,9 @@ test('a secret whose save was not confirmed says so, and the server was not save
     },
   });
   const { user, form } = await addForm();
-  await user.click(within(form).getByLabelText('HTTP 地址（Streamable HTTP）'));
+  await user.click(within(form).getByRole('radio', { name: 'HTTP' }));
   await user.type(within(form).getByLabelText('地址'), 'https://mcp.example.com/mcp');
-  await user.click(within(form).getByLabelText('密钥（Authorization: Bearer）'));
+  await user.click(within(form).getByRole('radio', { name: 'Bearer' }));
   await user.type(within(form).getByLabelText('密钥'), SECRET);
   await user.click(within(form).getByRole('button', { name: '保存' }));
   expect(
@@ -245,7 +245,7 @@ test('a check that did not finish says why and that nothing was saved', async ()
     error: { code: 'ipc.request_timeout', message: 'Core request timed out' },
   });
   const { user, form } = await addForm();
-  await user.click(within(form).getByLabelText('HTTP 地址（Streamable HTTP）'));
+  await user.click(within(form).getByRole('radio', { name: 'HTTP' }));
   await user.type(within(form).getByLabelText('地址'), 'https://mcp.example.com/mcp');
   await user.click(within(form).getByRole('button', { name: '检查' }));
   expect(

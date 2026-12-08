@@ -226,20 +226,27 @@ const isPromptInspectorAttachment = (value: unknown): boolean =>
   isOptionalNullableSafeUnsigned(value.estimated_tokens);
 
 const isPromptInspectorSection = (value: unknown): boolean =>
-  exactRecord(value, [
-    'byte_count',
-    'changed_from_previous_step',
-    'character_count',
-    'compressibility',
-    'content_hash',
-    'estimated_tokens',
-    'is_empty_marker',
-    'kind',
-    'physical_ordinal',
-    'placement',
-    'privacy_class',
-    'source_kinds',
-  ]) &&
+  recordWithOptional(
+    value,
+    [
+      'byte_count',
+      'changed_from_previous_step',
+      'character_count',
+      'compressibility',
+      'content_hash',
+      'estimated_tokens',
+      'is_empty_marker',
+      'kind',
+      'physical_ordinal',
+      'placement',
+      'privacy_class',
+      'source_kinds',
+    ],
+    ['personal_instructions_tokens', 'standing_memory_tokens', 'association_tokens'],
+  ) &&
+  isOptionalNullableSafeUnsigned(value.personal_instructions_tokens) &&
+  isOptionalNullableSafeUnsigned(value.standing_memory_tokens) &&
+  isOptionalNullableSafeUnsigned(value.association_tokens) &&
   isSafeUnsigned(value.byte_count) &&
   typeof value.changed_from_previous_step === 'boolean' &&
   isSafeUnsigned(value.character_count) &&

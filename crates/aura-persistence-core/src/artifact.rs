@@ -1,6 +1,8 @@
 use crate::{PersistenceCoreError as Error, StoreResult};
 use aura_domain_common::{ArtifactId, UtcTimestamp};
 use rusqlite::{Connection, Transaction, params};
+mod representation;
+pub use representation::packed_object;
 
 /// Content-addressed SQLite objects share the same transaction as owners and
 /// state. There is no filesystem object path for callers to escape or orphan.
@@ -12,25 +14,58 @@ pub fn put(
     bytes: &[u8],
     at: UtcTimestamp,
 ) -> StoreResult<()> {
+    put_object(tx, id, owner, media_type, bytes, None, at).map(|_| ())
+}
+
+/// Stores a packed representation when beneficial. Reports whether the shared
+/// object is packed, including when the original digest already exists.
+pub fn put_packed(
+    tx: &Transaction<'_>,
+    id: ArtifactId,
+    owner: &str,
+    media_type: &str,
+    bytes: &[u8],
+    at: UtcTimestamp,
+) -> StoreResult<bool> {
+    let packed = packed_object(bytes)?;
+    put_object(tx, id, owner, media_type, bytes, packed.as_deref(), at)
+}
+
+fn put_object(
+    tx: &Transaction<'_>,
+    id: ArtifactId,
+    owner: &str,
+    media_type: &str,
+    bytes: &[u8],
+    packed: Option<&[u8]>,
+    at: UtcTimestamp,
+) -> StoreResult<bool> {
     if owner.is_empty() || media_type.is_empty() {
         return Err(Error::Invalid("artifact owner/media type"));
     }
     let hash = blake3::hash(bytes).to_hex().to_string();
-    tx.execute(
+    let stored = packed.unwrap_or(bytes);
+    let inserted = tx.execute(
         "INSERT INTO artifact_objects VALUES(?1,?2,?3) ON CONFLICT(hash) DO NOTHING",
-        params![hash, bytes.len() as i64, bytes],
-    )?;
-    let stored: Vec<u8> =
-        tx.query_row("SELECT bytes FROM artifact_objects WHERE hash=?1", [&hash], |r| r.get(0))?;
-    if stored != bytes {
-        return Err(Error::Invalid("artifact object digest"));
+        params![hash, stored.len() as i64, stored],
+    )? == 1;
+    let mut is_packed = packed.is_some();
+    if !inserted {
+        let existing: Vec<u8> =
+            tx.query_row("SELECT bytes FROM artifact_objects WHERE hash=?1", [&hash], |r| {
+                r.get(0)
+            })?;
+        if representation::verified(&existing, &hash)?.as_ref() != bytes {
+            return Err(Error::Invalid("artifact object digest"));
+        }
+        is_packed = existing != bytes;
     }
     tx.execute(
         "INSERT INTO artifacts VALUES(?1,?2,?3,?4)",
         params![id.to_string(), hash, media_type, at.to_string()],
     )?;
     tx.execute("INSERT INTO artifact_owners VALUES(?1,?2)", params![id.to_string(), owner])?;
-    Ok(())
+    Ok(is_packed)
 }
 
 pub fn grant_access(
@@ -62,10 +97,10 @@ pub fn read(connection: &Connection, id: ArtifactId, subject: &str) -> StoreResu
         [id.to_string()],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    if blake3::hash(&bytes).to_hex().as_str() != hash {
-        return Err(Error::Invalid("artifact corruption"));
+    match representation::verified(&bytes, &hash)? {
+        std::borrow::Cow::Borrowed(_) => Ok(bytes),
+        std::borrow::Cow::Owned(raw) => Ok(raw),
     }
-    Ok(bytes)
 }
 
 /// The digest recorded for an artifact, after the same access check as [`read`].

@@ -12,7 +12,8 @@ acceptance-barrier = []
 # Hooks aura-core's tests rely on: a test's own log route, injected faults and inline modes, a
 # recycle bin beside the deleted item. Only the dev-dependencies of the crates built on this one
 # enable it, and check-architecture fails a product build of aura-core that carries it.
-test-hooks = []
+test-hooks = ["aura-ipc/test-hooks"]
+memory-test-profile = ["aura-ipc/memory-test-profile"]
 
 [dependencies]
 anyhow.workspace = true

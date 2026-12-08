@@ -6,7 +6,8 @@ import type {
   ModelProfileConfig,
 } from '@aura/contracts/generated';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { ModelProfileCard } from '../ModelProfileCard';
+import { ModelItem } from '../model-settings/ModelItem';
+import type { ModelActions } from '../model-settings/useModelActions';
 
 const projections = vi.hoisted(() => ({
   test: undefined as ModelAvailabilityTestView | undefined,
@@ -60,18 +61,14 @@ const endpoint: ModelEndpointConfig = {
 };
 const notify = vi.fn();
 const card = () => (
-  <ModelProfileCard
+  <ModelItem
+    actions={{} as ModelActions}
     model={model}
     endpoint={endpoint}
-    busy={false}
     credentialState={undefined}
     isDefault={false}
-    onApplyCatalogUpdate={vi.fn()}
-    onDeleteRequest={vi.fn()}
     onEdit={vi.fn()}
     onNotify={notify}
-    onSetDefault={vi.fn()}
-    onToggleSubagents={vi.fn()}
     writeUnavailableReason={undefined}
   />
 );
@@ -102,7 +99,7 @@ test('click shows immediate skeleton, only its returned test can notify, reopeni
       }),
   );
   const view = render(card());
-  await user.click(screen.getByRole('button', { name: '测试可用性' }));
+  await user.click(screen.getByRole('button', { name: '测试 Test Model 的可用性' }));
   expect(screen.getByLabelText('模型可用性测试进度').getAttribute('aria-busy')).toBe('true');
   await act(async () => {
     accept({
@@ -147,10 +144,10 @@ test('a rejected start removes the skeleton and permits a new explicit attempt',
     },
   });
   render(card());
-  await userEvent.click(screen.getByRole('button', { name: '测试可用性' }));
+  await userEvent.click(screen.getByRole('button', { name: '测试 Test Model 的可用性' }));
   await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
   expect(screen.queryByLabelText('模型可用性测试进度')).toBeNull();
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: '测试可用性' }).disabled).toBe(
-    false,
-  );
+  expect(
+    screen.getByRole<HTMLButtonElement>('button', { name: '测试 Test Model 的可用性' }).disabled,
+  ).toBe(false);
 });

@@ -1,6 +1,6 @@
 import { userMessage } from '../agent-session/user-message';
 import { MemoryRequestFailed, failureOf, type MemoryFailure } from './memory-words';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   MemoryDesktopSnapshot,
   MemorySettingsSnapshot,
@@ -11,13 +11,26 @@ import type {
   MemoryMainParams,
   MemoryMainResult,
 } from '../../../shared/memory-api';
-export function useMemory(coreReady: boolean, workspaceId?: WorkspaceId) {
-  const [snapshot, setSnapshot] = useState<MemoryDesktopSnapshot>();
+type VaultView = { workspaceId: WorkspaceId | undefined; coreReady: boolean };
+type Notice = { view?: VaultView; error?: string; message?: string };
+
+export function useMemory(coreReady: boolean, workspaceId: WorkspaceId | undefined) {
+  const view = useMemo<VaultView>(() => ({ workspaceId, coreReady }), [workspaceId, coreReady]);
+  const activeView = useRef(view);
+  useLayoutEffect(() => {
+    activeView.current = view;
+  }, [view]);
+  const [vaults, setVaults] = useState<{
+    view: VaultView;
+    snapshot?: MemoryDesktopSnapshot;
+    error?: string;
+  }>();
   const [settings, setSettings] = useState<MemorySettingsSnapshot>();
-  const [error, setError] = useState<string>();
-  const [message, setMessage] = useState<string>();
+  const [settingsError, setSettingsError] = useState<string>();
+  const [notice, setNotice] = useState<Notice>();
   const [busy, setBusy] = useState(false);
-  const generation = useRef({ value: 0 });
+  const vaultGeneration = useRef(0);
+  const settingsGeneration = useRef(0);
   const locked = useRef(false);
   const call = useCallback(
     async <C extends MemoryMainCommand>(
@@ -32,63 +45,93 @@ export function useMemory(coreReady: boolean, workspaceId?: WorkspaceId) {
     },
     [coreReady],
   );
-  const reload = useCallback(async () => {
-    const current = ++generation.current.value;
-    locked.current = false;
-    setBusy(false);
-    setError(undefined);
-    setSnapshot(undefined);
-    setSettings(undefined);
-    try {
-      const [vaults, configuration] = await Promise.all([
-        call('memory.vaults.get', { workspace_id: workspaceId ?? null }),
-        call('memory.settings.get', {}),
-      ]);
-      if (current !== generation.current.value) return;
-      setSnapshot(vaults);
-      setSettings(configuration);
-    } catch (cause) {
-      if (current === generation.current.value)
-        setError(userMessage(failureOf(cause), '记忆状态读取失败，请刷新。'));
-    }
-  }, [call, workspaceId]);
+  const reloadVaults = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!view.coreReady || activeView.current !== view || signal?.aborted) return;
+      const generation = ++vaultGeneration.current;
+      const current = () =>
+        !signal?.aborted && activeView.current === view && generation === vaultGeneration.current;
+      try {
+        const snapshot = await call('memory.vaults.get', {
+          workspace_id: view.workspaceId ?? null,
+        });
+        if (current()) setVaults({ view, snapshot });
+      } catch (cause) {
+        if (current())
+          setVaults({ view, error: userMessage(failureOf(cause), '记忆状态读取失败，请刷新。') });
+      }
+    },
+    [call, view],
+  );
+  const reloadSettings = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!coreReady || signal?.aborted) return;
+      const generation = ++settingsGeneration.current;
+      const current = () => !signal?.aborted && generation === settingsGeneration.current;
+      setSettingsError(undefined);
+      try {
+        const configuration = await call('memory.settings.get', {});
+        if (current()) setSettings(configuration);
+      } catch (cause) {
+        if (current())
+          setSettingsError(userMessage(failureOf(cause), '记忆设置读取失败，请刷新。'));
+      }
+    },
+    [call, coreReady],
+  );
   useEffect(() => {
-    const owner = generation.current;
-    let disposed = false;
-    queueMicrotask(() => {
-      if (!disposed) void reload();
-    });
-    return () => {
-      disposed = true;
-      owner.value++;
-    };
-  }, [reload]);
+    const pending = new AbortController();
+    queueMicrotask(() => void reloadVaults(pending.signal));
+    return () => pending.abort();
+  }, [reloadVaults]);
+  useEffect(() => {
+    const pending = new AbortController();
+    queueMicrotask(() => void reloadSettings(pending.signal));
+    return () => pending.abort();
+  }, [reloadSettings]);
+  const reload = async () => {
+    await Promise.all([reloadVaults(), reloadSettings()]);
+  };
   const act = async <T>(
     work: () => Promise<T>,
     success?: string,
     failed: MemoryFailure = (cause) =>
       userMessage(failureOf(cause), '记忆操作未完成，请刷新查看。'),
+    vaultView?: VaultView,
   ): Promise<T | undefined> => {
-    if (locked.current) return undefined;
+    const current = () => vaultView === undefined || activeView.current === vaultView;
+    if (locked.current || !current()) return undefined;
     locked.current = true;
     setBusy(true);
-    setError(undefined);
-    setMessage(undefined);
-    const current = generation.current.value;
+    setNotice(undefined);
     try {
       const result = await work();
-      if (current !== generation.current.value) return undefined;
-      if (success) setMessage(success);
+      if (!current()) return undefined;
+      if (success) setNotice({ message: success, ...(vaultView && { view: vaultView }) });
       return result;
     } catch (cause) {
-      if (current === generation.current.value) setError(failed(cause));
+      if (current()) setNotice({ error: failed(cause), ...(vaultView && { view: vaultView }) });
       return undefined;
     } finally {
-      if (current === generation.current.value) {
-        locked.current = false;
-        setBusy(false);
-      }
+      locked.current = false;
+      setBusy(false);
     }
   };
-  return { snapshot, settings, error, message, busy, call, act, reload };
+  const vaultAct = <T>(work: () => Promise<T>, success?: string, failed?: MemoryFailure) =>
+    act(work, success, failed, view);
+  const visible = vaults?.view === view ? vaults : undefined;
+  const feedback = notice?.view === undefined || notice.view === view ? notice : undefined;
+  return {
+    snapshot: visible?.snapshot,
+    settings,
+    error: feedback?.error ?? visible?.error ?? settingsError,
+    message: feedback?.message,
+    busy,
+    call,
+    act,
+    vaultAct,
+    reload,
+    reloadSettings,
+    reloadVaults,
+  };
 }

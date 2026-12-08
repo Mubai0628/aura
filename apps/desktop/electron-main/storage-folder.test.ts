@@ -25,6 +25,7 @@ async function fixture(install: boolean) {
   roots.push(root);
   const overview: StorageOverview = {
     data: { path: root, bytes: 1 },
+    uses: [],
     data_moved: false,
     install: install ? { path: join(root, 'gone'), bytes: 1 } : null,
     requested: null,

@@ -1,0 +1,26 @@
+{
+  "research_only": true,
+  "development_sha256": "497ff08e7a301b5ed0813089c0c0d5247c5d1ad81511e4bdf240c8502b57e355",
+  "development_recording_sha256": "bf9b507ac2873ac172978513e7cdbe780963cc9768706c4f51561873e25f631b",
+  "holdout_sha256": "c0dded4a7baab919a20ea3d9f3084423d7f76d0179f35a686920935b9e75c8f6",
+  "identity": {
+    "catalog_provider_id": "alibaba-cn",
+    "catalog_model_id": "qwen3.7-text-embedding-flash",
+    "model": "qwen3.7-text-embedding-flash",
+    "endpoint_fingerprint": {
+      "algorithm": "sha256",
+      "hex": "97dee2045d8099165f06abf2fb1e9ef27bdc30070c681b0a28c92f03a7478377"
+    },
+    "space_id": {
+      "algorithm": "sha256",
+      "hex": "b69316ade993f60d09ef7fd44d46fd44e0e5a7a350fa29abddbff7c3ff762828"
+    },
+    "dimensions": 1024,
+    "max_input_bytes": 16384
+  },
+  "retrieval": {
+    "minimum_cosine": 0.52,
+    "rrf_k": 60,
+    "aggregation": "maximum"
+  }
+}

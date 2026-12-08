@@ -30,11 +30,32 @@ pub enum LogicalInstructionKind {
     Core,
     Permission,
     ToolSummary,
+    PersonalInstructions,
     WorkspaceAgents,
+    StandingMemory,
     HistoricalSnapshot,
     AgentMode,
     Hook,
     TaskState,
+}
+
+impl LogicalInstructionKind {
+    pub const ORDER: [Self; 10] = [
+        Self::Core,
+        Self::Permission,
+        Self::ToolSummary,
+        Self::PersonalInstructions,
+        Self::WorkspaceAgents,
+        Self::StandingMemory,
+        Self::HistoricalSnapshot,
+        Self::AgentMode,
+        Self::Hook,
+        Self::TaskState,
+    ];
+
+    pub const fn optional(self) -> bool {
+        matches!(self, Self::PersonalInstructions | Self::StandingMemory)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -309,23 +330,18 @@ impl CompiledInstructionEnvelope {
     }
 
     pub fn validate_contract_shape(&self) -> Result<(), LogicalModelRequestError> {
-        const ORDER: [LogicalInstructionKind; 8] = [
-            LogicalInstructionKind::Core,
-            LogicalInstructionKind::Permission,
-            LogicalInstructionKind::ToolSummary,
-            LogicalInstructionKind::WorkspaceAgents,
-            LogicalInstructionKind::HistoricalSnapshot,
-            LogicalInstructionKind::AgentMode,
-            LogicalInstructionKind::Hook,
-            LogicalInstructionKind::TaskState,
-        ];
-        let blocks_are_valid = self.ordered_blocks.len() == ORDER.len()
-            && self.ordered_blocks.iter().zip(ORDER).all(|(block, expected_kind)| {
-                block.kind == expected_kind
+        let mut remaining = self.ordered_blocks.iter().peekable();
+        let blocks_are_valid = LogicalInstructionKind::ORDER.into_iter().all(|expected| {
+            if expected.optional() && remaining.peek().is_none_or(|block| block.kind != expected) {
+                return true;
+            }
+            remaining.next().is_some_and(|block| {
+                block.kind == expected
                     && is_canonical_instruction_text(&block.content)
                     && block.content_hash == ContentHash::sha256(block.content.as_bytes())
                     && block.source_event_ids.windows(2).all(|pair| pair[0] < pair[1])
-            });
+            })
+        }) && remaining.next().is_none();
         let compiled_text = self
             .ordered_blocks
             .iter()

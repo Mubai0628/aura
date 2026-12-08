@@ -1,5 +1,5 @@
 use crate::support;
-use aura_domain_common::{RuntimeInstanceId, SessionId, UtcTimestamp};
+use aura_domain_common::{ContentHash, RuntimeInstanceId, SessionId, TurnTaskId, UtcTimestamp};
 use aura_memory::*;
 use support::Fixture;
 #[test]
@@ -17,6 +17,7 @@ fn skipped_and_interrupted_runs_survive_cache_rebuild_without_creating_vault() {
         input_tokens: 0,
         output_tokens: 0,
         usage_complete: true,
+        structured_evidence_issues: vec![],
         started_at: UtcTimestamp::now(),
         finished_at: Some(UtcTimestamp::now()),
     };
@@ -72,24 +73,36 @@ fn only_a_bounded_number_of_finished_runs_stays_on_disk() {
     let f = Fixture::project();
     let runtime = RuntimeInstanceId::new();
     let base = UtcTimestamp::now().value();
+    let session = SessionId::new();
+    let turn = OrganizedTurn {
+        turn_id: TurnTaskId::new(),
+        request_hash: ContentHash::blake3(b"fixture request"),
+        answer_hash: ContentHash::blake3(b"fixture final report"),
+    };
     let mut ids = vec![];
     for i in 0..260i64 {
         let at = UtcTimestamp::from_value(base + time::Duration::seconds(i));
         let run = MemoryMaintenanceRun {
             run_id: blake3::hash(format!("bounded-{i}").as_bytes()).to_hex().to_string(),
             runtime_instance_id: runtime,
-            session_id: SessionId::new(),
-            turn_id: None,
+            session_id: if i == 0 { session } else { SessionId::new() },
+            turn_id: (i == 0).then(|| turn.turn_id.to_string()),
             state: MemoryMaintenanceState::Completed,
             reason: None,
             model_profile_id: None,
             input_tokens: 1,
             output_tokens: 1,
             usage_complete: true,
+            structured_evidence_issues: vec![],
             started_at: at,
             finished_at: Some(at),
         };
         f.vault.record_maintenance_run(&run).expect("record");
+        if i == 0 {
+            f.vault
+                .record_organized_turns(session, std::slice::from_ref(&turn))
+                .expect("organized");
+        }
         ids.push(run.run_id);
     }
     let files = std::fs::read_dir(f.temp.path().join("cache/memory.records/maintenance"))
@@ -102,4 +115,34 @@ fn only_a_bounded_number_of_finished_runs_stays_on_disk() {
     assert!(f.vault.maintenance_run(&ids[0]).expect("oldest").is_none());
     f.vault.rebuild().expect("rebuild still succeeds");
     assert_eq!(f.vault.maintenance_runs(runtime).expect("rebuilt list")[0].run_id, ids[259]);
+    assert_eq!(
+        f.vault.organized_turns(session).expect("independent table").get(&turn.turn_id),
+        Some(&turn)
+    );
+}
+
+#[test]
+fn an_organized_session_table_spanning_pages_remains_idempotent() {
+    let f = Fixture::project();
+    let session = SessionId::new();
+    let turns = (0..2_001)
+        .map(|i| OrganizedTurn {
+            turn_id: TurnTaskId::new(),
+            request_hash: ContentHash::blake3(format!("request {i}").as_bytes()),
+            answer_hash: ContentHash::blake3(format!("answer {i}").as_bytes()),
+        })
+        .collect::<Vec<_>>();
+    f.vault.record_organized_turns(session, &turns).expect("persist across pages");
+    f.vault.record_organized_turns(session, &turns).expect("same receipts are idempotent");
+    let records = f.temp.path().join("cache/memory.records/organized");
+    let pages = std::fs::read_dir(records)
+        .expect("table")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("page entries");
+    assert_eq!(pages.len(), 2);
+    assert!(pages.iter().all(|p| p.metadata().expect("page").len() <= 1024 * 1024));
+    let known = f.vault.organized_turns(session).expect("whole table");
+    assert_eq!(known.len(), turns.len());
+    assert!(turns.iter().all(|source| known.get(&source.turn_id) == Some(source)));
+    assert!(f.vault.organized_turns(SessionId::new()).expect("other session").is_empty());
 }

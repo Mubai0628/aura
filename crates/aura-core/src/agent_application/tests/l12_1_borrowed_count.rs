@@ -1,5 +1,6 @@
 //! A new conversation's first request is counted at the rate its model's provider counted another
-//! conversation at, instead of a token a byte; a different provider's count is not borrowed.
+//! conversation at, instead of by the local reference estimate alone; a different provider's count
+//! is not borrowed.
 use super::l10_15_compaction::{first_request_tokens, start};
 use super::*;
 
@@ -18,11 +19,12 @@ async fn answered(
 #[tokio::test]
 async fn a_new_conversation_borrows_the_same_models_count_from_another_conversation() {
     let host = crate::r03_tests::Fixture::new();
+    // The provider counts a request well below the reference estimate, so a borrowed count shows
+    // against that estimate. Only reference estimates are calibrated: a bound such as a byte count
+    // is kept as it is.
     let provider = Provider::scenario(Scenario::PlainMeasured).await;
     let runtime = host.start().await;
     let model = profile(&runtime, &provider.url).await;
-    // A request no count covers goes byte for byte here, so a borrowed count shows against bytes.
-    count_by_bytes(model);
     let root = host.root.path().join("borrowed-count-workspace");
     std::fs::create_dir(&root).expect("workspace folder");
     let created = crate::r03_tests::success(
@@ -35,19 +37,21 @@ async fn a_new_conversation_borrows_the_same_models_count_from_another_conversat
         serde_json::from_value(created["workspace"].clone()).expect("workspace");
     let workspace = workspace.workspace_id;
     let first = answered(&runtime, workspace, model, "AURA-L121-FIRST: answer briefly").await;
-    let bytes = first_request_tokens(&runtime, first).await;
+    let estimated = first_request_tokens(&runtime, first).await;
     let second = answered(&runtime, workspace, model, "AURA-L121-AGAIN: answer briefly").await;
     let borrowed = first_request_tokens(&runtime, second).await;
-    assert!(
-        borrowed < bytes / 2,
-        "counted near the provider's rate: {borrowed} for a request of about {bytes} bytes"
-    );
     let elsewhere = profile_after_existing(&runtime, &provider.url).await;
-    count_by_bytes(elsewhere);
     let third = answered(&runtime, workspace, elsewhere, "AURA-L121-OTHER: answer briefly").await;
     let unborrowed = first_request_tokens(&runtime, third).await;
+    println!(
+        "first requests: {estimated} estimated, {borrowed} borrowed, {unborrowed} not borrowed"
+    );
     assert!(
-        unborrowed > bytes / 2,
-        "another provider's count is not borrowed: {unborrowed} for about {bytes} bytes"
+        borrowed < estimated - 4_096,
+        "counted near the provider's rate: {borrowed}, against {estimated} by the reference estimate"
+    );
+    assert!(
+        unborrowed > estimated - 4_096,
+        "another provider's count is not borrowed: {unborrowed}, against {estimated} estimated"
     );
 }

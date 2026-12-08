@@ -150,14 +150,10 @@ test('L10.8 文件: the file the model wrote opens from its row in the conversat
     await finished(page, session);
     expect(await readFile(join(work, 'hello.md'), 'utf8')).toContain('你好');
     await page.locator('.session-row').first().click();
-    // A finished turn folds its process behind its status line; open the turn, then its
-    // process section if that is closed.
+    // A finished turn folds its process behind its status line; its one call then shows as it is.
     const turn = page.locator('.agent-turn-toggle').first();
     await expect(turn).toBeVisible();
     if ((await turn.getAttribute('aria-expanded')) === 'false') await turn.click();
-    const process = page.locator('.agent-process-toggle').first();
-    await expect(process).toBeVisible();
-    if ((await process.getAttribute('aria-expanded')) === 'false') await process.click();
     await page.getByRole('button', { name: '打开 hello.md', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'hello.md' })).toHaveAttribute(
       'aria-selected',

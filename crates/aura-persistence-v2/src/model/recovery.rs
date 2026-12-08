@@ -3,6 +3,7 @@
 use super::*;
 use aura_domain_common::*;
 use aura_model_domain::*;
+use aura_persistence_core::event;
 
 pub(crate) fn interrupt_run(
     tx: &Transaction<'_>,
@@ -28,7 +29,9 @@ pub(crate) fn interrupt_run(
     for (id, snapshot_id) in rows {
         let id = id.parse().map_err(|_| Error::Conflict)?;
         let snapshot_id = snapshot_id.parse().map_err(|_| Error::Conflict)?;
-        let old = agent_transport::attempt(tx, id)?;
+        let stored =
+            evidence::transport::read(tx, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        let old = &stored.value;
         if matches!(
             old.state,
             TransportAttemptState::Completed
@@ -78,8 +81,7 @@ pub(crate) fn interrupt_run(
         next.failure_id = Some(failure.id);
         // This is a Recovery authority transition, deliberately separate from
         // the ordinary transport state machine and its active-Step precondition.
-        record::changed(tx.execute("UPDATE transport_attempts SET state=?2,revision=revision+1,payload=?3 WHERE id=?1 AND snapshot_id=?4 AND payload=?5",
-            params![id.to_string(), record::encode(&next.state)?, record::encode(&next)?, frozen.id.to_string(), record::encode(&old)?])?)?;
+        evidence::transport::update(tx, &stored, &next)?;
         // The transport's whole record is its row, updated above; its event says only how it moved.
         for (kind, version, payload) in [
             ("model.failure", 1, serde_json::to_value(&failure)?),

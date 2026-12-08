@@ -68,3 +68,29 @@ fn an_unexpected_field_is_answered_with_the_fields_the_schema_takes() {
     }
     assert!(!message.contains("game/index.html"), "values never enter feedback: {message}");
 }
+
+#[test]
+fn byte_paging_feedback_maps_common_offset_and_limit_aliases() {
+    let schema = CanonicalJsonSchemaDocumentV1::new(json!({
+        "type":"object", "additionalProperties":false,
+        "properties":{"offset_bytes":{"type":"integer"},"max_bytes":{"type":"integer"}}
+    }))
+    .expect("input schema");
+    let validator = CompiledToolSchemaV1::compile(&schema).expect("byte pagination");
+    for (wrong, correct) in [
+        ("offset_chars", "offset_bytes"),
+        ("max_chars", "max_bytes"),
+        ("offset", "offset_bytes"),
+        ("limit", "max_bytes"),
+    ] {
+        let report = serde_json::to_value(validator.validate(&json!({(wrong): 123456789})))
+            .expect("feedback");
+        let message = report["errors"][0]["issue_kind"].as_str().expect("validation message");
+        assert!(
+            message.contains(&format!("use \u{60}{correct}\u{60} for \u{60}{wrong}\u{60}")),
+            "{message}"
+        );
+        assert!(message.contains("bytes"), "{message}");
+        assert!(!message.contains("123456789"), "argument values stay private");
+    }
+}

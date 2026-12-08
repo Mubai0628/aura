@@ -120,6 +120,30 @@ fn no_response_tells_the_model_not_to_decide_and_to_carry_on() {
 }
 
 #[test]
+fn related_material_reads_only_the_users_own_words_in_a_reply() {
+    let reply =
+        |values| query_reply(UserQueryId::new(), &input(), &answers(values), &Default::default());
+    let chosen = reply([
+        QueryAnswerValue::Choices { ids: vec!["minimal".into()] },
+        QueryAnswerValue::Custom { text: "先别提交".into() },
+    ]);
+    assert_eq!(query_reply_words(&chosen).as_deref(), Some("创建最小 AGENTS.md\n先别提交"));
+    for silent in [
+        [QueryAnswerValue::Declined, QueryAnswerValue::Declined],
+        [QueryAnswerValue::NoResponse, QueryAnswerValue::NoResponse],
+        [
+            QueryAnswerValue::Choices { ids: vec!["unknown".into()] },
+            QueryAnswerValue::Confirm { accepted: true },
+        ],
+    ] {
+        let text = reply(silent);
+        assert_eq!(query_reply_words(&text).as_deref(), Some(""), "{text}");
+    }
+    assert_eq!(query_reply_words("题名规范是什么？"), None);
+    assert_eq!(query_reply_words("{\"query_reply\":"), None);
+}
+
+#[test]
 fn a_question_left_alone_ends_after_its_idle_time_and_its_countdown() {
     assert_eq!(QUERY_IDLE_SECONDS, 30);
     assert_eq!(QUERY_COUNTDOWN_SECONDS, 30);

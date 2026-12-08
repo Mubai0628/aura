@@ -1,7 +1,7 @@
 import type { AgentToolActivityEntry } from '@aura/contracts/generated';
 import { ExpandIcon, ToolIcon } from '../tool-icon';
-import { toolStateIcon, toolTypeIcon } from '../tool-icon-map';
-import { ToolActivity } from './ToolActivity';
+import { toolTypeIcon } from '../tool-icon-map';
+import { ToolActivity, ToolState } from './ToolActivity';
 import type { ToolCallGroup } from './tool-call-group';
 import { useDisclosureOpen } from './disclosure-open';
 
@@ -31,13 +31,7 @@ export function ToolCallRun({
           <span className="agent-tool-title" title={group.displayName}>
             {group.title || group.displayName}
           </span>
-          <span className="agent-tool-state" data-tone={group.tone}>
-            <ToolIcon name={toolStateIcon(group.tone)} size={14} />
-            {group.state} · {group.callIds.length} 次
-          </span>
-          <span className="agent-tool-chevron" aria-hidden="true">
-            <ExpandIcon open={open} />
-          </span>
+          <ToolState text={group.state} times={group.callIds.length} tone={group.tone} />
           {targets.length > 0 ? (
             <span className="agent-tool-targets">
               {targets.map(({ id, target }) => (
@@ -47,6 +41,9 @@ export function ToolCallRun({
               ))}
             </span>
           ) : null}
+          <span className="agent-tool-chevron" aria-hidden="true">
+            <ExpandIcon open={open} />
+          </span>
         </span>
       </summary>
       <div className="agent-tool-group-members">

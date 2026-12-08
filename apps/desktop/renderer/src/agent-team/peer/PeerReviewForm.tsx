@@ -3,10 +3,12 @@ import { useId, useState } from 'react';
 export function PeerReviewForm({
   original,
   busy,
+  onRefuse,
   onRelease,
 }: {
   original: string;
   busy: boolean;
+  onRefuse: () => void;
   onRelease: (text: string | null) => void;
 }) {
   const id = useId();
@@ -14,15 +16,15 @@ export function PeerReviewForm({
   const invalid = !revised.trim();
   return (
     <form
+      className="peer-review-form"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
         if (!busy && !invalid) onRelease(revised === original ? null : revised);
       }}
     >
-      <label htmlFor={id}>接收内容</label>
       <textarea
-        id={id}
+        aria-label="接收内容"
         value={revised}
         maxLength={8000}
         aria-required="true"
@@ -35,9 +37,14 @@ export function PeerReviewForm({
           请输入接收内容。
         </p>
       ) : null}
-      <button className="button is-primary is-small" type="submit" disabled={busy || invalid}>
-        确认放行
-      </button>
+      <div>
+        <button className="button is-primary" type="submit" disabled={busy || invalid}>
+          确认放行
+        </button>
+        <button className="button is-ghost" type="button" disabled={busy} onClick={onRefuse}>
+          拒绝投递
+        </button>
+      </div>
     </form>
   );
 }

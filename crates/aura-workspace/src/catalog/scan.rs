@@ -91,16 +91,6 @@ pub struct DecodedText {
 pub(crate) struct CatalogState {
     pub(crate) entries: BTreeMap<WorkspacePath, CatalogEntry>,
     pub(crate) partitions: Vec<CatalogPartitionSummary>,
-    /// Paths whose text the durable index really holds.
-    ///
-    /// Loaded with the catalog, because "every fact matches" is not the same claim as
-    /// "the text is there": a path whose text row was dropped by a repair has to be
-    /// written again even though nothing about the file changed.
-    pub(crate) indexed_paths: BTreeSet<WorkspacePath>,
-    /// Whether [`Self::indexed_paths`] was loaded from the durable index.
-    ///
-    /// A catalog opened without it must not treat every path as missing its text.
-    pub(crate) text_rows_known: bool,
     pub(crate) recent_use: HashMap<WorkspacePath, u64>,
     pub(crate) revision: Revision,
     pub(crate) watch_directories: Vec<PathBuf>,
@@ -114,8 +104,6 @@ impl Default for CatalogState {
         Self {
             entries: BTreeMap::new(),
             partitions: Vec::new(),
-            indexed_paths: BTreeSet::new(),
-            text_rows_known: false,
             recent_use: HashMap::new(),
             revision: Revision::new(0),
             watch_directories: Vec::new(),
@@ -183,7 +171,7 @@ impl std::fmt::Debug for CatalogCommitHold {
 /// milliseconds only: no path, no entry content, no workspace identity.
 ///
 /// This is the attribution a cold start needs when the store is large: the
-/// persisted loads, the unproven-text repair and the resulting catalog size
+/// persisted loads and the resulting catalog size
 /// are separate numbers, so "the open was slow" says which one was slow.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize)]
 pub struct CatalogOpenReport {
@@ -191,12 +179,6 @@ pub struct CatalogOpenReport {
     pub load_ms: u64,
     /// Loading the recent-use index.
     pub recent_use_ms: u64,
-    /// Loading the set of paths whose text is indexed.
-    pub content_paths_ms: u64,
-    /// Re-reading files whose indexed text was unproven.
-    pub repair_ms: u64,
-    /// Files that repair pass re-read.
-    pub repaired_paths: u64,
     /// Catalog entries and partitions loaded.
     pub entries: u64,
     pub partitions: u64,
@@ -213,16 +195,6 @@ fn elapsed_ms(started: std::time::Instant) -> u64 {
 /// pathological case without turning the recovery path into "either succeed or fail" on
 /// the first contention.
 const MAX_REBUILD_ATTEMPTS: usize = 2;
-
-/// The paths whose text a whole-set replacement really wrote.
-///
-/// `replace_workspace_catalog` inserts a text row exactly for the entries that carry
-/// content, so the set is derived from the same values the write used instead of being
-/// read back afterwards — which also removes a database read that could otherwise observe
-/// another instance's commit.
-pub(crate) fn text_holding_paths(entries: &[CatalogEntryRecord]) -> BTreeSet<WorkspacePath> {
-    entries.iter().filter(|entry| entry.content.is_some()).map(|entry| entry.path.clone()).collect()
-}
 
 impl PathCatalog {
     pub fn open(
@@ -244,13 +216,6 @@ impl PathCatalog {
         let started = std::time::Instant::now();
         let recent_use = persistence.load_path_recent_use(workspace_id)?.into_iter().collect();
         open_report.recent_use_ms = elapsed_ms(started);
-        let started = std::time::Instant::now();
-        let indexed_paths = if unfinished {
-            Default::default()
-        } else {
-            persistence.workspace_content_paths(workspace_id)?.into_iter().collect()
-        };
-        open_report.content_paths_ms = elapsed_ms(started);
         let entries: BTreeMap<_, _> =
             entries.into_iter().map(|entry| (entry.path.clone(), catalog_entry(entry))).collect();
         open_report.entries = entries.len() as u64;
@@ -260,14 +225,12 @@ impl PathCatalog {
         // an instance that cannot claim must not exist, or its later commits would be
         // refused for a reason nobody recorded.
         let instance_seq = persistence.claim_workspace_catalog_instance(workspace_id)?;
-        let mut catalog = Self {
+        Ok(Self {
             options,
             persistence,
             state: RwLock::new(CatalogState {
                 entries,
                 partitions,
-                indexed_paths,
-                text_rows_known: true,
                 recent_use,
                 revision,
                 watch_directories: Vec::new(),
@@ -283,12 +246,7 @@ impl PathCatalog {
             commit_hold: Mutex::new(None),
             open_report,
             build: super::build::CatalogBuild::ready(),
-        };
-        let started = std::time::Instant::now();
-        let repaired = catalog.repair_unproven_text()?;
-        catalog.open_report.repair_ms = elapsed_ms(started);
-        catalog.open_report.repaired_paths = repaired;
-        Ok(catalog)
+        })
     }
 
     /// The measured cost of the open that built this catalog.
@@ -360,67 +318,13 @@ impl PathCatalog {
     pub(crate) fn restore_committed_view(&self) -> Result<Revision, WorkspaceError> {
         let (entries, partitions, revision) =
             self.persistence.load_workspace_catalog(self.workspace_id)?;
-        let indexed_paths =
-            self.persistence.workspace_content_paths(self.workspace_id)?.into_iter().collect();
         let mut state =
             self.state.write().map_err(|_| WorkspaceError::LockPoisoned("path catalog"))?;
         state.entries =
             entries.into_iter().map(|entry| (entry.path.clone(), catalog_entry(entry))).collect();
         state.partitions = partitions.into_iter().map(partition_summary).collect();
-        state.indexed_paths = indexed_paths;
-        state.text_rows_known = true;
         state.revision = revision;
         Ok(revision)
-    }
-
-    /// Re-reads every path whose indexed text could not be adopted.
-    ///
-    /// An upgrade can leave a path with several generations of text and no way to tell
-    /// which is current — the text index carries no digest of the file's bytes. The
-    /// migration drops those rows and marks the path instead of guessing, and this is
-    /// where the guess is replaced by a fact: the file is read, exactly as any other
-    /// change to it would be.
-    ///
-    /// The mark is settled by the same transaction that commits the re-read, never
-    /// ahead of it: a path whose text is written, or whose file is gone, gives up its
-    /// mark only when that conclusion commits, while a file whose text still cannot
-    /// be established keeps its mark. A repair whose write fails therefore returns
-    /// the persistence error from opening the catalog, with every mark exactly as it
-    /// was, and the next open tries again — a path is never called indexed while its
-    /// text was never established.
-    ///
-    /// The resolver comes from the persisted workspace, so the repair cannot read
-    /// anything this workspace was not already allowed to read.
-    ///
-    /// Returns how many marked paths the repair re-read, so the open can report
-    /// it; zero when no marks were pending.
-    fn repair_unproven_text(&self) -> Result<u64, WorkspaceError> {
-        let paths = self.persistence.workspace_content_rebuild_paths(self.workspace_id)?;
-        if paths.is_empty() {
-            return Ok(0);
-        }
-        let workspace = self.persistence.workspace(self.workspace_id)?;
-        let resolver = SecurePathResolver::from_workspace(&workspace)?;
-        let repair_count = paths.len();
-        let changes = paths
-            .iter()
-            .map(|path| (path.clone(), crate::catalog::CatalogChange::Changed))
-            .collect::<Vec<_>>();
-        self.apply_changes(
-            &resolver,
-            crate::catalog::CatalogUpdate {
-                inputs: changes.len(),
-                writes_missing_text: true,
-                repaired_paths: paths.clone(),
-                ..crate::catalog::CatalogUpdate::new(
-                    changes,
-                    format!("content-index-repair:{repair_count}"),
-                )
-            },
-            &self.options,
-            CorrelationId::new(),
-        )?;
-        Ok(repair_count as u64)
     }
 
     /// Re-reads the whole workspace and publishes it as the index.
@@ -448,8 +352,6 @@ impl PathCatalog {
             // the moment it started and nothing else.
             let baseline = self.published_revision()?;
             let scan = scan_workspace(resolver, &self.options)?;
-            // Which paths hold text after this replacement, from the records the write takes.
-            let indexed_paths = text_holding_paths(&scan.persisted_entries);
             // The plan is complete and nothing has been validated or written: this is the
             // point a test parks to observe what a commit does with a plan that another
             // writer has already overtaken.
@@ -496,8 +398,6 @@ impl PathCatalog {
             state.partitions = scan.partitions;
             state.revision = revision;
             state.watch_directories = scan.watch_directories;
-            state.indexed_paths = indexed_paths;
-            state.text_rows_known = true;
             return Ok(revision);
         }
         Err(WorkspaceError::CatalogPlanSuperseded { replans: MAX_REBUILD_ATTEMPTS })
@@ -767,9 +667,8 @@ pub(crate) struct PendingEntry {
     pub(crate) listed: bool,
 }
 
-/// Loads text content and its hash for one pending entry when the partition is
-/// fully indexed and the file is within the per-file index budget. Shared by the
-/// first full scan and every incremental rescan so both produce identical facts.
+/// Loads the encoding and digest for one pending entry within the index budget.
+/// Full and incremental scans publish the same catalog facts.
 pub(crate) fn hydrate_entry(
     resolver: &SecurePathResolver,
     options: &CatalogOptions,
@@ -779,7 +678,6 @@ pub(crate) fn hydrate_entry(
     entry.listed = false;
     entry.record.content_hash = None;
     entry.record.text_encoding = None;
-    entry.record.content = None;
     entry.record.change_usn = None;
     if !wants_text(entry, options, full_text_partition) {
         return Ok(());
@@ -807,17 +705,15 @@ pub(crate) fn wants_text(
         && entry.record.byte_length.is_some_and(|size| size <= options.max_index_file_bytes)
 }
 
-/// Adopt bytes that were just read from this entry's file: the digest, the
-/// encoding and the text, in exactly the shape a full scan produces.
+/// Adopt the digest and encoding from a verified read of this entry's file.
 ///
 /// Shared so a read through the change witness stores the same facts as a read
 /// through the resolver — only the handle differs, and it is the handle that
 /// decides whether the store also carries a proof.
 pub(crate) fn adopt_text(entry: &mut PendingEntry, bytes: &[u8]) {
-    if let Ok(decoded) = decode_text(bytes) {
+    if let Some(encoding) = catalog_encoding(bytes) {
         entry.record.content_hash = Some(ContentHash::blake3(bytes));
-        entry.record.text_encoding = Some(decoded.encoding);
-        entry.record.content = Some(decoded.text);
+        entry.record.text_encoding = Some(encoding);
     }
 }
 
@@ -1166,7 +1062,6 @@ pub(super) fn build_entry(
             generated,
             hidden_from_search,
             reparse_tag: info.is_reparse_point.then_some(info.reparse_tag),
-            content: None,
             // A directory listing is metadata only: it proves nothing about the
             // file's content, so it carries no change generation. The identity is
             // recorded because the listing already resolved it, and a later open
@@ -1316,29 +1211,35 @@ pub(crate) fn is_generated_path(path: &WorkspacePath) -> bool {
     })
 }
 
+fn unicode_encoding(bytes: &[u8]) -> TextEncoding {
+    if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+        TextEncoding::Utf8Bom
+    } else if bytes.starts_with(&[0xff, 0xfe]) {
+        TextEncoding::Utf16Le
+    } else if bytes.starts_with(&[0xfe, 0xff]) {
+        TextEncoding::Utf16Be
+    } else {
+        TextEncoding::Utf8
+    }
+}
+
+fn catalog_encoding(bytes: &[u8]) -> Option<TextEncoding> {
+    let encoding = unicode_encoding(bytes);
+    let valid = match encoding {
+        TextEncoding::Utf8 => std::str::from_utf8(bytes).is_ok(),
+        TextEncoding::Utf8Bom => std::str::from_utf8(&bytes[3..]).is_ok(),
+        TextEncoding::Utf16Le | TextEncoding::Utf16Be => {
+            bytes.len().is_multiple_of(2)
+                && char::decode_utf16(utf16_units(&bytes[2..], encoding == TextEncoding::Utf16Le))
+                    .all(|value| value.is_ok())
+        }
+        TextEncoding::Windows1252 => false,
+    };
+    valid.then_some(encoding)
+}
+
 pub fn decode_text(bytes: &[u8]) -> Result<DecodedText, WorkspaceError> {
-    if let Some(payload) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
-        let text = std::str::from_utf8(payload).map_err(|_| ambiguous_encoding(bytes))?;
-        return Ok(DecodedText {
-            text: text.to_owned(),
-            encoding: TextEncoding::Utf8Bom,
-            line_ending: detect_line_ending(text),
-        });
-    }
-    if let Some(payload) = bytes.strip_prefix(&[0xff, 0xfe]) {
-        return decode_utf16(payload, true);
-    }
-    if let Some(payload) = bytes.strip_prefix(&[0xfe, 0xff]) {
-        return decode_utf16(payload, false);
-    }
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        return Ok(DecodedText {
-            text: text.to_owned(),
-            encoding: TextEncoding::Utf8,
-            line_ending: detect_line_ending(text),
-        });
-    }
-    Err(ambiguous_encoding(bytes))
+    decode_text_with_encoding(bytes, unicode_encoding(bytes))
 }
 
 pub fn decode_text_with_encoding(
@@ -1409,21 +1310,22 @@ fn decode_utf16(bytes: &[u8], little_endian: bool) -> Result<DecodedText, Worksp
     if !bytes.len().is_multiple_of(2) {
         return Err(ambiguous_encoding(bytes));
     }
-    let units = bytes
-        .chunks_exact(2)
-        .map(|pair| {
-            if little_endian {
-                u16::from_le_bytes([pair[0], pair[1]])
-            } else {
-                u16::from_be_bytes([pair[0], pair[1]])
-            }
-        })
-        .collect::<Vec<_>>();
+    let units = utf16_units(bytes, little_endian).collect::<Vec<_>>();
     let text = String::from_utf16(&units).map_err(|_| ambiguous_encoding(bytes))?;
     Ok(DecodedText {
         line_ending: detect_line_ending(&text),
         text,
         encoding: if little_endian { TextEncoding::Utf16Le } else { TextEncoding::Utf16Be },
+    })
+}
+
+fn utf16_units(bytes: &[u8], little_endian: bool) -> impl Iterator<Item = u16> {
+    bytes.chunks_exact(2).map(move |pair| {
+        if little_endian {
+            u16::from_le_bytes([pair[0], pair[1]])
+        } else {
+            u16::from_be_bytes([pair[0], pair[1]])
+        }
     })
 }
 
@@ -1686,10 +1588,8 @@ impl CatalogEntry {
         }
     }
 
-    /// Converts an in-memory entry back into the persisted record shape. The
-    /// caller supplies the text index content because it belongs to the scan that
-    /// produced the entry, not to the entry itself.
-    pub(crate) fn to_record(&self, content: Option<String>) -> CatalogEntryRecord {
+    /// Converts an in-memory entry back into the persisted record shape.
+    pub(crate) fn to_record(&self) -> CatalogEntryRecord {
         CatalogEntryRecord {
             path: self.path.clone(),
             parent_path: self.parent_path.clone(),
@@ -1704,7 +1604,6 @@ impl CatalogEntry {
             generated: self.generated,
             hidden_from_search: self.hidden_from_search,
             reparse_tag: self.reparse_tag,
-            content,
             change_usn: self.change_usn,
             volume_serial: self.volume_serial.clone(),
             file_id: self.file_id.clone(),
@@ -1914,8 +1813,6 @@ mod tests {
                 &resolver,
                 CatalogUpdate {
                     inputs: 1,
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes: vec![(
                         WorkspacePath::parse("src").expect("path"),
                         CatalogChange::DirectoryRescanned,
@@ -1980,8 +1877,6 @@ mod tests {
         std::fs::remove_dir_all(workspace.path().join("pkg")).expect("delete pkg");
         let update = |reason: &str| CatalogUpdate {
             inputs: 1,
-            writes_missing_text: false,
-            repaired_paths: Vec::new(),
             changes: vec![
                 (WorkspacePath::parse("pkg").expect("path"), CatalogChange::Removed),
                 (WorkspacePath::parse("pkg").expect("path"), CatalogChange::Removed),
@@ -2034,8 +1929,6 @@ mod tests {
                 &resolver,
                 CatalogUpdate {
                     inputs: 1,
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes: vec![(
                         WorkspacePath::parse(".").expect("root"),
                         CatalogChange::DirectoryRescanned,
@@ -2070,8 +1963,6 @@ mod tests {
                 &resolver,
                 CatalogUpdate {
                     inputs: 1,
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes: vec![(
                         WorkspacePath::parse(".").expect("root"),
                         CatalogChange::DirectoryRescanned,
@@ -2298,8 +2189,6 @@ mod tests {
                 &resolver,
                 CatalogUpdate {
                     inputs: 1,
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes: vec![(
                         WorkspacePath::parse("beta").expect("beta"),
                         CatalogChange::DirectoryRescanned,
@@ -2327,8 +2216,6 @@ mod tests {
                 &resolver,
                 CatalogUpdate {
                     inputs: 1,
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes: vec![(
                         WorkspacePath::parse("alpha").expect("alpha"),
                         CatalogChange::DirectoryRescanned,

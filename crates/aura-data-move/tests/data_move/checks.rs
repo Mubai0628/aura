@@ -203,9 +203,10 @@ fn a_location_longer_than_the_deepest_data_allows_is_refused_with_the_limit() {
 
     // Data deeper than Aura writes lowers the limit for this move.
     write(&profile.default_place().data_root.join(format!("deeper/{}", "x".repeat(190))), b"x");
-    let chosen = drive.path().join("d".repeat(60 - base - 1));
+    let length = 60.max(base + 2);
+    let chosen = drive.path().join("d".repeat(length - base - 1));
     let refusals = checked(&profile, Choice::Folder(chosen)).unwrap_err();
-    assert_eq!(refusals, [Refusal::TooLong { length: 60, most: 259 - 1 - 5 - 197 }]);
+    assert_eq!(refusals, [Refusal::TooLong { length, most: 259 - 1 - 5 - 197 }]);
 }
 
 #[test]

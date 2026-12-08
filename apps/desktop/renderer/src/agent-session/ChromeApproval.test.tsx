@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { ApprovalPanel } from './ApprovalPanel';
+import { approvalDetails } from './approval-test';
 
 afterEach(cleanup);
 
@@ -63,11 +64,13 @@ test('acting in a shared tab in ReadOnly names the tab and site, and may cover t
     ['allow_once', 'allow_for_current_turn', 'deny'],
   );
   render(<ApprovalPanel sessionId="ses" approvalId="apr" onChanged={() => undefined} />);
-  const facts = await screen.findByRole('region', { name: 'Chrome 操作' });
-  expect(screen.getByText('在 Chrome 中点击')).toBeTruthy();
-  expect(facts.textContent).toContain('t1');
-  expect(facts.textContent).toContain('https://shop.example');
-  expect(facts.textContent).toContain('敏感操作仍会每次询问');
+  expect(await screen.findByText('在 Chrome 中点击')).toBeTruthy();
+  expect(screen.getByText('https://shop.example').tagName).toBe('CODE');
+  expect(await approvalDetails()).toMatchObject({
+    标签页: 't1',
+    网站: 'https://shop.example',
+    本轮允许: '只含这个共享里的读取和操作，敏感操作仍会每次询问',
+  });
   expect(screen.queryByRole('alert')).toBeNull();
   expect(choices()).toEqual(['仅此一次', '本轮允许', '拒绝']);
 });
@@ -93,7 +96,9 @@ test('a site not confirmed yet is named first and may be allowed for the session
   render(<ApprovalPanel sessionId="ses" approvalId="apr" onChanged={() => undefined} />);
   const alert = await screen.findByRole('alert');
   expect(alert.textContent).toContain('https://pay.example 是本会话还没有确认过的站点');
-  expect(screen.getByText('（尚未确认）')).toBeTruthy();
+  expect((await approvalDetails()).网站).toBe('https://pay.example（尚未确认）');
   expect(choices()).toEqual(['仅此一次', '本会话允许此站点', '拒绝']);
-  expect(screen.queryByText(/「本会话允许」只覆盖这一类操作/u)).toBeNull();
+  expect(
+    screen.getByRole('button', { name: '本会话允许此站点' }).getAttribute('aria-description'),
+  ).toBe('本会话不再为这个网站询问，敏感操作除外');
 });

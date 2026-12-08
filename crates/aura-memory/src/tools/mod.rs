@@ -32,12 +32,17 @@ impl MemoryService {
         match action {
             "memory.search" => {
                 let i: MemorySearchInput = decode(input)?;
-                encode(&vault.search(&MemorySearch {
+                let request = MemorySearch {
                     query: i.query,
                     category: i.category,
                     limit: i.limit,
                     include_inactive: i.include_inactive,
-                })?)
+                };
+                if request.include_inactive {
+                    encode(&crate::recall::history::search(&vault, &request)?)
+                } else {
+                    encode(&vault.search(&request)?)
+                }
             }
             "memory.read" => {
                 let i: MemoryReadInput = decode(input)?;
@@ -112,8 +117,17 @@ fn committed(
     vault: &Arc<Vault>,
     writes: &[MemoryWrite],
     actor: &WriteActor,
+    structured_evidence_issues: Vec<StructuredEvidenceIssue>,
 ) -> MemoryResult<Value> {
     let hashes = vault.write(writes, actor)?;
+    written(vault, writes, hashes, structured_evidence_issues)
+}
+fn written(
+    vault: &Arc<Vault>,
+    writes: &[MemoryWrite],
+    hashes: Vec<String>,
+    structured_evidence_issues: Vec<StructuredEvidenceIssue>,
+) -> MemoryResult<Value> {
     let entries = writes
         .iter()
         .zip(hashes)
@@ -125,5 +139,5 @@ fn committed(
             hash,
         })
         .collect();
-    encode(&MemoryMutationResult { entries })
+    encode(&MemoryStructuredMutationResult { entries, structured_evidence_issues })
 }

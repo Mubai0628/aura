@@ -94,7 +94,7 @@ export function useTerminalOpening(
           ...idle,
           error: userMessage(
             result.error,
-            '终端没有打开：Aura 没能启动所选的终端程序（可能没有安装、被安全软件拦截，或服务正在重启）。可以再打开一次，或到 设置 → 环境 → 默认终端 换一个。',
+            '终端没有打开：Aura 没能启动所选的终端程序（可能没有安装、被安全软件拦截，或服务正在重启）。可以再打开一次，或到 设置 → 通用 → 默认终端 换一个。',
           ),
         });
       return 'failed';

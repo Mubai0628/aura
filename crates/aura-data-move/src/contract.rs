@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub struct StorageOverview {
     /// The data's folder: the one it was moved to, or the default data folder.
     pub data: StoragePlace,
+    /// What the data takes by what it is for, every kind once; together `data.bytes`.
+    pub uses: Vec<StorageUse>,
     /// The data is in a folder the user chose rather than at the default places.
     pub data_moved: bool,
     /// The installation's folder; absent in a development run.
@@ -24,8 +26,39 @@ pub struct StorageOverview {
 #[serde(deny_unknown_fields)]
 pub struct StoragePlace {
     pub path: String,
-    /// What a move would copy from it, or what the folder holds, in bytes.
+    /// What it takes on disk, in bytes.
     pub bytes: u64,
+    /// The room left on its disk, in bytes; absent when the disk does not say.
+    pub free: Option<u64>,
+}
+
+/// What one kind of data takes on disk.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StorageUse {
+    pub kind: StorageUseKind,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageUseKind {
+    /// The sessions' store with the workspace index, messages and attachments.
+    Sessions,
+    /// What runs did: the execution store and the objects it keeps.
+    Execution,
+    /// Copies made before updates and the settings' earlier versions.
+    Backups,
+    /// Notes, their records and the local model that reads them.
+    Memory,
+    /// The window's profile and the built-in browser's.
+    Window,
+    /// Worktrees kept with the data.
+    Worktrees,
+    /// Plugins, Skills, tools, MCP servers and Hooks.
+    Extensions,
+    /// Logs and the rest.
+    Other,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

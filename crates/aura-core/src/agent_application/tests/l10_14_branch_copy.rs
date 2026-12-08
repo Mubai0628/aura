@@ -1,5 +1,6 @@
 //! A long conversation's branch opens with its newest
-//! turns while the older ones follow, and in the end it is sent exactly its source's history.
+//! turns while the older ones follow, and in the end it is sent exactly its source's history,
+//! with the task state of its own conversation.
 use super::*;
 use crate::agent_application::branch::FIRST_TURNS;
 
@@ -64,4 +65,5 @@ async fn a_long_conversation_opens_its_branch_with_its_newest_turns_and_the_rest
     let sent = requests(&provider);
     let [.., in_branch, in_source] = sent.as_slice() else { panic!("two continuations") };
     assert_eq!(history_part(in_branch), history_part(in_source));
+    assert_own_states(in_branch, branch_id, in_source, source);
 }

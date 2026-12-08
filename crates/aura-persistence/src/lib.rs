@@ -32,6 +32,7 @@ mod model_projection_fixture;
 mod model_runtime;
 mod mutation_journal;
 mod projection_latest;
+mod projection_retention;
 mod read_pool;
 mod registry_purge;
 mod security;

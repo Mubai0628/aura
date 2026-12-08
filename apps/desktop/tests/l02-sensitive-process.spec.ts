@@ -86,10 +86,10 @@ test('secure PS input stays out of durable data and model requests; process page
       `L02_LENGTH:${testValue.length}`,
       { timeout: 15000 },
     );
-    provider.setAction('terminal.read', { terminal_id: terminal, max_bytes: 65536 });
+    provider.setAction('terminal.read', { terminal_id: terminal, max_lines: 2000 });
     await submit(current.page, session, '读取脱敏记录');
     await finished(current.page, session);
-    expect(results.at(-1)!.outcome.payload!.value.output).toContain(
+    expect(results.at(-1)!.outcome.payload!.value.lines).toContain(
       `L02_LENGTH:${testValue.length}`,
     );
     expect(JSON.stringify(provider.requests).includes(testValue)).toBe(false);
@@ -114,23 +114,23 @@ test('secure PS input stays out of durable data and model requests; process page
     // 进程 is open already (the terminal was shown from it); show its tab again.
     await current.page.getByRole('tab', { name: '进程', exact: true }).click();
     const processes = current.page.getByRole('region', { name: '会话后台进程' });
-    await expect(processes.getByText('Shell 后台进程', { exact: true })).toBeVisible({
+    await expect(processes.getByRole('listitem', { name: 'Shell 后台进程' })).toBeVisible({
       timeout: 15000,
     });
-    await expect(processes.getByText('Agent 终端', { exact: true })).toBeVisible();
-    const shell = processes.locator('li').filter({ hasText: 'Shell 后台进程' });
+    await expect(processes.getByRole('listitem', { name: 'Agent 终端' })).toBeVisible();
+    const shell = processes.getByRole('listitem', { name: 'Shell 后台进程' });
     await shell.getByRole('button', { name: '查看输出', exact: true }).click();
     await expect(processes.getByRole('region', { name: 'Shell 执行记录' })).toContainText(
       'foreground',
     );
     await current.page.screenshot({ path: info.outputPath('processes.png') });
     await shell.getByRole('button', { name: '停止', exact: true }).click();
-    await expect(processes.getByText('Shell 后台进程', { exact: true })).toHaveCount(0, {
+    await expect(processes.getByRole('listitem', { name: 'Shell 后台进程' })).toHaveCount(0, {
       timeout: 15000,
     });
-    const agent = processes.locator('li').filter({ hasText: 'Agent 终端' });
+    const agent = processes.getByRole('listitem', { name: 'Agent 终端' });
     await agent.getByRole('button', { name: '停止', exact: true }).click();
-    await expect(processes.getByText('本会话没有仍在运行的后台进程。')).toBeVisible({
+    await expect(processes.getByText('没有后台进程')).toBeVisible({
       timeout: 15000,
     });
     expect(provider.errors).toEqual([]);

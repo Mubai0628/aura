@@ -1,6 +1,85 @@
 //! Which of the history's screenshots a request carries as the history grows.
 use super::*;
+use aura_tool_contract::{ModelVisibleToolResultOutcomeV1, ModelVisibleToolSuccessPayloadV1};
 use serde_json::json;
+
+fn projected_tool_images(
+    items: &[LogicalConversationItem],
+    previous: Option<&MediaPrefix>,
+) -> Vec<Image> {
+    let images = slots(items, &[])
+        .into_iter()
+        .flat_map(|slot| match slot {
+            Slot::User(_) => vec![],
+            Slot::Tool(images) => images,
+        })
+        .collect();
+    project_images(images, previous).0
+}
+
+fn user_image(current: bool) -> Image {
+    Image {
+        event: EventId::new(),
+        artifact: ArtifactId::new(),
+        name: "submitted.png".into(),
+        picture: Picture::User { current },
+    }
+}
+
+#[test]
+fn older_user_images_share_the_quota_while_current_ones_stay() {
+    let older = user_image(false);
+    let id = older.artifact;
+    let mut candidates = vec![older];
+    candidates.extend((0..10).map(|_| Image {
+        event: EventId::new(),
+        artifact: ArtifactId::new(),
+        name: "tool.png".into(),
+        picture: Picture::Screenshot { capture: "computer.screenshot" },
+    }));
+    candidates.extend((0..12).map(|_| user_image(true)));
+
+    let (kept, omitted) = project_images(candidates, None);
+    assert_eq!(kept.iter().filter(|image| image.picture.uses_slot()).count(), 8);
+    assert_eq!(kept.iter().filter(|image| image.picture.is_user()).count(), 12);
+    assert_eq!(omitted.len(), 3);
+    assert_eq!(omitted[0].artifact, id);
+    assert!(omitted[0].notice().contains("attach this image again"));
+}
+
+#[test]
+fn omitted_file_images_name_their_original_source_and_the_reopen_tool() {
+    let id = ArtifactId::new();
+    let first = result(
+        "fs.read",
+        json!({
+            "image_artifact_id": id, "shown_to_model": true, "path": "fixtures/reference.png",
+        }),
+        false,
+    );
+    let event = first.source_event_id();
+    let mut history = vec![first];
+    history.extend((0..10).map(|_| acted(ArtifactId::new())));
+    let all = slots(&history, &[])
+        .into_iter()
+        .flat_map(|slot| match slot {
+            Slot::User(_) => vec![],
+            Slot::Tool(images) => images,
+        })
+        .collect();
+    let (_, omitted) = project_images(all, None);
+    let mut input = aura_context_fixtures::p06_performance_preparation_input(128_000, 20)
+        .expect("preparation input");
+    input.recent_history_items = history;
+    let screenshots = Screenshots { omitted, ..Screenshots::default() };
+    let projection = screenshots.attach(&mut input, &BTreeSet::new());
+    let note = projection.notices.get(&event).expect("notice belongs to the original event");
+    assert_eq!(note.len(), 1);
+    assert!(note[0].contains("reference.png"));
+    assert!(note[0].contains(&id.to_string()));
+    assert!(note[0].contains("Use fs.read with path \"fixtures/reference.png\""));
+    assert!(!note[0].contains('\n'));
+}
 
 fn result(tool: &str, value: serde_json::Value, is_error: bool) -> LogicalConversationItem {
     let outcome = ModelVisibleToolResultOutcomeV1::Succeeded {
@@ -27,17 +106,15 @@ fn acted(id: ArtifactId) -> LogicalConversationItem {
 }
 
 fn carried(items: &[LogicalConversationItem]) -> Vec<ArtifactId> {
-    tool_images(items).into_iter().map(|image| image.artifact_id).collect()
+    projected_tool_images(items, None).into_iter().map(|image| image.artifact).collect()
 }
 
 #[test]
 fn older_screenshots_leave_the_request_three_at_a_time() {
-    let ids = (0..12).map(|_| ArtifactId::new()).collect::<Vec<_>>();
+    let ids = (0..20).map(|_| ArtifactId::new()).collect::<Vec<_>>();
     let history = ids.iter().copied().map(acted).collect::<Vec<_>>();
-    // With n screenshots, the newest ones carried: at least three, and the older ones until three
-    // more have come.
     for (count, newest) in
-        [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 3), (7, 4), (8, 5), (9, 3), (12, 3)]
+        [(1, 1), (8, 8), (9, 9), (10, 10), (11, 8), (12, 9), (13, 10), (14, 8), (20, 8)]
     {
         assert_eq!(
             carried(&history[..count]),
@@ -49,7 +126,7 @@ fn older_screenshots_leave_the_request_three_at_a_time() {
 
 #[test]
 fn a_new_screenshot_changes_the_older_part_of_the_request_once_per_three() {
-    let ids = (0..13).map(|_| ArtifactId::new()).collect::<Vec<_>>();
+    let ids = (0..20).map(|_| ArtifactId::new()).collect::<Vec<_>>();
     let mut history = Vec::new();
     let mut previous = Vec::new();
     let mut removals = Vec::new();
@@ -62,28 +139,25 @@ fn a_new_screenshot_changes_the_older_part_of_the_request_once_per_three() {
         }
         previous = now;
     }
-    assert_eq!(removals, [6, 9, 12]);
+    assert_eq!(removals, [11, 14, 17, 20]);
 }
 
 #[test]
-fn the_adopted_media_prefix_survives_append_and_keeps_compacted_images_out() {
-    let images: Vec<_> = (0..7).map(|_| ArtifactId::new()).collect();
+fn an_adopted_twenty_image_prefix_evicts_in_batches() {
+    let images: Vec<_> = (0..20).map(|_| ArtifactId::new()).collect();
     let history: Vec<_> = images.iter().copied().map(acted).collect();
     let event = |index: usize| crate::agent_application::compaction::event_id(&history[index]);
-    // The first screenshot was already left out of the adopted projection. The sixth and
-    // seventh results are new. They may join, but they cannot displace earlier visible images.
     let prefix = MediaPrefix {
-        events: (0..5).map(event).collect(),
-        attachments: (1..5).map(|index| (event(index), images[index])).collect(),
+        positions: (0..19).map(|index| ((event(index), images[index]), index)).collect(),
     };
     let selected = |items| {
         projected_tool_images(items, Some(&prefix))
             .into_iter()
-            .map(|image| image.artifact_id)
+            .map(|image| image.artifact)
             .collect::<Vec<_>>()
     };
-    assert_eq!(selected(history.as_slice()), images[1..]);
-    assert_eq!(selected(&history[3..]), images[3..]);
+    assert_eq!(selected(history.as_slice()), images[12..]);
+    assert_eq!(selected(&history[3..]), images[12..]);
 }
 
 #[test]
@@ -119,8 +193,7 @@ fn the_latest_video_frames_keep_their_place_among_many_screenshots() {
         false,
     ));
     history.extend(shots[4..].iter().copied().map(acted));
-    // Eight screenshots carry their newest five; the frames sit where their result is.
-    let expected = [&shots[3..4], &frames[..], &shots[4..]].concat();
+    let expected = [&shots[..4], &frames[..], &shots[4..]].concat();
     assert_eq!(carried(&history), expected);
 }
 
@@ -132,9 +205,9 @@ fn unread_pictures_of_the_carried_messages_are_named() {
         .expect("a preparation input");
     let message = *current_messages(&input.trigger).first().expect("the step's own message");
     let pictures = Screenshots {
-        shots: Vec::new(),
         unread: vec![(message, "plan.png".to_owned()), (EventId::new(), "gone.png".to_owned())],
+        ..Screenshots::default()
     };
-    assert_eq!(pictures.attach(&mut input, &Default::default()), ["plan.png"]);
+    assert_eq!(pictures.attach(&mut input, &BTreeSet::new()).unread, ["plan.png"]);
     assert!(input.attachments.is_empty(), "nothing unread is attached");
 }

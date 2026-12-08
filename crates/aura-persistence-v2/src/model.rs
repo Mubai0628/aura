@@ -1,12 +1,15 @@
 use aura_domain_common::{ModelExecutionSnapshotId, ModelProfileId, SessionId};
 use aura_model_domain::{ModelExecutionSnapshot, TransportAttemptRecord};
-use aura_persistence_core::{PersistenceCoreError as Error, StoreResult, event, record};
+use aura_persistence_core::{PersistenceCoreError as Error, StoreResult, record};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 pub mod agent_transport;
 pub mod connections;
 pub mod context_window;
+pub mod conversion;
+pub(crate) mod evidence;
 pub mod failure_text;
 pub mod images;
+pub mod manifest;
 pub mod memory_maintenance;
 pub(crate) mod recovery;
 pub mod transient_retry;
@@ -60,16 +63,7 @@ pub fn insert_transport(
     snapshot: ModelExecutionSnapshotId,
     attempt: &TransportAttemptRecord,
 ) -> StoreResult<()> {
-    tx.execute(
-        "INSERT INTO transport_attempts VALUES(?1,?2,?3,1,?4)",
-        params![
-            attempt.id.to_string(),
-            snapshot.to_string(),
-            record::encode(&attempt.state)?,
-            record::encode(attempt)?
-        ],
-    )?;
-    Ok(())
+    evidence::transport::insert(tx, &snapshot.to_string(), attempt)
 }
 
 /// Exact, redacted P05 compilation evidence. Secret header values and request
@@ -91,27 +85,13 @@ pub fn record_request(
     if let Some(old) = request_evidence(tx, snapshot_id)? {
         return if old == *evidence { Ok(()) } else { Err(Error::Conflict) };
     }
-    event::append(
-        tx,
-        &event::EventDraft {
-            id: aura_domain_common::EventId::new(),
-            owner: &snapshot_id.to_string(),
-            kind: "model.request_evidence",
-            version: 1,
-            payload: &serde_json::to_value(evidence)?,
-            at,
-        },
-        "model",
-    )?;
-    Ok(())
+    self::evidence::append_request(tx, snapshot_id, &record::encode(evidence)?, at)
 }
 pub fn request_evidence(
     db: &Connection,
     snapshot_id: ModelExecutionSnapshotId,
 ) -> StoreResult<Option<aura_model_domain::ProviderRequestEvidence>> {
-    let raw: Option<String> = db.query_row("SELECT payload FROM events WHERE owner=?1 AND kind='model.request_evidence' AND version=1 ORDER BY sequence DESC LIMIT 1",
-        [snapshot_id.to_string()], |r| r.get(0)).optional()?;
-    raw.map(|s| record::decode(&s)).transpose()
+    evidence::read_request(db, snapshot_id)?.map(|s| record::decode(&s)).transpose()
 }
 pub fn step_snapshot(
     db: &Connection,

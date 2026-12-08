@@ -36,6 +36,7 @@ use crate::{
 };
 
 mod budget_items;
+mod image_notices;
 mod input_sources;
 use budget_items::{
     ContextAccounting, RequestBudgetParts, build_accounting, build_pending_budget_items,
@@ -387,12 +388,19 @@ pub struct ContextPreparationCompiler<'a> {
     provider: Option<&'a ModelExecutionSnapshot>,
     closing_question: Option<&'a str>,
     native_history: Option<crate::native_history::NativeHistory<'a>>,
+    image_notices: Option<&'a BTreeMap<EventId, Vec<String>>>,
 }
 
 impl<'a> ContextPreparationCompiler<'a> {
     #[must_use]
     pub const fn new(estimators: &'a ContextEstimatorRegistry) -> Self {
-        Self { estimators, provider: None, closing_question: None, native_history: None }
+        Self {
+            estimators,
+            provider: None,
+            closing_question: None,
+            native_history: None,
+            image_notices: None,
+        }
     }
 
     #[must_use]
@@ -410,9 +418,34 @@ impl<'a> ContextPreparationCompiler<'a> {
         self
     }
 
+    #[must_use]
+    pub fn with_image_notices(mut self, notices: &'a BTreeMap<EventId, Vec<String>>) -> Self {
+        self.image_notices = Some(notices);
+        self
+    }
+
     pub fn compile(
         &self,
+        input: ContextPreparationInput,
+    ) -> Result<ContextPreparationCompilationOutcome, ContextPreparationError> {
+        self.compile_inner(input, false)
+    }
+
+    /// Measure an unsent projection, even when the resulting context has no room for a request.
+    pub fn compile_for_inspection(
+        &self,
+        input: ContextPreparationInput,
+    ) -> Result<Box<PreparedContextDraft>, ContextPreparationError> {
+        match self.compile_inner(input, true)? {
+            ContextPreparationCompilationOutcome::Prepared(draft) => Ok(draft),
+            _ => Err(ContextPreparationError::BudgetInvalid),
+        }
+    }
+
+    fn compile_inner(
+        &self,
         mut input: ContextPreparationInput,
+        inspection_only: bool,
     ) -> Result<ContextPreparationCompilationOutcome, ContextPreparationError> {
         validate_prompt_bundle(&mut input)?;
         validate_and_sort_tools(
@@ -538,6 +571,9 @@ impl<'a> ContextPreparationCompiler<'a> {
             }
         };
 
+        let image_notice_sources = self.image_notices.map_or_else(Vec::new, |notices| {
+            image_notices::append(&mut conversation_items, notices)
+        });
         // Validate source identities first, then use the same printable conversation for the
         // budget, the compaction prefix, and the request that will actually be sent.
         for item in &mut conversation_items {
@@ -553,6 +589,7 @@ impl<'a> ContextPreparationCompiler<'a> {
         if let Some(replay) = &assembly.instruction_envelope.task_state_replay {
             egress_sources.extend(crate::task_state_replay::admitted_egress(replay));
         }
+        egress_sources.extend(image_notice_sources);
         egress_sources.extend(tool_egress_sources(&input.tool_schema_set)?);
         egress_sources.append(&mut input.attachment_egress_sources);
         let model_egress_manifest =
@@ -600,7 +637,8 @@ impl<'a> ContextPreparationCompiler<'a> {
         // History
         // is compacted only when this request and the output it may write do not fit the window,
         // and only when compacting is one of the remedies; otherwise the user decides.
-        if budget.estimated_input_tokens > budget.request_input_budget_tokens {
+        let over_window = budget.estimated_input_tokens > budget.request_input_budget_tokens;
+        if over_window && !inspection_only {
             let plan = remediation_plan(overflow.ok_or(ContextPreparationError::BudgetInvalid)?);
             if accounting.compressible_tokens > 0
                 && plan.actions.iter().any(|action| action == "compact_sealed_history")
@@ -623,7 +661,11 @@ impl<'a> ContextPreparationCompiler<'a> {
         }
         // A request that fits goes out with the room the window has left for its output.
         let output = &mut input.request.output_request.effective_max_output_tokens;
-        let budget = crate::with_room_for_output(budget, *output).map_err(map_budget_error)?;
+        let budget = if over_window {
+            budget
+        } else {
+            crate::with_room_for_output(budget, *output).map_err(map_budget_error)?
+        };
         *output = budget.output_reserve_tokens;
 
         build_prepared_context(
@@ -638,6 +680,9 @@ impl<'a> ContextPreparationCompiler<'a> {
         )
         .map(|mut draft| {
             draft.native_history = native_history;
+            if inspection_only && over_window {
+                draft.prompt_inspector.overflow = overflow;
+            }
             ContextPreparationCompilationOutcome::Prepared(Box::new(draft))
         })
     }
@@ -1069,6 +1114,25 @@ fn build_prompt_inspector(
                 privacy_class: section.privacy_class,
                 is_empty_marker: section.is_empty_marker,
                 placement: section_placement(section.kind),
+                personal_instructions_tokens: (section.kind
+                    == ContextSectionKind::WorkspaceAgentsInstructions)
+                    .then(|| {
+                        accounting
+                            .instruction_part_tokens
+                            .get(&aura_model_domain::LogicalInstructionKind::PersonalInstructions)
+                            .copied()
+                    })
+                    .flatten(),
+                standing_memory_tokens: (section.kind
+                    == ContextSectionKind::WorkspaceAgentsInstructions)
+                    .then(|| {
+                        accounting
+                            .instruction_part_tokens
+                            .get(&aura_model_domain::LogicalInstructionKind::StandingMemory)
+                            .copied()
+                    })
+                    .flatten(),
+                association_tokens: None,
             })
         })
         .collect::<Result<Vec<_>, ContextPreparationError>>()?;
@@ -1413,6 +1477,7 @@ mod tests {
     use super::*;
 
     mod compacted_additions;
+    mod image_attachment_usage;
     mod measured_parts;
 
     fn prompt_bundle(turn_task_id: TurnTaskId) -> PromptBundleSnapshot {

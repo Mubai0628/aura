@@ -1,6 +1,26 @@
 use super::*;
+#[path = "archived_project_memory.rs"]
+mod archived_project_memory;
 #[path = "l05_maintenance.rs"]
 mod l05_maintenance;
+#[path = "memory_archive_watermark.rs"]
+mod memory_archive_watermark;
+#[path = "memory_assist_recall.rs"]
+mod memory_assist_recall;
+#[path = "memory_association/mod.rs"]
+mod memory_association;
+#[path = "memory_conflict_recall.rs"]
+mod memory_conflict_recall;
+#[path = "memory_fixture.rs"]
+mod memory_fixture;
+#[path = "memory_recall_answers.rs"]
+mod memory_recall_answers;
+#[path = "memory_recall_failure.rs"]
+mod memory_recall_failure;
+#[path = "memory_recall_scope.rs"]
+mod memory_recall_scope;
+#[path = "memory_structured_evidence.rs"]
+mod memory_structured_evidence;
 
 #[tokio::test]
 async fn configured_provider_real_core_registry_file_loop_respects_all_three_modes() {

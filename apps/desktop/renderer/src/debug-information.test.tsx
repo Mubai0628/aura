@@ -7,7 +7,7 @@ import { resetUiSettingsForTests } from './ui-settings-store';
 installAppTestEnvironment();
 
 // The session's runtime readiness and its tool execution record are for
-// debugging. They show only while 设置 → 环境 → 显示调试信息 is on, which it is not by default.
+// debugging. They show only while 设置 → 通用 → 显示调试信息 is on, which it is not by default.
 const uiSettings = (show: boolean) =>
   vi.fn().mockResolvedValue({
     ok: true,

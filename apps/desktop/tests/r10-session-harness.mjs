@@ -145,7 +145,8 @@ export async function sendNew(h, modelName, text) {
   await h.page.locator('.model-select').click();
   await h.page.getByRole('menuitemradio').filter({ hasText: modelName }).first().click();
   await h.page.getByRole('button', { name: '发送消息', exact: true }).click();
-  const title = Array.from(text).slice(0, 5).join('');
+  // The conversation is named after its first message's first seven characters.
+  const title = Array.from(text.trim().replace(/\s+/gu, ' ')).slice(0, 7).join('');
   const sessions = await poll(
     () => api(h.page, 'getWorkspaceSessions'),
     (v) => v.payload.sessions.some((s) => s.workspace_id === h.workspaceId && s.title === title),

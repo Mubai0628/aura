@@ -8,12 +8,10 @@
 //! current state at the end and the part before it stays the same for the prompt cache.
 use super::*;
 use aura_workspace::{
-    AgentsScopeError, AgentsScopeResolver, AgentsScopeTarget, AgentsScopeTargetKind,
-    SecurePathResolver,
+    AGENTS_DOCUMENT_MAX_BYTES as LARGEST, AgentsScopeError, AgentsScopeResolver, AgentsScopeTarget,
+    AgentsScopeTargetKind, SecurePathResolver,
 };
 
-/// The largest AGENTS.md a request carries; a larger one is named, not cut.
-const LARGEST: u64 = 128 * 1024;
 /// How many of the conversation's newest tool calls a step looks at for the folders worked in.
 const CALLS: usize = 64;
 /// How many of the newest workspace paths a step looks for nested AGENTS.md files around.

@@ -159,8 +159,11 @@ test('L06 typed slash commands, /init with one ReadOnly answer, and a workspace 
     const question = await pending(page, session);
     expect(question.operation.content.action_kind).toBe('workspace_init.complete');
     expect(question.approval.allowed_decisions).toEqual(['allow_once', 'deny']);
-    // The card shows the model's explanation; what /init writes is under 查看详情.
-    await page.locator('section[aria-label="当前任务审批"]').getByText('查看详情').click();
+    // The card shows the model's explanation; what /init writes is behind 详情.
+    await page
+      .locator('section[aria-label="当前任务审批"]')
+      .getByRole('button', { name: '详情', exact: true })
+      .click();
     await expect(page.getByLabel('初始化写入内容')).toBeVisible();
     expect(await absent(join(workspace, 'AGENTS.md'))).toBe(true);
     await answer(page, session, 'allow_once');
@@ -176,7 +179,10 @@ test('L06 typed slash commands, /init with one ReadOnly answer, and a workspace 
     const save = await pending(page, session);
     expect(save.operation.content.action_kind).toBe('commands.save');
     expect(save.approval.allowed_decisions).toEqual(['allow_once', 'deny']);
-    await page.locator('section[aria-label="当前任务审批"]').getByText('查看详情').click();
+    await page
+      .locator('section[aria-label="当前任务审批"]')
+      .getByRole('button', { name: '详情', exact: true })
+      .click();
     await expect(page.getByLabel('命令写入内容')).toBeVisible();
     await answer(page, session, 'allow_once');
     await finished(page, session);
@@ -274,27 +280,15 @@ test('L06 a ReadOnly memory answer is listed in session grants and revoking it m
   await info.attach('isolated-data-root', { body: root, contentType: 'text/plain' });
   const workspace = join(root, 'workspace');
   await mkdir(workspace);
-  const memory = (path: string): ProviderAction => ({
+  // The model writes only the body; Aura files the note under experience/ by its title.
+  const memory = (title: string): ProviderAction => ({
     tool: 'memory.create',
     arguments: {
       scope: 'project',
-      items: [
-        {
-          path,
-          category: 'rules',
-          body: '# 临时测试记忆\n只在本机夹具里。',
-          tags: [],
-          confidence: 1,
-          importance: 3,
-          recall_weight: 1,
-          related_ids: [],
-          supersedes_ids: [],
-          conflicts_with_ids: [],
-        },
-      ],
+      items: [{ body: `# ${title}\n只在本机夹具里。` }],
     },
   });
-  let action = memory('rules/first.md');
+  let action = memory('第一条约定');
   const model = await writeProvider({
     path: 'unused',
     text: '',
@@ -315,17 +309,18 @@ test('L06 a ReadOnly memory answer is listed in session grants and revoking it m
     await page.keyboard.type('/perm');
     await page.keyboard.press('Enter');
     await page.getByRole('menuitem', { name: /会话授权管理/u }).click();
-    const grants = page.getByRole('region', { name: '会话记忆批准' });
-    await expect(grants).toContainText('本项目记忆库 · 写入记忆 · 生效中');
+    const grants = page.getByRole('region', { name: '记忆批准' });
+    await expect(grants).toContainText('本项目记忆库写入记忆');
     await grants.getByRole('button', { name: '撤销记忆批准' }).click();
-    await expect(grants).toContainText('本项目记忆库 · 写入记忆 · 已撤销');
-    await page.getByRole('button', { name: '关闭授权管理' }).click();
+    await expect(grants).toContainText('已撤销');
+    await page.getByRole('button', { name: '关闭', exact: true }).click();
 
-    action = memory('rules/second.md');
+    action = memory('第二条约定');
     await submit(page, session, '再记一条约定');
     const again = await pending(page, session);
     expect(again.operation.content.action_kind).toBe('memory.create');
-    expect(await absent(join(workspace, '.memories/rules/second.md'))).toBe(true);
+    expect(await absent(join(workspace, '.memories/experience/第一条约定.md'))).toBe(false);
+    expect(await absent(join(workspace, '.memories/experience/第二条约定.md'))).toBe(true);
     await answer(page, session, 'deny');
   } finally {
     await app.close();

@@ -7,7 +7,6 @@ import { SettingsView } from './SettingsView';
 
 vi.mock('./ModelSettings', () => ({ ModelSettings: () => null }));
 vi.mock('./ToolSettings', () => ({ ToolSettings: () => null }));
-vi.mock('./SecuritySettings', () => ({ SecuritySettings: () => null }));
 vi.mock('./settings-recovery/ConfigRecoveryPanel', () => ({ ConfigRecoveryPanel: () => null }));
 vi.mock('./ProjectionCompatibilityNotice', () => ({ ProjectionCompatibilityNotice: () => null }));
 
@@ -33,6 +32,11 @@ function fixture(change: Partial<AppUpdateState> = {}) {
     ...change,
   } satisfies AppUpdateState;
 }
+const released = (version: string, notes: string) => ({ version, published_at: null, notes });
+const releases = vi.fn(async () => ({
+  failed: false,
+  releases: [released('0.1.3', latest.notes), released('0.1.0', '- 首个 **公开** 版本')],
+}));
 const latest = {
   version: '0.1.3',
   size: 1024,
@@ -54,6 +58,7 @@ function setup(initial = fixture(), section = 'about') {
   vi.stubGlobal('aura', {
     v1: {
       appUpdate: command,
+      appReleases: releases,
       onAppUpdateState: (listener: (next: AppUpdateState) => void) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -87,7 +92,7 @@ test('system settings expose About and Updates without removing Commands, includ
 
 test('reads the actual Main version and settings even when Core is disconnected', async () => {
   const { command } = setup();
-  expect(await screen.findByText('0.1.0')).toBeTruthy();
+  expect(await screen.findByText('Aura 0.1.0')).toBeTruthy();
   expect(command).toHaveBeenCalledWith({ command: 'state' });
   await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
   expect(command).toHaveBeenCalledWith({ command: 'check' });
@@ -171,7 +176,7 @@ test('a waiting version remains restartable after a later check fails, only afte
   const { command } = setup(
     fixture({ phase: 'error', waiting: '0.1.3', error: '检查更新失败（HTTP 503）' }),
   );
-  await screen.findByText('0.1.0');
+  await screen.findByText('Aura 0.1.0');
   expect(command).not.toHaveBeenCalledWith({ command: 'restart' });
   await userEvent.click(screen.getByRole('button', { name: '重启并更新' }));
   const dialog = screen.getByRole('dialog', { name: '重启并更新' });
@@ -183,7 +188,7 @@ test('a waiting version remains restartable after a later check fails, only afte
 
 test('rollback defaults to program only and data restoration is explicitly confirmed', async () => {
   const { command } = setup();
-  await screen.findByText('0.1.0');
+  await screen.findByText('Aura 0.1.0');
   await userEvent.click(screen.getByRole('button', { name: '回到上一版本' }));
   let dialog = screen.getByRole('dialog', { name: '回到上一版本' });
   expect((within(dialog).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
@@ -199,7 +204,7 @@ test('rollback defaults to program only and data restoration is explicitly confi
 
 test('after an update that changed the data, going back always takes the data from before', async () => {
   const { command } = setup(fixture({ rollback_needs_data: true }));
-  await screen.findByText('0.1.0');
+  await screen.findByText('Aura 0.1.0');
   await userEvent.click(screen.getByRole('button', { name: '回到上一版本' }));
   const dialog = screen.getByRole('dialog', { name: '回到上一版本' });
   const box = within(dialog).getByRole('checkbox', {
@@ -235,7 +240,7 @@ test('automatic fallback notice keeps the real reason and is acknowledged explic
 // Main takes the data request back when the rollback fails, and says so when it cannot.
 test('failed data rollback keeps the selected option and shows why, without restarting', async () => {
   const { command, push } = setup();
-  await screen.findByText('0.1.0');
+  await screen.findByText('Aura 0.1.0');
   command.mockImplementation(async () => {
     const failed = fixture({ phase: 'error', error: '安装程序未能完成回退' });
     push(failed);
@@ -252,22 +257,40 @@ test('failed data rollback keeps the selected option and shows why, without rest
   expect(command).not.toHaveBeenCalledWith({ command: 'restart' });
 });
 
-test('cancelled confirmations do not restart or roll back and release notes remain plain text', async () => {
+test('cancelled confirmations do not restart or roll back', async () => {
   const { command } = setup(fixture({ phase: 'ready', latest, waiting: '0.1.3' }));
-  await screen.findByText('0.1.0');
+  await screen.findByText('Aura 0.1.0');
   await userEvent.click(screen.getByRole('button', { name: '重启并更新' }));
   await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消' }));
   await userEvent.click(screen.getByRole('button', { name: '回到上一版本' }));
   await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消' }));
   expect(command.mock.calls.every(([value]) => value.command === 'state')).toBe(true);
-  await userEvent.click(screen.getByText('更新内容'));
-  expect(screen.getByText(latest.notes)).toBeTruthy();
+});
+
+test('this version’s notes stand beside it, another’s a click away, and HTML in them stays text', async () => {
+  const { push } = setup(fixture({ phase: 'up_to_date' }));
+  const own = await screen.findByRole('article', { name: 'Aura 0.1.0' });
+  expect(own.textContent).toContain('首个 公开 版本');
+  const versions = screen.getByRole('list', { name: '版本' });
+  expect(within(versions).getByRole('button', { name: /0\.1\.0 ?当前/u })).toBeTruthy();
+  act(() => push(fixture({ phase: 'available', latest })));
+  await userEvent.click(within(versions).getByRole('button', { name: /0\.1\.3 ?新版本/u }));
+  expect(screen.getByRole('article', { name: 'Aura 0.1.3' })).toBeTruthy();
   expect(document.querySelector('script')).toBeNull();
+});
+
+test('notes that could not be read say so and are read again on request', async () => {
+  releases.mockResolvedValueOnce({ failed: true, releases: [] });
+  setup();
+  expect(await screen.findByText(/没有读到版本介绍/u)).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: '重新读取版本介绍' }));
+  expect(releases).toHaveBeenLastCalledWith(true);
+  expect(await screen.findByRole('article', { name: 'Aura 0.1.0' })).toBeTruthy();
 });
 
 test('a changed previous version invalidates the open rollback confirmation', async () => {
   const { command, push } = setup();
-  await screen.findByText('0.1.0');
+  await screen.findByText('Aura 0.1.0');
   await userEvent.click(screen.getByRole('button', { name: '回到上一版本' }));
   act(() => push(fixture({ previous: '0.0.8' })));
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: '确认回退' });
@@ -278,7 +301,7 @@ test('a changed previous version invalidates the open rollback confirmation', as
 
 test('a changed waiting version invalidates the open restart confirmation', async () => {
   const { command, push } = setup(fixture({ phase: 'ready', waiting: '0.1.3' }));
-  await screen.findByText('0.1.0');
+  await screen.findByText('Aura 0.1.0');
   await userEvent.click(screen.getByRole('button', { name: '重启并更新' }));
   act(() => push(fixture({ phase: 'ready', waiting: '0.1.4' })));
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: '重启并更新' });

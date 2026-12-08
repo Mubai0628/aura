@@ -60,14 +60,15 @@ const KNOWN: &[(&str, &str, ErrorCategory, bool, &str)] = &[
         "tool.schema.arguments_invalid",
         Validation,
         false,
-        "没有发送中途消息。text 需包含正文，长度最多 2000 个字符。",
+        "session.reply: text must hold the message, at most 2,000 characters. Nothing was sent.",
     ),
     (
         "session.reply.parent_only",
         "tool.registry.audience_denied",
         ErrorCategory::Permission,
         false,
-        "没有发送中途消息。此工具由主 Agent 在用户会话中调用，子 Agent 可将进度写进自己的报告。",
+        "session.reply is for the main agent in the user's conversation; a sub-agent puts its \
+         progress in its own report. Nothing was sent.",
     ),
     (
         "query.user_question.pending",

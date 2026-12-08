@@ -35,7 +35,11 @@ function updateBridge(change: Partial<AppUpdateState> = {}) {
     listeners.add(listener);
     return () => listeners.delete(listener);
   });
-  Object.assign(window.aura.v1, { appUpdate: command, onAppUpdateState: subscribe });
+  Object.assign(window.aura.v1, {
+    appUpdate: command,
+    appReleases: () => Promise.resolve({ releases: [], failed: false }),
+    onAppUpdateState: subscribe,
+  });
   return {
     command,
     subscribe,
@@ -60,7 +64,7 @@ test('App receives update notices outside Settings and shares the live subscript
   expect(screen.queryByRole('heading', { name: '关于与更新' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: '设置' }));
   await userEvent.click(screen.getByRole('button', { name: '关于与更新' }));
-  expect(await screen.findByText('0.1.0')).toBeTruthy();
+  expect(await screen.findByText('Aura 0.1.0')).toBeTruthy();
   expect(bridge.subscribe).toHaveBeenCalledTimes(1);
   expect(bridge.command.mock.calls.every(([value]) => value.command === 'state')).toBe(true);
 });

@@ -215,10 +215,50 @@
 }
 
 /* Streamdown emits utility classes the desktop stylesheet does not generate.
-   These rules style the stable block elements themselves: a fence keeps its
-   source text and scrolls sideways inside its own box. */
-.markdown-body pre,
-.markdown-body [data-streamdown='code-block'],
+   These rules style the stable block elements themselves. A code block is one layer: its text,
+   which scrolls sideways inside it, and at the top right its language and its copy button. */
+.markdown-body .markdown-fence {
+  position: relative;
+  margin: 8px 0;
+}
+.markdown-body .markdown-fence :is([data-streamdown='code-block'], pre) {
+  margin: 0;
+}
+.markdown-body [data-streamdown='code-block'] {
+  max-width: 100%;
+  min-width: 0;
+  background: var(--surface-muted);
+}
+.markdown-body [data-streamdown='code-block-body'] {
+  padding: 10px 14px;
+  overflow-x: auto;
+}
+.markdown-body [data-streamdown='code-block-header'] {
+  position: absolute;
+  top: 6px;
+  right: 34px;
+  z-index: 1;
+  padding: 0 2px 0 8px;
+  background: var(--surface-muted);
+  color: var(--faint);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  line-height: 18px;
+}
+.markdown-body .markdown-fence > .icon-button {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+.markdown-body .markdown-fence > .icon-button:hover {
+  color: var(--ink);
+}
 .markdown-body [data-streamdown='table-wrapper'] {
   box-sizing: border-box;
   max-width: 100%;
@@ -231,8 +271,13 @@
   border-radius: var(--radius-md);
 }
 
-.markdown-body pre code,
-.markdown-body [data-streamdown='code-block'] code {
+.markdown-body pre {
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+}
+.markdown-body pre code {
   display: block;
   width: max-content;
   min-width: 100%;
@@ -325,7 +370,7 @@
 
 .markdown-body :is(h1, h2, h3, h4) {
   margin: 1em 0 0.4em;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.01em;
 }

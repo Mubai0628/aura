@@ -20,6 +20,14 @@ fn current(connection: &Connection) -> Result<Option<String>, PersistenceError> 
 
 /// The versions besides the current one; none while there is no current one.
 pub(crate) fn replaced_versions(connection: &Connection) -> Result<u64, PersistenceError> {
+    let exists: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='provider_catalog_runtime_state')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Ok(0);
+    }
     let Some(current) = current(connection)? else {
         return Ok(0);
     };

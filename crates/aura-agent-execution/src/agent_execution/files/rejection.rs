@@ -89,22 +89,36 @@ pub(super) fn rejection(action: &str, before: &Value, error: &anyhow::Error) -> 
         // Otherwise the innermost recognized cause wins: it is the most specific. An
         // operating-system error a file or workspace error carries was read there already, with
         // its path and what was being done.
-        let named = if let Some(file) = cause.downcast_ref::<F>() {
-            file_refusal(file, action, before)
-        } else if let Some(inner) = cause.downcast_ref::<W>() {
-            workspace::refusal(inner, action, before)
-        } else if let Some(io) = cause.downcast_ref::<std::io::Error>() {
-            // An error the call's own file operation returned directly is named whatever its
-            // kind; one found deeper belongs to a layer this does not speak for.
-            let path = named_path(before);
-            let failed = (depth == 0).then(|| match &path {
-                Some(path) => format!("Windows reported an error for {path}"),
-                None => "Windows reported an error".to_owned(),
-            });
-            if read_io { None } else { io_refusal(io, action, path, failed) }
-        } else {
-            None
-        };
+        let named =
+            if let Some(failure) = cause.downcast_ref::<super::super::deletion::RecycleFailure>() {
+                let path = named_path(before);
+                return Some(render(
+                    action,
+                    io_refusal(&failure.0, action, path, None).unwrap_or_else(|| {
+                        Refusal::new(
+                            "fs.delete.recycle_failed",
+                            ErrorCategory::Conflict,
+                            "Windows could not move the item to the Recycle Bin.",
+                        )
+                        .then("Check the item in File Explorer before retrying.")
+                    }),
+                ));
+            } else if let Some(file) = cause.downcast_ref::<F>() {
+                file_refusal(file, action, before)
+            } else if let Some(inner) = cause.downcast_ref::<W>() {
+                workspace::refusal(inner, action, before)
+            } else if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+                // An error the call's own file operation returned directly is named whatever its
+                // kind; one found deeper belongs to a layer this does not speak for.
+                let path = named_path(before);
+                let failed = (depth == 0).then(|| match &path {
+                    Some(path) => format!("Windows reported an error for {path}"),
+                    None => "Windows reported an error".to_owned(),
+                });
+                if read_io { None } else { io_refusal(io, action, path, failed) }
+            } else {
+                None
+            };
         read_io =
             named.is_some() && cause.source().is_some_and(|source| source.is::<std::io::Error>());
         found = named.or(found);
@@ -281,6 +295,17 @@ fn io_refusal(
     match error.kind() {
         std::io::ErrorKind::PermissionDenied => Some(permission_denied(path.as_deref())),
         std::io::ErrorKind::NotFound => Some(missing(action, path.as_deref())),
+        std::io::ErrorKind::DirectoryNotEmpty => Some(
+            Refusal::new(
+                "fs.directory_not_empty",
+                ErrorCategory::Conflict,
+                path.map_or_else(
+                    || "The folder is not empty.".into(),
+                    |path| format!("The folder is not empty: {path}."),
+                ),
+            )
+            .then("Use fs.list to check its contents and the intended deletion before retrying."),
+        ),
         _ => failed.map(|failed| io_failed(&failed, &error.to_string())),
     }
 }

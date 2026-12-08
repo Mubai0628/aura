@@ -7,6 +7,7 @@ import {
   terminalSnapshot,
 } from './store';
 import { TerminalScreen } from './TerminalScreen';
+import { openingBegins, openingFinished } from './opening-focus';
 import { useTerminalOpening } from './useTerminalOpening';
 import { useUiSettings } from '../ui-settings-store';
 import { toolTabs, type ToolTab } from '../right-workspace/tool-tabs';
@@ -15,7 +16,7 @@ import { listFailure, TERMINAL_GONE } from './failure-words';
 
 /**
  * The conversation's terminal tabs. A new tab opens the default terminal
- * chosen in 设置 → 环境 at once — there is no shell to pick here — one tab at a time. Every screen
+ * chosen in 设置 → 通用 at once — there is no shell to pick here — one tab at a time. Every screen
  * stays mounted, hidden while its tab is not shown, so a terminal keeps its scrollback across tabs
  * and conversations. The model's terminals are listed but shown only when the user opens their tab.
  */
@@ -37,7 +38,7 @@ export function TerminalHost({
   const [listed, setListed] = useState<string>();
   /** Why this conversation's terminals could not be listed; another conversation's reason is old. */
   const [listError, setListError] = useState<{ session: string; message: string }>();
-  const target = useRef<{ session: string; tab: string } | undefined>(undefined);
+  const target = useRef<{ session: string; tab: string; since: number } | undefined>(undefined);
   const opening = useTerminalOpening(async (view, api) => {
     const tab = target.current?.tab;
     // The tab was closed while its terminal was starting: the terminal goes with it.
@@ -46,6 +47,7 @@ export function TerminalHost({
       return;
     }
     await addTerminal(view, api);
+    openingFinished(view.terminal_id, target.current?.since ?? 0);
     toolTabs.bindTerminal(view.session_id, tab, view.terminal_id);
   });
 
@@ -101,7 +103,7 @@ export function TerminalHost({
     if (!sessionId || !pending || busy || loading) return;
     // Started on a timer, so a mount React repeats in development starts one opening, not two.
     const timer = setTimeout(() => {
-      target.current = { session: sessionId, tab: pending };
+      target.current = { session: sessionId, tab: pending, since: openingBegins() };
       setStartingTab(pending);
       void latest.current
         .open({ session_id: sessionId, shell, columns: 80, rows: 24 })

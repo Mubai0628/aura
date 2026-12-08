@@ -81,7 +81,7 @@ it('renders local backend degradation and setup without a global recovery messag
     },
   });
   view.rerender(<RuntimeReadinessCard />);
-  expect(screen.getByText('需要环境准备：到 设置 → 权限与沙箱 完成准备后可用')).toBeTruthy();
+  expect(screen.getByText('需要环境准备：到 设置 → 通用 完成准备后可用')).toBeTruthy();
 });
 
 it('replaces loading and stale status with an accessible transport error', () => {
@@ -133,9 +133,9 @@ it('a service that cannot run says why, and where to prepare it', () => {
   };
   vi.mocked(useRuntimeReadiness).mockReturnValue({ loading: false, value });
   render(<RuntimeReadinessCard />);
-  expect(screen.getByText('需要环境准备：到 设置 → 权限与沙箱 完成准备后可用')).toBeTruthy();
+  expect(screen.getByText('需要环境准备：到 设置 → 通用 完成准备后可用')).toBeTruthy();
   expect(
-    screen.getByText('需要修复（Shell 运行环境校验没有通过）：到 设置 → 权限与沙箱 修复后可用'),
+    screen.getByText('需要修复（Shell 运行环境校验没有通过）：到 设置 → 通用 修复后可用'),
   ).toBeTruthy();
   expect(screen.getByText('暂不可用（没能确认当前的 Windows 用户）')).toBeTruthy();
   expect(screen.getByText('暂不可用（原因记在 Core 日志里）')).toBeTruthy();

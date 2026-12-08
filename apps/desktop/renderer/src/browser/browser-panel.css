@@ -107,9 +107,9 @@
   width: 16px;
   height: 16px;
   color: var(--accent);
-  background: currentColor;
-  mask: var(--pixel-spinner) 0 0 / 128px 16px no-repeat;
-  animation: pixel-spin 800ms steps(8) infinite;
+  background: conic-gradient(from var(--pixel-turn), transparent, currentColor);
+  mask: var(--pixel-spinner) 0 0 / 16px 16px no-repeat;
+  animation: pixel-turn 800ms linear infinite;
 }
 
 .browser-tab-close {

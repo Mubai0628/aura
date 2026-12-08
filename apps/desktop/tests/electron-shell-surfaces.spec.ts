@@ -110,13 +110,13 @@ test('Core-backed shell exposes honest empty state and navigable tool and model 
     await expect(rightWorkspace).toHaveCount(0);
     await expect(window.getByRole('button', { name: '展开右侧边栏' })).toBeVisible();
     const activity = window.getByRole('complementary', { name: '近期活动', includeHidden: true });
-    const activityEntry = window.getByRole('button', { name: '展开近期活动（当前模式 Normal）' });
+    const activityEntry = window.getByRole('button', { name: '展开近期活动（当前模式 常规）' });
     await expect(activityEntry).toBeVisible();
     await expect(activity).toBeHidden();
     await activityEntry.click();
     await expect(activity).toBeVisible();
     // The card names the mode on a row of its own, with what the conversation is doing.
-    await expect(activity.locator('.activity-mode-name')).toHaveText('模式Normal');
+    await expect(activity.locator('.activity-mode-name')).toHaveText('模式常规');
     await expect(activity).toContainText('状态');
     await window.keyboard.press('Escape');
     await expect(activity).toBeHidden();
@@ -315,7 +315,7 @@ test('Core-backed shell exposes honest empty state and navigable tool and model 
 
     await window.getByRole('button', { name: '设置' }).click();
     await expect(window.getByRole('heading', { level: 1, name: '设置' })).toBeVisible();
-    await expect(window.getByRole('heading', { level: 2, name: '模型配置' })).toBeVisible({
+    await expect(window.getByRole('heading', { level: 2, name: '模型', exact: true })).toBeVisible({
       timeout: 15_000,
     });
     await expect(window.locator('.app-sidebar')).toHaveCount(0);
@@ -325,14 +325,11 @@ test('Core-backed shell exposes honest empty state and navigable tool and model 
     // title row's button.
     await expect(window.getByRole('button', { name: '刷新 models.dev 目录' })).toBeVisible();
     await expect(window.getByText(/^models\.dev 目录 · /u)).toHaveCount(0);
-    await expect(window.getByText('尚无已配置模型')).toBeVisible();
-
-    await window.getByRole('button', { name: /添加提供商.*创建自定义 Provider/u }).click();
-    const providerDialog = window.getByRole('dialog', { name: '添加自定义 Provider' });
+    await window.getByRole('button', { name: '添加提供商', exact: true }).click();
+    const providerDialog = window.getByRole('dialog', { name: '添加提供商' });
     await expect(providerDialog).toBeVisible();
-    await expect(providerDialog.getByRole('textbox', { name: 'Provider 名称' })).toBeVisible();
-    await expect(providerDialog.getByRole('textbox', { name: '稳定 Slug' })).toHaveCount(0);
-    await expect(providerDialog.getByRole('button', { name: '保存 Provider' })).toBeDisabled();
+    await expect(providerDialog.getByRole('textbox', { name: '提供商名称' })).toBeVisible();
+    await expect(providerDialog.getByRole('button', { name: '保存提供商' })).toBeDisabled();
     await expect(providerDialog.getByLabel(/API Key/u)).toHaveCount(0);
 
     const modelScreenshot = testInfo.outputPath('p05-model-settings.png');
@@ -370,12 +367,12 @@ test('P04 security control plane uses the light theme and keeps Host Preparation
     }, workspaceRoot);
     expect(created.ok).toBe(true);
     await window.getByRole('button', { name: '设置' }).click();
-    await window.getByRole('button', { name: '权限与沙箱' }).click();
-    await expect(window.getByRole('heading', { level: 2, name: '权限与沙箱' })).toBeVisible();
-    await expect(window.getByRole('heading', { name: '会话默认权限' })).toBeVisible();
+    await window.getByRole('button', { name: '通用', exact: true }).click();
+    await expect(
+      window.getByRole('heading', { level: 2, name: '通用', exact: true }),
+    ).toBeVisible();
+    await expect(window.getByRole('region', { name: '隔离' })).toBeVisible();
     await expect(window.getByRole('heading', { name: '待处理审批' })).toHaveCount(0);
-    // No explanatory line under the panel.
-    await expect(window.getByText(/兼容环境用于运行隔离工具/u)).toHaveCount(0);
 
     const palette = await window.evaluate(() => {
       const rendererDocument = Reflect.get(globalThis, 'document') as {
@@ -388,7 +385,7 @@ test('P04 security control plane uses the light theme and keeps Host Preparation
       };
       const shell = rendererDocument.querySelector('.app-shell');
       const securityCard = rendererDocument.querySelector('.settings-workspace');
-      const securityPanel = rendererDocument.querySelector('.settings-surface');
+      const securityPanel = rendererDocument.querySelector('.tile');
       if (shell === null || securityCard === null || securityPanel === null) {
         throw new Error('P04 security surface is incomplete');
       }

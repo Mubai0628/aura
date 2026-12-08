@@ -12,11 +12,11 @@ export const endpointFieldIssueFromIpc = (
   const fallbackByCode: Partial<Record<string, { field: EndpointEditorField; message: string }>> = {
     'models.endpoint.chat_instruction_role_required': {
       field: 'chat_instruction_role',
-      message: 'OpenAI Chat Completions 必须选择 Chat Instruction Role',
+      message: '请选择指令角色',
     },
     'models.endpoint.chat_output_token_field_required': {
       field: 'chat_output_token_field',
-      message: 'OpenAI Chat Completions 必须选择 Output Token Field',
+      message: '请选择输出字段',
     },
     'models.endpoint.invalid_auth_scheme': {
       field: 'auth_scheme',
@@ -24,7 +24,7 @@ export const endpointFieldIssueFromIpc = (
     },
     'models.endpoint.invalid_base_url': {
       field: 'base_url',
-      message: 'Base URL 无效，请填写不含用户信息、查询参数或片段的有效地址',
+      message: '地址无效，不能带用户信息、查询参数或片段',
     },
     'models.endpoint.invalid_display_name': {
       field: 'display_name',
@@ -32,15 +32,15 @@ export const endpointFieldIssueFromIpc = (
     },
     'models.endpoint.invalid_models_path': {
       field: 'models_path',
-      message: '模型目录请求路径无效，请填写同一 Endpoint Origin 下的 HTTP 路径',
+      message: '列表路径无效，要在这个连接的同一地址下',
     },
     'models.endpoint.invalid_parallel_limit': {
       field: 'max_parallel_model_requests',
-      message: 'Endpoint 并发上限必须是大于 0 的整数',
+      message: '同时请求要是大于 0 的整数',
     },
     'models.endpoint.invalid_timeout': {
       field: 'connect_ms',
-      message: '超时必须是大于 0 的整数',
+      message: '超时要是大于 0 的整数',
     },
   };
   const fallback = fallbackByCode[error.code];

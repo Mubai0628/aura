@@ -31,6 +31,26 @@ pub fn index_tool_result(
     save_index(tx, id, text, artifact_hash, text_hash, at)
 }
 
+/// Read the byte length of the same session-scoped text that a tool-result page returns.
+pub fn tool_result_byte_length(
+    db: &Connection,
+    session: SessionId,
+    id: ToolCallId,
+) -> StoreResult<u64> {
+    if let Some(carried) = branch::carried_tool_result(db, session, id)? {
+        return Ok(carried.result.len() as u64);
+    }
+    let (call, name) = scoped_call(db, session, id)?;
+    let result = call.result.as_ref().ok_or(Error::Conflict)?;
+    let hash = artifact::identity(db, artifact_id(result)?, &id.to_string())?;
+    if let Some(body) = index(db, id, &hash)?
+        && let Some(page) = history::stored_body_window(db, &body, 0, 0)?
+    {
+        return Ok(page.total_bytes);
+    }
+    Ok(body_text(db, result, &name)?.len() as u64)
+}
+
 pub fn tool_result(
     tx: &Transaction<'_>,
     session: SessionId,

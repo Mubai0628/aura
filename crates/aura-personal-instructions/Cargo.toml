@@ -1,0 +1,18 @@
+[package]
+name = "aura-personal-instructions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aura-domain-common = { path = "../aura-domain-common" }
+aura-fs-tools = { path = "../aura-fs-tools" }
+aura-secret-scanner = { path = "../aura-secret-scanner" }
+aura-windows-platform = { path = "../aura-windows-platform" }
+aura-workspace = { path = "../aura-workspace" }
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

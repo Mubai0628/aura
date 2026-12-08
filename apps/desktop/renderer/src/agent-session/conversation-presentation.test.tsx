@@ -162,9 +162,8 @@ test('completed turn separates final response, compact facts and inspection', as
   // The closed sections name what is in them (the step's text stands between its
   // reasoning and its call); the audit waits behind the status line.
   expect(screen.getByRole('button', { name: '思考' })).toBeTruthy();
-  const toggle = screen.getByRole('button', { name: '读取文件' });
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(toggle);
+  // A single call is its own line.
+  expect(screen.queryByRole('button', { name: '读取文件' })).toBeNull();
   expect(title().closest('.agent-tool-row')?.textContent).toContain('note.txt');
   expect(screen.getByText('文件共 2 行')).toBeDefined();
   expect(document.querySelector('.agent-tool-activity .tool-chip')).toBeNull();
@@ -211,7 +210,12 @@ test('a queued call refreshes when the turn advances, terminal facts stay cached
 });
 
 test('one current status remains when historical steps exist; manual collapse wins', async () => {
-  const initial = projection('running', true);
+  const twoCalls = (...args: Parameters<typeof projection>) => {
+    const value = projection(...args);
+    value.turns[0]!.assistant_messages[0]!.tool_call_ids.push('other');
+    return value;
+  };
+  const initial = twoCalls('running', true);
   const turn = initial.turns[0]!;
   turn.assistant_messages.unshift({
     ...turn.assistant_messages[0]!,
@@ -234,9 +238,9 @@ test('one current status remains when historical steps exist; manual collapse wi
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  view.rerender(<Conversation {...props} projection={projection('running', true, '5')} />);
+  view.rerender(<Conversation {...props} projection={twoCalls('running', true, '5')} />);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  view.rerender(<Conversation {...props} projection={projection('cancelled', false, '6')} />);
+  view.rerender(<Conversation {...props} projection={twoCalls('cancelled', false, '6')} />);
   expect(document.querySelector('.agent-turn-status [role="status"]')?.textContent).toBe('已停止');
   expect(document.querySelector('.agent-turn-spinner')).toBeNull();
 });

@@ -7,21 +7,10 @@ import { finished, launch } from './s06/harness';
 import { writeProvider, type ProviderRequest } from './s06-file-write-provider.mjs';
 import { expectSecureSurface } from './electron-shell/renderer-api';
 import { openTerminalTab } from './l10-8/terminal-tabs';
+import { lastFsReadText } from './fs-read-text';
 
 const README = '# L16\n\nE2E-REF-README: the release code is RF-21.\n';
 type Mode = 'setup' | 'path' | 'terminal' | 'resource';
-
-/** The last durable tool result Core sent back to the model in this request. */
-function lastTool(request: ProviderRequest): Record<string, unknown> | undefined {
-  const message = request.messages
-    .filter((value) => (value as { role?: string }).role === 'tool')
-    .at(-1) as { content: string } | undefined;
-  return message ? (JSON.parse(message.content) as Record<string, unknown>) : undefined;
-}
-
-type Payload = { payload?: { value?: { text?: string } } };
-const readText = (request: ProviderRequest) =>
-  (lastTool(request)?.outcome as Payload | undefined)?.payload?.value?.text;
 
 /** The newest user message as the model reads it. */
 function userText(request: ProviderRequest): string {
@@ -63,7 +52,7 @@ async function referenceProvider() {
     planAction(request) {
       const phase = phases.get(request.turn);
       phases.set(request.turn, 'done');
-      const read = phase === 'read' ? readText(request) : undefined;
+      const read = phase === 'read' ? lastFsReadText(request) : undefined;
       if (read !== undefined) facts.read[mode] = read;
       if (phase !== undefined) return done;
       const sent = userText(request);

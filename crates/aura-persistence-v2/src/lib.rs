@@ -81,6 +81,10 @@ impl V2Store {
         std::fs::create_dir(root)?;
         let mut database = DatabaseConnection::create_new(&root.join("aura-v2.db"))?;
         schema::initialize(&mut database, MODULES)?;
+        database.connection().execute(
+            "INSERT INTO model_payload_conversion(id,phase,last_key) VALUES(1,3,'')",
+            [],
+        )?;
         database.connection().pragma_update(None, "cache_size", WRITER_CACHE_KIB)?;
         std::fs::write(
             root.join("v2-development.json"),
@@ -98,7 +102,13 @@ impl V2Store {
         } else {
             PendingCheck::Full
         };
-        schema_migration::migrate(&database_path)?;
+        // An update follows a normal exit. Reading a large store whole here outlasted Main's wait
+        // for Core, and the update would be taken back each time it was tried.
+        let before_tables = match pending_check {
+            PendingCheck::Full => schema_migration::Check::Whole,
+            PendingCheck::None | PendingCheck::Quick => schema_migration::Check::Schema,
+        };
+        schema_migration::migrate_after(&database_path, before_tables)?;
         // Only the structure is checked before the writer opens.
         // The full check took 154 s on the owner's 7.1 GB store, past the two minutes Main waits
         // for Core, so Core never started; it is owed to the background instead. With WAL and

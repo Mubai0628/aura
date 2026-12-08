@@ -1,4 +1,4 @@
-//! 设置 → 电脑操控. Off by default, no program always allowed or added, unauthorized programs
+//! 设置 → 高级功能. Off by default, no program always allowed or added, unauthorized programs
 //! painted out of screenshots, no clipboard and no system chords. The lists are saved without
 //! repeats and read back after a restart; a bad value is refused and changes nothing; a file Aura
 //! cannot trust turns computer control off instead of reading as something else.

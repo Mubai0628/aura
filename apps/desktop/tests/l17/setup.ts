@@ -1,5 +1,6 @@
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import type { PermissionMode } from '@aura/contracts/generated';
+import { settingsPage } from '../settings-page';
 
 /**
  * The local scripted model at `url` is the default model of new conversations, and they start in
@@ -107,11 +108,7 @@ export async function workspace(page: Page, root: string, name: string): Promise
 
 /** Settings → 插件, as the user opens it. */
 export async function pluginSettings(page: Page) {
-  const navigation = page.getByRole('navigation', { name: '设置分类' });
-  if (!(await navigation.isVisible()))
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-  await navigation.getByRole('button', { name: '插件', exact: true }).click();
-  return page.getByRole('region', { name: '插件设置' });
+  return settingsPage(page, '插件');
 }
 
 /** The plugin's row on Settings → 插件; the list's own items only. */
@@ -142,16 +139,16 @@ export async function addAndTrust(
   await app.evaluate(({ dialog }, path) => {
     Reflect.set(dialog, 'showOpenDialog', async () => ({ canceled: false, filePaths: [path] }));
   }, folder);
-  await plugins.getByRole('button', { name: '添加开发中的插件…' }).click();
+  await plugins.getByRole('button', { name: '添加开发中的插件' }).click();
   const row = pluginRow(plugins, name);
   await expect(row).toContainText('开发中');
-  await row.getByRole('button', { name: '查看并信任' }).click();
+  await row.getByRole('button', { name: `查看并信任 ${name}` }).click();
   const dialog = page.getByRole('dialog', { name });
   await dialog
     .getByRole('region', { name: `${name} 的内容` })
     .getByRole('button', { name: '信任并启用' })
     .click();
-  await expect(row).toContainText('可用');
+  await expect(row.getByRole('switch', { name: `启用 ${name}` })).toBeChecked();
   await dialog.getByRole('button', { name: '关闭' }).click();
   return row;
 }

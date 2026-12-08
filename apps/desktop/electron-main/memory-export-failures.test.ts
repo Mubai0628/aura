@@ -27,7 +27,7 @@ const memory = vi.fn(async (command: string) => {
   if (command === 'memory.vaults.get')
     return {
       vaults: [{ scope: 'project', directory: 'Z:\\aura-missing-test-folder', exists: true }],
-      recent_runs: [],
+      schema_version: 2,
     };
   if (command === 'memory.export.prepare') return { export_id: 'exp_1' };
   return null;

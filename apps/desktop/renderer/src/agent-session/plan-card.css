@@ -17,7 +17,7 @@
 .agent-plan-header h3 {
   margin: 0;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .agent-plan-label {
   flex: none;
@@ -76,7 +76,7 @@
   background: var(--surface-muted);
   color: var(--muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.7;
   text-align: center;
   font-variant-numeric: tabular-nums;

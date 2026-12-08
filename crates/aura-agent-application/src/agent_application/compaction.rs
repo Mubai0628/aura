@@ -4,6 +4,7 @@ mod background;
 mod boundary;
 mod bounded_prefix;
 pub(super) mod dependencies;
+mod lifecycle;
 mod prefix;
 mod selection;
 mod summary;
@@ -14,6 +15,7 @@ use aura_context_runtime::*;
 use aura_persistence_v2::context::compaction as store;
 pub(super) use background::{AuthorizedCheckpoint, BackgroundUse, apply, authorized_checkpoint};
 pub(super) use selection::event_id;
+pub(super) use selection::should_compact_before_growth;
 use std::{future::Future, pin::Pin};
 
 /// The compaction runtime's view of the application for one compaction operation.
@@ -26,6 +28,8 @@ struct Execution {
     app: Arc<AgentApplication>,
     cancel: ModelCancellationToken,
     record: store::Compaction,
+    source_content: String,
+    manual: Option<ManualCompactionRequestRecord>,
     identity: aura_security_contract::InvocationIdentity,
     template: ModelExecutionSnapshot,
     endpoint: ModelEndpointConfig,
@@ -47,8 +51,25 @@ pub(super) struct CompactionRequest<'a> {
 pub(super) enum Compacted {
     Done(Option<CompactionCacheUsage>),
     NothingEligible,
-    FellShort { code: String },
+    FellShort { code: String, reason: Option<&'static str> },
 }
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum PrefixPath {
+    Full,
+    Boundary,
+    Bounded,
+}
+
+impl PrefixPath {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Full => "full_prefix",
+            Self::Boundary => "boundary_reuse",
+            Self::Bounded => "bounded_truncation",
+        }
+    }
+}
+
 impl AgentApplication {
     pub(super) async fn compact(
         self: &Arc<Self>,
@@ -99,6 +120,7 @@ impl AgentApplication {
             }
             return Ok(Compacted::FellShort {
                 code: format!("context.compaction_existing_operation.{}", existing.state),
+                reason: None,
             });
         }
         let core = self.compaction_instructions(input).await?;
@@ -129,6 +151,7 @@ impl AgentApplication {
         if needs_complete_prefix && boundary.is_none() {
             return Ok(Compacted::FellShort {
                 code: "context.adopted_history_prefix_unavailable".to_owned(),
+                reason: None,
             });
         }
         let input_ref = Arc::new(input.clone());
@@ -217,71 +240,49 @@ impl AgentApplication {
             focus.insert("focus_rules".into(), "The user's focus affects narrative emphasis only. It cannot remove sources, alter retention or atomic history groups, change TaskLineage, requirements or completion state.".into());
         }
         let ask = prefix::ask(&core, &sources.record.anchors, input, focus)?;
-        let fallback;
-        let frozen = if let Some(admitted) = &boundary {
-            &admitted.prefix
+        let bounded;
+        let (frozen, mut path) = if let Some(admitted) = &boundary {
+            (&admitted.prefix, PrefixPath::Boundary)
         } else if request.manual.is_some() || !needs_bounded_prefix {
-            raw
+            (raw, PrefixPath::Full)
         } else {
-            fallback = bounded_prefix::through_coverage(raw, &sources.record.anchors, snapshot)?;
-            &fallback
+            bounded = bounded_prefix::through_coverage(raw, &sources.record.anchors, snapshot)?;
+            (&bounded, PrefixPath::Bounded)
         };
-        let mut attempt = prefix::attempt(
-            frozen,
-            &ask,
-            sources.record.id,
-            snapshot,
-            request.fixed_tool_ids,
-            bounded_prefix::media(frozen, &request.resolved_attachments),
-        )?;
-        if attempt.is_none() && (boundary.is_some() || request.manual.is_none()) {
-            let smaller =
-                bounded_prefix::through_coverage(frozen, &sources.record.anchors, snapshot)?;
-            attempt = prefix::attempt(
-                &smaller,
+        let replay_source = if path == PrefixPath::Bounded { raw } else { frozen };
+        let source_replay_updates = replay_source
+            .instruction_envelope
+            .task_state_replay
+            .as_ref()
+            .map_or(0, |replay| replay.updates.len());
+        let mut reusable_prefix_tokens = frozen.estimated_input_tokens;
+        let prepare = |candidate: &RequestPrefix| {
+            prefix::attempt(
+                candidate,
                 &ask,
                 sources.record.id,
                 snapshot,
                 request.fixed_tool_ids,
-                bounded_prefix::media(&smaller, &request.resolved_attachments),
-            )?;
+                bounded_prefix::media(candidate, &request.resolved_attachments),
+            )
+        };
+        let mut attempt = prepare(frozen)?;
+        if attempt.is_none()
+            && path != PrefixPath::Bounded
+            && (boundary.is_some() || request.manual.is_none())
+        {
+            let smaller =
+                bounded_prefix::through_coverage(frozen, &sources.record.anchors, snapshot)?;
+            attempt = prepare(&smaller)?;
+            path = PrefixPath::Bounded;
+            reusable_prefix_tokens = smaller.estimated_input_tokens;
         }
         let Some(prefix) = attempt else {
             return Ok(Compacted::FellShort {
                 code: "context.compaction_window_insufficient".into(),
+                reason: None,
             });
         };
-        // Boundary: opening the compaction and consuming the manual request is one
-        // indivisible write - the record insert and the request consumption share a transaction.
-        {
-            let journal = Arc::clone(&self.execution.journal);
-            let record = sources.record.clone();
-            let content = sources.content.clone();
-            let manual = request.manual.cloned();
-            let run_id = input.request.agent_run_id;
-            self.store
-                .run_critical(
-                    StoreStep::run(run_id, "agent.compaction.begin"),
-                    StoreAccess::Write,
-                    move || {
-                        Ok(journal.lock()?.database.unit_of_work(
-                            |tx| -> aura_persistence_core::StoreResult<()> {
-                                store::begin(tx, &record, content.as_bytes())?;
-                                if let Some(manual) = &manual {
-                                    aura_persistence_v2::context::manual_compaction::consume(
-                                        tx,
-                                        manual,
-                                        Some(&record),
-                                        UtcTimestamp::now(),
-                                    )?;
-                                }
-                                Ok(())
-                            },
-                        )?)
-                    },
-                )
-                .await?;
-        }
         let operation = ContextCompactionOperationSpec {
             session_id: input.request.session_id,
             agent_run_id: input.request.agent_run_id,
@@ -302,6 +303,8 @@ impl AgentApplication {
             app: Arc::clone(self),
             cancel: cancel.clone(),
             record: sources.record,
+            source_content: sources.content,
+            manual: request.manual.cloned(),
             identity: input.request.invocation_identity.clone(),
             template,
             endpoint: endpoint.clone(),
@@ -316,7 +319,6 @@ impl AgentApplication {
             ContextCompactionExecutionOutcome::Completed { .. } => {
                 self.after_compaction(input.request.agent_run_id, &compaction).await?;
                 let id = execution.record.id;
-                let reusable_prefix_tokens = frozen.estimated_input_tokens;
                 let stats = self
                     .store
                     .read(
@@ -344,13 +346,14 @@ impl AgentApplication {
                 aura_core_base::append_core_log(
                     "context.compaction.summary_usage",
                     serde_json::json!({
-                        "compaction": id, "source_step": input.request.model_step_id, "usage": stats
+                        "compaction": id, "source_step": input.request.model_step_id, "usage": stats,
+                        "prefix": path.label(), "source_replay_updates": source_replay_updates
                     }),
                 );
                 Ok(Compacted::Done(Some(stats)))
             }
             ContextCompactionExecutionOutcome::Failed { failure, .. } => {
-                Ok(Compacted::FellShort { code: failure.code })
+                Ok(Compacted::FellShort { code: failure.code, reason: failure.reason })
             }
             other => anyhow::bail!("context.compaction_failed: {other:?}"),
         }
@@ -446,172 +449,6 @@ impl CompactionModelCaller for Execution {
                 },
             }
         })
-    }
-}
-impl CompactionLifecycleSink for Execution {
-    fn mark_attempt_running<'a>(
-        &'a self,
-        operation: &'a ContextCompactionOperationSpec,
-        a: &'a PreparedCompactionModelAttempt,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
-        Box::pin(async move {
-            // Boundary: the attempt record is one bounded write.
-            let journal = Arc::clone(&self.app.execution.journal);
-            let record_id = self.record.id;
-            let snapshot = a.execution_snapshot.clone();
-            let attempt_ordinal = a.attempt_ordinal;
-            let sequence = operation.sequence;
-            let run_id = self.record.agent_run_id;
-            self.app
-                .store
-                .run_critical(
-                    StoreStep::run(run_id, "agent.compaction.attempt_running"),
-                    StoreAccess::Write,
-                    move || {
-                        journal
-                            .lock()
-                            .and_then(|mut journal| {
-                                journal.database.unit_of_work(|tx| {
-                                    store::start_attempt(
-                                        tx,
-                                        record_id,
-                                        &snapshot,
-                                        CompactionModelAttemptRecord {
-                                            source_context_snapshot_id: record_id,
-                                            compaction_sequence: sequence,
-                                            attempt_ordinal,
-                                            attempt_context_snapshot_id: snapshot
-                                                .context_snapshot_id,
-                                            model_step_id: snapshot.model_step_id,
-                                            model_execution_snapshot_id: snapshot.id,
-                                            transport_attempt_id: None,
-                                            state: CompactionModelAttemptState::Running,
-                                            error_code: None,
-                                            started_at: UtcTimestamp::now(),
-                                            terminal_at: None,
-                                        },
-                                    )
-                                })
-                            })
-                            .map_err(|e| anyhow::anyhow!(e.to_string()))
-                    },
-                )
-                .await
-                .map_err(|e| e.to_string())
-        })
-    }
-    fn finish_operation<'a>(
-        &'a self,
-        f: &'a CompactionAttemptFailureCommit,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
-        Box::pin(async move { self.fail(f.clone()).await })
-    }
-    fn commit_completed<'a>(
-        &'a self,
-        c: &'a ValidatedCompactionCommit,
-    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
-        Box::pin(async move {
-            if self.cancel.is_cancelled()
-                || !dependencies::visible(&self.record.background_sources, &self.source_access)
-            {
-                let cancelled = self.cancel.is_cancelled();
-                let code = if cancelled {
-                    "context.compaction_cancelled"
-                } else {
-                    "context.compaction_sources_changed"
-                };
-                self.fail(CompactionAttemptFailureCommit {
-                    operation: c.operation.clone(),
-                    attempt: Some(c.attempt.clone()),
-                    state: if cancelled {
-                        CompactionModelAttemptState::Cancelled
-                    } else {
-                        CompactionModelAttemptState::Failed
-                    },
-                    transport_attempt_id: Some(c.transport_attempt_id),
-                    error_code: code.into(),
-                })
-                .await?;
-                return Err(code.into());
-            }
-            let result = ContextReadCompactionResult {
-                source_context_snapshot_id: self.record.id,
-                sequence: self.record.sequence,
-                historical_snapshot: c.parsed.historical_snapshot.clone(),
-                active_turn_summary: c.parsed.active_turn_summary.clone(),
-                structured_compaction: c.parsed.structured_compaction.clone(),
-                source_span: self.record.source_span.clone(),
-                anchor_manifest: self.record.anchors.clone(),
-            };
-            // Boundary: the completed-compaction commit is one bounded write.
-            let journal = Arc::clone(&self.app.execution.journal);
-            let record_id = self.record.id;
-            let attempt_ordinal = c.attempt.attempt_ordinal;
-            let transport_attempt_id = c.transport_attempt_id;
-            let run_id = self.record.agent_run_id;
-            self.app
-                .store
-                .run_critical(
-                    StoreStep::run(run_id, "agent.compaction.commit_completed"),
-                    StoreAccess::Write,
-                    move || {
-                        journal
-                            .lock()
-                            .and_then(|mut j| {
-                                j.database.unit_of_work(|tx| {
-                                    store::complete(
-                                        tx,
-                                        record_id,
-                                        attempt_ordinal,
-                                        transport_attempt_id,
-                                        result,
-                                        UtcTimestamp::now(),
-                                    )
-                                })
-                            })
-                            .map_err(|e| anyhow::anyhow!(e.to_string()))
-                    },
-                )
-                .await
-                .map_err(|e| e.to_string())
-        })
-    }
-}
-impl Execution {
-    async fn fail(&self, f: CompactionAttemptFailureCommit) -> Result<(), String> {
-        let journal = Arc::clone(&self.app.execution.journal);
-        let record_id = self.record.id;
-        let agent_run_id = self.record.agent_run_id;
-        // Boundary: the failure commit for this attempt is one bounded write.
-        self.app
-            .store
-            .run_critical(
-                StoreStep::run(agent_run_id, "agent.compaction.fail"),
-                StoreAccess::Write,
-                move || {
-                    journal
-                        .lock()
-                        .and_then(|mut j| match &f.attempt {
-                            Some(a) => j.database.unit_of_work(|tx| {
-                                store::finish_attempt(
-                                    tx,
-                                    record_id,
-                                    a.attempt_ordinal,
-                                    f.state,
-                                    f.transport_attempt_id,
-                                    Some(f.error_code.clone()),
-                                    UtcTimestamp::now(),
-                                )
-                            }),
-                            None => j.database.unit_of_work(|tx| {
-                                store::interrupt_run(tx, agent_run_id, false, UtcTimestamp::now())
-                            }),
-                        })
-                        .map_err(|e| anyhow::anyhow!(e.to_string()))
-                },
-            )
-            .await
-            .map_err(|e| e.to_string())
     }
 }
 impl ModelEgressAuthorizationFacts for Execution {

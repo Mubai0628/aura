@@ -54,10 +54,9 @@ async function deleteEndpointLeavingItsKey() {
   await user.click(screen.getByRole('button', { name: '设置' }));
   await user.click(await screen.findByRole('button', { name: '配置 OpenAI' }));
   const providerDialog = screen.getByRole('dialog', { name: 'OpenAI' });
-  await user.click(within(providerDialog).getByRole('button', { name: /OpenAI 主连接/u }));
-  await user.click(within(providerDialog).getByRole('button', { name: '删除 Endpoint' }));
-  const confirmation = screen.getByRole('dialog', { name: '确认删除配置' });
-  await user.click(within(confirmation).getByRole('button', { name: '删除 Endpoint' }));
+  await user.click(within(providerDialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
+  await user.click(within(providerDialog).getByRole('button', { name: '删除 OpenAI 主连接' }));
+  await user.click(within(providerDialog).getByRole('button', { name: '删除' }));
   return user;
 }
 

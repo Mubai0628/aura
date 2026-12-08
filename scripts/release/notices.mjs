@@ -15,6 +15,7 @@ export const SHIPPED = [
   'aura-launcher',
   'aura-sandbox-host',
   'aura-egress-proxy',
+  'aura-memory-embedding-worker',
   'aura-elevated-helper',
   'aura-setup',
   'aura-chrome-host',
@@ -107,6 +108,7 @@ export function npmPackages() {
 
 const BUNDLED = [
   'Electron and Chromium: LICENSE.electron.txt and LICENSES.chromium.html in the program folder.',
+  'Microsoft Visual C++ Redistributable: the four VC143 CRT DLLs beside the memory embedding worker are Microsoft Redistributable Code under the Microsoft Visual Studio license terms.',
   'PowerShell 7: LICENSE.txt and ThirdPartyNotices.txt in managed-runtimes\\powershell-7.6.5-win-x64\\payload.',
 ];
 
@@ -140,11 +142,9 @@ export function notices(groups) {
   return `${lines.join('\n')}\n`;
 }
 
-/** The notices of the release this checkout builds, with what they cover. */
-export function releaseNotices() {
-  const rust = rustPackages();
-  const npm = npmPackages();
-  const fonts = readdirSync(join(REPOSITORY, 'resources/third-party-notices'))
+/** Fonts, terminal parts and language data no package manager lists, each with its license. */
+export function bundledData() {
+  return readdirSync(join(REPOSITORY, 'resources/third-party-notices'))
     .filter((name) => name.endsWith('-LICENSE.txt'))
     .map((name) => ({
       name: name.replace(/-LICENSE\.txt$/u, ''),
@@ -152,6 +152,13 @@ export function releaseNotices() {
       license: 'see text',
       texts: [readFileSync(join(REPOSITORY, 'resources/third-party-notices', name), 'utf8').trim()],
     }));
+}
+
+/** The notices of the release this checkout builds, with what they cover. */
+export function releaseNotices() {
+  const rust = rustPackages();
+  const npm = npmPackages();
+  const fonts = bundledData();
   const text = notices([
     ['Rust crates', rust],
     ['npm packages', npm],

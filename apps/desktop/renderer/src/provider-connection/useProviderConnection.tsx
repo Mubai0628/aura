@@ -25,7 +25,6 @@ import {
   type DiscoveryModeChoice,
   type EditorTarget,
   isEndpointDraftDirty,
-  type PendingDeletion,
   presetMatchesEndpoint,
 } from './endpoint-draft';
 import { endpointFieldIssueFromIpc } from './endpoint-errors';
@@ -87,7 +86,7 @@ export function useProviderConnection({
   const [baseUrlSuggestionActive, setBaseUrlSuggestionActive] = useState(false);
   const [protocolSuggestionActive, setProtocolSuggestionActive] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pendingDeletion, setPendingDeletion] = useState<PendingDeletion>();
+  const [pendingDeletion, setPendingDeletion] = useState<'provider' | 'endpoint'>();
   const [showValidationErrors, setShowValidationErrors] = useState(false);
   const [serverFieldErrors, setServerFieldErrors] = useState<
     Partial<Record<EndpointEditorField, string>>
@@ -106,7 +105,6 @@ export function useProviderConnection({
   const [compatibilityUnreadId, setCompatibilityUnreadId] = useState<string>();
   const secretInputRef = useRef<SecretApiKeyInputHandle>(null);
   const addConnectionButtonRef = useRef<HTMLButtonElement>(null);
-  const deletionTriggerRef = useRef<HTMLElement>(null);
   const focusEndpointSuccessorRef = useRef(false);
   const fieldElementRefs = useRef<
     Partial<Record<EndpointEditorField, HTMLInputElement | HTMLSelectElement>>
@@ -130,7 +128,7 @@ export function useProviderConnection({
             credential.endpoint_id === existingEndpoint.id && credential.slot_name === 'api-key',
         );
   const titleId = `provider-dialog-${provider.id}`;
-  const saveIssueId = `${titleId}-save-issue`;
+  const formId = `${titleId}-form`;
   const providerDisplayName =
     providerDisplayNameDraft.providerId === provider.id
       ? providerDisplayNameDraft.value
@@ -332,14 +330,14 @@ export function useProviderConnection({
     });
     setBusy(false);
     if (!result.ok) {
-      notifyFailure(onNotify, '服务商未添加', 'model-provider-add', result.error);
+      notifyFailure(onNotify, '提供商未添加', 'model-provider-add', result.error);
       return;
     }
     await onSaved();
     onNotify({
       dedupeKey: `model-provider-added:${result.value.value.id}`,
       message: `${provider.name} 已保存，现在可以添加连接。`,
-      title: '服务商已添加',
+      title: '提供商已添加',
       tone: 'success',
     });
   };
@@ -362,14 +360,14 @@ export function useProviderConnection({
     });
     setBusy(false);
     if (!result.ok) {
-      notifyFailure(onNotify, '服务商未重命名', 'model-provider-rename', result.error);
+      notifyFailure(onNotify, '提供商未重命名', 'model-provider-rename', result.error);
       return;
     }
     await onSaved();
     onNotify({
       dedupeKey: `model-provider-renamed:${result.value.value.id}:${result.value.revision}`,
-      message: `服务商已重命名为 ${result.value.value.display_name}。`,
-      title: '服务商已更新',
+      message: `提供商已重命名为 ${result.value.value.display_name}。`,
+      title: '提供商已更新',
       tone: 'success',
     });
   };
@@ -404,7 +402,7 @@ export function useProviderConnection({
     setBusy(false);
     if (!result.ok) {
       setPendingDeletion(undefined);
-      notifyFailure(onNotify, '服务商未删除', 'model-provider-delete', result.error);
+      notifyFailure(onNotify, '提供商未删除', 'model-provider-delete', result.error);
       return;
     }
     await onSaved();
@@ -527,7 +525,7 @@ export function useProviderConnection({
     return {
       'aria-describedby': issue === undefined ? undefined : fieldIssueId(field),
       'aria-invalid': issue !== undefined,
-      className: pulsingFields.has(field) ? 'field-validation-pulse' : undefined,
+      className: `${field === 'display_name' ? 'line-field' : 'small-field'}${pulsingFields.has(field) ? ' field-validation-pulse' : ''}`,
       onAnimationEnd: () => finishFieldPulse(field),
       ref: setFieldElement(field),
     };
@@ -917,14 +915,13 @@ export function useProviderConnection({
     setCompatibilityState,
     secretInputRef,
     addConnectionButtonRef,
-    deletionTriggerRef,
     focusEndpointSuccessorRef,
     fieldElementRefs,
     existingEndpoint,
     credentialStatus,
     dormantCredential,
     titleId,
-    saveIssueId,
+    formId,
     providerDisplayName,
     compatibility,
     compatibilityUnread:

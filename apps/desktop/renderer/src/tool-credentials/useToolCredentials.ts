@@ -13,7 +13,7 @@ import { userMessage } from '../agent-session/user-message';
 
 export function useToolCredentials(
   target: ToolCredentialManagementTargetV1,
-  onChanged: () => Promise<void>,
+  onChanged: () => Promise<void> = async () => undefined,
 ) {
   const [list, setList] = useState<ToolCredentialListResultV1>();
   const [message, setMessage] = useState<string>();
@@ -24,11 +24,13 @@ export function useToolCredentials(
   const working = useRef(false);
   const generation = useRef(0);
   const key = JSON.stringify(target);
+  const readAgain = useRef(() => undefined as Promise<void> | undefined);
+  // Read when the dialog opens, and again when the tool's own revision moved.
   useEffect(() => {
     active.current = true;
     const id = generation.current;
     queueMicrotask(() => {
-      if (active.current && id === generation.current) setList(undefined);
+      if (active.current && id === generation.current) void readAgain.current();
     });
     return () => {
       active.current = false;
@@ -40,7 +42,7 @@ export function useToolCredentials(
     const result = await window.aura.v1.listToolCredentials(target);
     if (!live(id)) return;
     if (result.ok) setList(result.value);
-    else setMessage('无法读取凭据状态。请刷新工具详情后重试。');
+    else setMessage('凭据没有读到，请点“重新读取”。');
   }
   /** A refused change (`what`, the action) says why, or that the key is kept. */
   function failure(error: IpcErrorEnvelope, capturesOriginal: boolean, what: string) {
@@ -53,26 +55,22 @@ export function useToolCredentials(
             ? (id as CommandInvocationId)
             : undefined;
       }
-      setMessage('结果尚未确认。请检查原操作结果，不要重复输入或提交。');
-    } else if (error.category === 'conflict')
-      setMessage('凭据或工具已经变化，请重新读取当前状态。');
+      setMessage('结果尚未确认。请点“检查结果”，不要重复提交。');
+    } else if (error.category === 'conflict') setMessage('凭据或工具刚有变化，请点“重新读取”。');
     else if (error.code.endsWith('access_denied'))
       setMessage('Windows 拒绝访问凭据；保留原凭据，请检查系统访问条件。');
     else if (error.code.endsWith('cancelled')) setMessage('凭据操作已取消。');
-    else
-      setMessage(
-        userMessage(error, `${what}没有完成，凭据保持原样；请点“读取凭据管理状态”后再试。`),
-      );
+    else setMessage(userMessage(error, `${what}没有完成，凭据保持原样；请点“重新读取”后再试。`));
   }
   function completed(value: ToolCredentialMutationResultV1) {
     setUnknown(false);
     receipt.current = undefined;
     setMessage(
       value.disposition === 'aborted'
-        ? '未提交的变更已撤回，原凭据保持。'
+        ? '没有保存，凭据保持原样。'
         : value.cleanup_pending
-          ? '变更已提交，旧值清理尚未完成，可使用“恢复待完成操作”。'
-          : '变更已提交。使用新凭据前，请重新读取候选并明确绑定。',
+          ? '已保存；旧密钥还没有清理完，请点它的“恢复”。'
+          : '已保存。',
     );
   }
   async function run(action: (id: number) => Promise<void>) {
@@ -93,10 +91,13 @@ export function useToolCredentials(
     run(async (id) => {
       await read(id);
     });
+  useEffect(() => {
+    readAgain.current = refresh;
+  });
   const confirm = () =>
     run(async (id) => {
       if (!receipt.current) {
-        setMessage('尚未取得原操作标识。可检查待恢复列表；确认前请勿重复提交。');
+        setMessage('还查不到原来的操作；确认前请不要重复提交。');
         await read(id);
         return;
       }
@@ -114,7 +115,7 @@ export function useToolCredentials(
         await read(id);
         await onChanged();
       } else {
-        setMessage('原操作仍待确认；未重新提交任何密钥。');
+        setMessage('原来的操作仍待确认；没有重新提交密钥。');
         await read(id);
       }
     });
@@ -130,14 +131,14 @@ export function useToolCredentials(
       } catch {
         if (live(id)) {
           setUnknown(true);
-          setMessage('连接中断，结果尚未确认，请检查原操作结果。');
+          setMessage('连接中断，结果尚未确认，请点“检查结果”。');
         }
         return;
       }
       if (!live(id)) return;
       if (result.ok) {
         if (resolvesOriginal) completed(result.value);
-        else setMessage('所选凭据已恢复；原操作仍待确认，请继续检查原操作结果。');
+        else setMessage('这个凭据已恢复；原来的操作仍待确认，请点“检查结果”。');
         await read(id);
         await onChanged();
       } else failure(result.error, resolvesOriginal, what);
@@ -177,8 +178,7 @@ export function useToolCredentials(
       credential_id: record.credential_id,
       expected_row_revision: record.row_revision,
     };
-    const what =
-      action === 'rotate' ? '轮换密钥' : action === 'clear' ? '清除密钥' : '恢复待完成操作';
+    const what = action === 'rotate' ? '更换密钥' : action === 'clear' ? '清除密钥' : '恢复';
     return mutate(
       what,
       async () => {

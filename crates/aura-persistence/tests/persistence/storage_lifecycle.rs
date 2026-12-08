@@ -24,7 +24,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aura_domain_common::{CorrelationId, Revision, RuntimeInstanceId, WorkspaceId, WorkspacePath};
+use aura_domain_common::{
+    ContentHash, CorrelationId, Revision, RuntimeInstanceId, WorkspaceId, WorkspacePath,
+};
 use aura_persistence::{
     CatalogDeltaRecord, CatalogEntryRecord, CatalogPartitionRecord, INDEX_QUEUE_CAPACITY,
     PersistenceCoordinator, PersistenceError, PersistenceFaultPoint, PersistenceOptions,
@@ -93,13 +95,12 @@ fn entry(path: &str) -> CatalogEntryRecord {
         partition_path: WorkspacePath::parse(".").expect("root"),
         byte_length: Some(5),
         modified_at: Some("1700000000000".to_owned()),
-        content_hash: None,
+        content_hash: Some(ContentHash::blake3(b"hello")),
         text_encoding: Some(TextEncoding::Utf8),
         ignored: false,
         generated: false,
         hidden_from_search: false,
         reparse_tag: None,
-        content: Some("hello".to_owned()),
         change_usn: None,
         volume_serial: None,
         file_id: None,
@@ -261,7 +262,6 @@ fn a_held_writer_serialises_writes_while_reads_are_served() {
                     removed_paths: Vec::new(),
                     removed_partitions: Vec::new(),
                     partitions: vec![partition()],
-                    repaired_paths: Vec::new(),
                     reason: "held write".to_owned(),
                 },
                 CorrelationId::new(),
@@ -288,7 +288,6 @@ fn a_held_writer_serialises_writes_while_reads_are_served() {
                 removed_paths: Vec::new(),
                 removed_partitions: Vec::new(),
                 partitions: Vec::new(),
-                repaired_paths: Vec::new(),
                 reason: "queued write".to_owned(),
             },
             CorrelationId::new(),
@@ -405,7 +404,6 @@ fn a_caller_that_stops_waiting_is_told_which_stage_it_reached() {
                 removed_paths: Vec::new(),
                 removed_partitions: Vec::new(),
                 partitions: Vec::new(),
-                repaired_paths: Vec::new(),
                 reason: "committed identity".to_owned(),
             },
             CorrelationId::new(),
@@ -424,17 +422,16 @@ fn a_caller_that_stops_waiting_is_told_which_stage_it_reached() {
                 .map_err(Into::into)
         })
         .expect("the committed row");
-    let text = store
-        .workspace_content_paths(workspace_id)
-        .expect("indexed paths")
-        .into_iter()
-        .map(|path| path.to_string())
-        .collect::<Vec<_>>();
+    let (rows, _, _) = store.load_workspace_catalog(workspace_id).expect("catalog");
+    let digest = rows
+        .iter()
+        .find(|entry| entry.path.as_str() == "committed.txt")
+        .and_then(|entry| entry.content_hash.as_ref());
 
     eprintln!(
         "B4 never_enqueued={never_enqueued:?} health_after_refusal={health_after_refusal:?} \
          work_after_refusal={work_after_refusal:?} holder={holder_result:?} \
-         committed_revision={} stored_rows={stored} indexed_text_paths={text:?}",
+         committed_revision={} stored_rows={stored} content_hash={digest:?}",
         committed.value()
     );
     assert!(holder_result.is_ok(), "the holder ends normally: {holder_result:?}");
@@ -449,10 +446,7 @@ fn a_caller_that_stops_waiting_is_told_which_stage_it_reached() {
         "the writer's own record agrees: {health_after_refusal:?}"
     );
     assert_eq!(stored, 1, "the committed write's row is queryable by its own identity");
-    assert!(
-        text.contains(&"committed.txt".to_owned()),
-        "the committed write's text is indexed: {text:?}"
-    );
+    assert_eq!(digest, Some(&ContentHash::blake3(b"hello")));
     // The original write is never sent a second time: the identity-keyed row for that one
     // path exists exactly once, and the path it wrote is still the path the index holds.
     let duplicates = store
@@ -499,7 +493,6 @@ fn a_writer_error_answers_waiting_callers_and_does_not_poison_other_paths() {
                 removed_paths: Vec::new(),
                 removed_partitions: Vec::new(),
                 partitions: Vec::new(),
-                repaired_paths: Vec::new(),
                 reason: "before the fault".to_owned(),
             },
             CorrelationId::new(),
@@ -542,7 +535,6 @@ fn a_writer_error_answers_waiting_callers_and_does_not_poison_other_paths() {
                 removed_paths: Vec::new(),
                 removed_partitions: Vec::new(),
                 partitions: Vec::new(),
-                repaired_paths: Vec::new(),
                 reason: "after the fault".to_owned(),
             },
             CorrelationId::new(),
@@ -710,7 +702,6 @@ fn a_queued_index_job_that_outlives_its_deadline_is_unresponsive_and_then_really
             removed_paths: Vec::new(),
             removed_partitions: Vec::new(),
             partitions: Vec::new(),
-            repaired_paths: Vec::new(),
             reason: "queued past its deadline".to_owned(),
         },
         CorrelationId::new(),
@@ -1145,7 +1136,6 @@ fn delta_for(path: &str, reason: &str) -> CatalogDeltaRecord {
         removed_paths: Vec::new(),
         removed_partitions: Vec::new(),
         partitions: vec![partition()],
-        repaired_paths: Vec::new(),
         reason: reason.to_owned(),
     }
 }

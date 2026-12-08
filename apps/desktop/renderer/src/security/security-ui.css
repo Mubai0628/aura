@@ -1,246 +1,104 @@
-.security-settings .security-settings-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-  max-width: 1120px;
-}
-.permission-defaults-surface,
-.security-settings .isolation-surface {
-  padding: 24px;
-}
-.permission-defaults-surface header h3 {
-  margin: 0 0 8px;
-}
-.permission-defaults-surface p {
-  color: var(--muted);
-  line-height: 1.6;
-  margin: 0;
-}
-.default-permission-options {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 22px 0;
-}
-.default-permission-options label {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-}
-.default-permission-options label.is-selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-.default-permission-options input {
-  width: 16px;
-  height: 16px;
-  margin: 2px 0 0;
-  accent-color: var(--accent);
-  flex: 0 0 auto;
-}
-.default-permission-options strong,
-.default-permission-options small {
-  display: block;
-}
-.default-permission-options small {
-  margin-top: 7px;
-  line-height: 1.65;
-  color: var(--muted);
-}
-.permission-defaults-surface footer {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 16px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-}
-.permission-defaults-surface footer button {
-  padding: 9px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: white;
-  flex-shrink: 0;
-}
-.permission-defaults-surface footer button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.permission-defaults-surface .settings-error {
-  color: var(--danger);
-  margin-bottom: 12px;
-}
-.permission-defaults-surface .settings-error-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.permission-defaults-surface .settings-error-row .settings-error {
-  margin-bottom: 0;
-}
-/* The isolation facts are a list of states — a dot, a name, the Windows
-   feature it is — and the maintenance actions one row, removing Aura's settings at its end. */
-.security-settings .isolation-surface .security-facts {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  margin: 16px 0 0;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-.security-settings .isolation-surface .security-facts > div {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 11px 14px;
-  border: 0;
-  border-radius: 0;
-  background: var(--surface);
-}
-.security-settings .isolation-surface .security-facts > div + div {
-  border-top: 1px solid var(--line);
-}
-.security-settings .security-facts dt {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: var(--ink);
-  font-size: 13px;
-}
-.security-settings .security-facts dt small {
-  color: var(--quiet);
-  font-size: 11.5px;
-}
-.security-settings .security-facts dd {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-.security-fact-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-round);
-  background: var(--line-strong);
-}
-.security-facts [data-ready='true'] .security-fact-dot {
-  background: var(--success);
-}
-.security-facts [data-ready='false'] .security-fact-dot {
-  background: var(--warning);
-}
-.security-facts [data-ready='true'] dd {
-  color: var(--success);
-}
-.security-facts [data-ready='false'] dd {
-  color: var(--warning);
-}
-.security-settings .host-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-}
-.host-actions-spacer {
-  flex: 1 1 auto;
-}
-.permission-default-current {
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  color: var(--accent-strong);
-  background: rgba(255, 255, 255, 0.7);
-  font-size: 11px;
-  font-weight: 600;
-  vertical-align: 1px;
-}
-.security-settings .authority-note {
-  margin: 20px 0 0;
-  padding-top: 16px;
-}
-.session-approval-tray {
-  margin: 8px 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  overflow: hidden;
-}
+/* Approvals that stand apart from the conversation: one line until it is opened, then a line each
+   with its answers. */
 .approval-tray-trigger {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  padding: 12px 16px;
-  background: transparent;
+  height: 38px;
+  padding: 0 13px;
   border: 0;
-  color: inherit;
+  background: none;
   text-align: left;
 }
-.approval-tray-trigger span {
+.approval-tray-trigger strong {
   flex: 1;
+  font-size: 13px;
+}
+.approval-tray-trigger > svg:last-child {
+  transition: transform 200ms ease;
+}
+.approval-tray-trigger[data-state='open'] > svg:last-child {
+  transform: rotate(180deg);
 }
 .approval-tray-content {
-  padding: 0 16px 14px;
-  max-height: 280px;
+  min-height: 0;
   overflow-y: auto;
 }
-.approval-tray-content .approval-list {
+.approval-tray-content ul {
   margin: 0;
-  padding: 0;
+  padding: 0 13px 5px 38px;
+  list-style: none;
 }
-.approval-tray-content .approval-actions {
+.approval-tray-content li {
+  display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 0;
 }
-.session-grant-dialog {
-  width: min(560px, calc(100vw - 40px));
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  max-height: calc(100dvh - 48px);
+.approval-tray-content li > p {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--muted);
 }
-.session-grant-body {
-  padding: 24px;
-  overflow-y: auto;
+.approval-tray-content li strong {
+  color: var(--ink);
 }
-@media (max-width: 860px) {
-  .default-permission-options {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .permission-defaults-surface,
-  .security-settings .isolation-surface {
-    padding: 18px;
-  }
-  .permission-defaults-surface footer {
-    align-items: flex-start;
-    flex-direction: column;
-  }
+.approval-tray-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
 }
 
-/* Native session consent is a separate authorization from a directory grant, so it
-   gets its own block rather than a row in the same list: different scope, different
-   lifetime, different sentence explaining the withdrawal. */
-.session-grant-native {
-  border-top: 1px solid var(--line);
-  margin-top: 20px;
-  padding-top: 16px;
+/* What the conversation may do without asking, a line each. */
+.grant-list + .grant-list {
+  margin-top: 8px;
 }
-.session-grant-native h3 {
-  margin: 0 0 6px;
-  font-size: 14px;
+.grant-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.session-grant-native > p {
+.grant-list p {
+  margin: 0;
+}
+.grant-row,
+.grant-problem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--form-h, 34px);
+}
+.grant-problem > p {
+  flex: 1;
+}
+.grant-row > strong {
+  flex: 0 1 auto;
+  max-width: 60%;
+  overflow: hidden;
+  font-size: var(--row-text, 12.5px);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.grant-row > span:not(.tag) {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
   color: var(--muted);
-  line-height: 1.6;
-  margin: 0 0 12px;
+  font-size: var(--note-text, 12px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.grant-row[data-over] > strong {
+  color: var(--quiet);
+}
+/* Nothing was allowed: said once, when no list has anything to show. */
+.grants-none {
+  display: none;
+}
+.session-grants .small-dialog-body:not(:has(li, [role])) > .grants-none {
+  display: block;
 }

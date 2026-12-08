@@ -28,18 +28,17 @@ export const credentialStatusLabel = (
   }
 };
 
-export const credentialStatusTitle = (status: EndpointCredentialStatus | undefined): string => {
+/** What is wrong with a connection's saved key, and what to do about it; none when nothing is. */
+export const credentialProblem = (
+  status: EndpointCredentialStatus | undefined,
+): string | undefined => {
   switch (status?.state) {
-    case 'configured':
-      return 'API Key：已配置';
-    case 'cleared':
-      return 'API Key：已清除';
     case 'unavailable':
-      return 'API Key：Windows 凭据管理器里读不到，请清除后重新保存';
+      return 'Windows 凭据管理器里读不到 API Key，请清除后重新保存';
     case 'reconciliation_required':
-      return 'API Key：上次写入没有确认完成，暂时不能保存新的；可先清除再保存';
+      return '上次写入 API Key 没有确认完成，暂时不能保存新的；可先清除再保存';
     default:
-      return 'API Key：未配置';
+      return undefined;
   }
 };
 

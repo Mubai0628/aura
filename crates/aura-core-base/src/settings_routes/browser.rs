@@ -1,4 +1,4 @@
-//! 设置 → 网络与浏览器 — the browser switch, the allowed and blocked sites and the debugging
+//! 设置 → 高级功能 — the browser switch, the allowed and blocked sites and the debugging
 //! switch. Read and written through the settings facade like every setting; the browser host
 //! reads them again after a save.
 use aura_config::{BrowserSettingsUpdate, SettingsFacade, SettingsFacadeError};

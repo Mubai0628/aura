@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import type { ModelActions } from '../model-settings/useModelActions';
 import { ProviderConnectionDialog } from '../ProviderConnectionDialog';
 import type { ProviderConfigurationView } from '../model-settings-types';
 
@@ -149,6 +150,7 @@ function open(
 ) {
   render(
     <ProviderConnectionDialog
+      actions={{} as ModelActions}
       onBrowseCatalog={vi.fn()}
       onClose={vi.fn()}
       onNotify={options.onNotify ?? vi.fn()}
@@ -174,7 +176,7 @@ test('one region fills the address of each route, and one key connects them', as
     (within(dialog).getByRole('combobox', { name: /Aura 连接预设/u }) as HTMLSelectElement).value,
   ).toBe('*');
   expect(within(dialog).getAllByRole('textbox', { name: '区域' })).toHaveLength(1);
-  await user.type(within(dialog).getByPlaceholderText('输入后经专用的保密通道提交'), KEY);
+  await user.type(within(dialog).getByPlaceholderText('未保存'), KEY);
 
   await user.click(within(dialog).getByRole('button', { name: '保存连接' }));
   expect(within(dialog).getByText('请输入区域')).toBeTruthy();
@@ -235,7 +237,7 @@ test('one route alone is saved at the address its region makes', async () => {
     'mantle-openai-v1',
   );
   await user.type(within(dialog).getByRole('textbox', { name: '区域' }), 'sa-east-1');
-  await user.type(within(dialog).getByPlaceholderText('输入后经专用的保密通道提交'), KEY);
+  await user.type(within(dialog).getByPlaceholderText('未保存'), KEY);
   await user.click(within(dialog).getByRole('button', { name: '保存连接' }));
   await waitFor(() => expect(savedAddresses()).toHaveLength(1));
   expect(savedAddresses()).toEqual(['https://bedrock-mantle.sa-east-1.api.aws/openai/v1']);
@@ -251,7 +253,7 @@ test.each([
     const dialog = open(
       provider([existing(`https://bedrock-mantle.${region}.api.aws${prefix}`, '已有连接')]),
     );
-    await user.click(within(dialog).getByRole('button', { name: /已有连接/u }));
+    await user.click(within(dialog).getByRole('button', { name: '编辑 已有连接' }));
     expect(
       (within(dialog).getByRole('combobox', { name: /Aura 连接预设/u }) as HTMLSelectElement).value,
     ).toBe(variantId);
@@ -283,7 +285,7 @@ test.each([
   async (address) => {
     const user = userEvent.setup();
     const dialog = open(provider([existing(address, '已有连接')]));
-    await user.click(within(dialog).getByRole('button', { name: /已有连接/u }));
+    await user.click(within(dialog).getByRole('button', { name: '编辑 已有连接' }));
     expect(
       (within(dialog).getByRole('combobox', { name: /Aura 连接预设/u }) as HTMLSelectElement).value,
     ).toBe('');
@@ -300,7 +302,9 @@ test.each([
 test('a new connection starts without the region of the one opened before', async () => {
   const user = userEvent.setup();
   const dialog = open(provider([existing('https://bedrock-mantle.ap-northeast-1.api.aws/v1')]));
-  await user.click(within(dialog).getByRole('button', { name: /Amazon Bedrock Mantle \/v1/u }));
+  await user.click(
+    within(dialog).getByRole('button', { name: /^编辑 Amazon Bedrock Mantle \/v1/u }),
+  );
   expect((within(dialog).getByRole('textbox', { name: '区域' }) as HTMLInputElement).value).toBe(
     'ap-northeast-1',
   );
@@ -320,7 +324,7 @@ test('only the route no connection is yet of is still to connect, at the region 
     'Amazon Bedrock Mantle /openai/v1',
   );
   await user.type(within(dialog).getByRole('textbox', { name: '区域' }), 'ap-northeast-1');
-  await user.type(within(dialog).getByPlaceholderText('输入后经专用的保密通道提交'), KEY);
+  await user.type(within(dialog).getByPlaceholderText('未保存'), KEY);
   await user.click(within(dialog).getByRole('button', { name: '保存连接' }));
   await waitFor(() => expect(savedAddresses()).toHaveLength(1));
   expect(savedAddresses()).toEqual(['https://bedrock-mantle.ap-northeast-1.api.aws/openai/v1']);
@@ -329,14 +333,16 @@ test('only the route no connection is yet of is still to connect, at the region 
 test('a compatibility record that was not read says so, in words', async () => {
   const user = userEvent.setup();
   const dialog = open(provider([existing('https://bedrock-mantle.ap-northeast-1.api.aws/v1')]));
-  await user.click(within(dialog).getByRole('button', { name: /Amazon Bedrock Mantle \/v1/u }));
+  await user.click(
+    within(dialog).getByRole('button', { name: /^编辑 Amazon Bedrock Mantle \/v1/u }),
+  );
   const record = await within(dialog).findByRole('region', { name: '兼容记录' });
   await waitFor(() =>
     expect(within(record).getByText(/兼容记录没有读到/u).textContent).toBe(
       '兼容记录没有读到，现在看不出有没有记录；请关闭后重新打开这个连接。',
     ),
   );
-  expect(within(record).getByRole('button', { name: '重置' })).toBeTruthy();
+  expect(within(record).getByRole('button', { name: '重置兼容记录' })).toBeTruthy();
   expect(record.textContent).not.toMatch(/Compatibility|Reset|Fingerprint/u);
 });
 
@@ -363,7 +369,7 @@ test('routes saved one after another name those saved and the one that was not',
   const dialog = open(provider([]), { onNotify });
   await user.click(within(dialog).getByRole('button', { name: /添加连接/u }));
   await user.type(within(dialog).getByRole('textbox', { name: '区域' }), 'eu-central-1');
-  await user.type(within(dialog).getByPlaceholderText('输入后经专用的保密通道提交'), KEY);
+  await user.type(within(dialog).getByPlaceholderText('未保存'), KEY);
   await user.click(within(dialog).getByRole('button', { name: '保存连接' }));
   await waitFor(() => expect(onNotify).toHaveBeenCalled());
   expect(onNotify).toHaveBeenCalledWith(
@@ -392,9 +398,11 @@ test('a key slot Windows cannot read refuses a new key and says to clear it firs
     ],
   } as unknown as ModelSettingsProjection;
   const dialog = open(provider([endpoint]), { onNotify, settings: slot });
-  await user.click(within(dialog).getByRole('button', { name: /Amazon Bedrock Mantle \/v1/u }));
+  await user.click(
+    within(dialog).getByRole('button', { name: /^编辑 Amazon Bedrock Mantle \/v1/u }),
+  );
   expect(
-    within(dialog).getByText('API Key：Windows 凭据管理器里读不到，请清除后重新保存'),
+    within(dialog).getByText('Windows 凭据管理器里读不到 API Key，请清除后重新保存'),
   ).toBeTruthy();
   await user.type(within(dialog).getByLabelText('API Key'), KEY);
   await user.click(within(dialog).getByRole('button', { name: '保存 API Key' }));

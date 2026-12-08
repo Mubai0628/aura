@@ -97,3 +97,45 @@ fn a_store_with_nothing_older_in_it_is_left_as_it_is() {
     assert_eq!(slimming::owed(&root), None);
     assert!(root.join("clean-exit.json").exists());
 }
+
+#[test]
+fn reclaimed_pages_are_only_rewritten_on_a_versions_first_start_without_creating_debt() {
+    use aura_domain_common::{ArtifactId, UtcTimestamp};
+    use aura_persistence_core::{StoreResult, artifact};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("v2");
+    let mut store = V2Store::create(&root).unwrap();
+    let object = ArtifactId::new();
+    store
+        .database
+        .unit_of_work(|tx| -> StoreResult<()> {
+            artifact::put(
+                tx,
+                object,
+                "fixture",
+                "text/plain",
+                &vec![65; 65 * MIB as usize],
+                UtcTimestamp::now(),
+            )?;
+            artifact::release_owner(tx, object, "fixture")?;
+            assert_eq!(artifact::collect(tx)?, 1);
+            Ok(())
+        })
+        .unwrap();
+    drop(store);
+    let room = |_: &std::path::Path| Ok(u64::MAX / 4);
+    let short = |_: &std::path::Path| Ok(MIB);
+    let normal = slimming::slim(&root, &room, &mut |_| ControlFlow::Continue(())).unwrap();
+    assert_eq!(normal.rebuild, Rebuild::NotNeeded);
+    let blocked =
+        slimming::slim_at_start(&root, true, &short, &mut |_| ControlFlow::Continue(())).unwrap();
+    assert!(matches!(blocked.rebuild, Rebuild::NoRoom { .. }));
+    assert_eq!(blocked.after_bytes, normal.after_bytes);
+    assert_eq!(slimming::owed(&root), None);
+    let upgraded =
+        slimming::slim_at_start(&root, true, &room, &mut |_| ControlFlow::Continue(())).unwrap();
+    assert_eq!(upgraded.rebuild, Rebuild::Done);
+    assert!(upgraded.after_bytes < normal.after_bytes);
+    assert_eq!(slimming::owed(&root), None);
+}

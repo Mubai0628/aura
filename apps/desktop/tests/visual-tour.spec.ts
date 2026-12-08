@@ -11,8 +11,11 @@ import { finished, pending } from './s06/harness';
  * A screenshot tour of the real app for design review: startup, a conversation with an
  * approval, the right-hand tools, a new session and every Settings page, at two window sizes.
  * It checks nothing about behaviour and is skipped unless AURA_VISUAL_TOUR_OUT names a folder.
+ * AURA_VISUAL_TOUR_SIZE (`1440x900`) and AURA_VISUAL_TOUR_SCALE (`1.5`) change the window.
  */
 const OUT = process.env.AURA_VISUAL_TOUR_OUT;
+const [WIDTH, HEIGHT] = (process.env.AURA_VISUAL_TOUR_SIZE ?? '1440x900').split('x').map(Number);
+const SCALE = process.env.AURA_VISUAL_TOUR_SCALE;
 test.skip(!OUT, 'visual tour: set AURA_VISUAL_TOUR_OUT to a folder for the screenshots');
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -204,7 +207,11 @@ test('visual tour of the desktop app', async ({}, info) => {
   await writeFile(join(workspace, 'src', 'main.rs'), 'fn main() {\n    println!("hello");\n}\n');
   const model = await tourProvider();
   const app = await electron.launch({
-    args: [`--user-data-dir=${join(root, 'Electron')}`, resolve(import.meta.dirname, '..')],
+    args: [
+      ...(SCALE ? [`--force-device-scale-factor=${SCALE}`] : []),
+      `--user-data-dir=${join(root, 'Electron')}`,
+      resolve(import.meta.dirname, '..'),
+    ],
     env: {
       ...process.env,
       APPDATA: join(root, 'Roaming'),
@@ -271,7 +278,7 @@ test('visual tour of the desktop app', async ({}, info) => {
           await writeFile(join(OUT as string, `resize-${width}x${height}.txt`), missed.join('\n'));
       }
     };
-    await size(1440, 900);
+    await size(WIDTH!, HEIGHT!);
     await shot(page, '00-startup-first');
     let elapsed = 0;
     for (const at of [150, 400, 800, 1400]) {
@@ -294,9 +301,12 @@ test('visual tour of the desktop app', async ({}, info) => {
       await page.locator('.session-row').first().click();
       await expect(page.getByRole('region', { name: '当前任务审批' })).toBeVisible();
     });
-    // The card shows the model's explanation; the rest is under 查看详情.
+    // The card shows the model's explanation; the rest is behind 详情.
     await capture(page, '03b-approval-details', () =>
-      page.getByRole('region', { name: '当前任务审批' }).getByText('查看详情').click(),
+      page
+        .getByRole('region', { name: '当前任务审批' })
+        .getByRole('button', { name: '详情', exact: true })
+        .click(),
     );
     await capture(page, '04-conversation', async () => {
       await page
@@ -310,7 +320,8 @@ test('visual tour of the desktop app', async ({}, info) => {
     // finished turn folds its process first; its status line opens it.
     await capture(page, '04b-process-open', async () => {
       await page.locator('.agent-turn-toggle').last().click();
-      await page.locator('.agent-process-section > button').first().click();
+      const closed = page.locator('.agent-process-toggle[aria-expanded="false"]');
+      if ((await closed.count()) > 0) await closed.first().click();
     });
     // The context usage after real requests: a row of squares per kind of use, then the whole.
     await capture(page, '04c-context-card', () =>
@@ -329,6 +340,9 @@ test('visual tour of the desktop app', async ({}, info) => {
       .evaluateAll((lines) => lines.map((line) => Math.round(line.getBoundingClientRect().top)));
     expect(rows).toHaveLength(3);
     expect(new Set(rows).size, `rows at ${rows.join(', ')}`).toBe(3);
+    // A narrow window starts with the right pane closed.
+    const reopen = page.getByRole('button', { name: '展开右侧边栏' });
+    if (await reopen.isVisible()) await reopen.click();
     await capture(page, '05-tool-picker', () =>
       page.getByRole('button', { name: '打开工具' }).click(),
     );
@@ -380,6 +394,8 @@ test('visual tour of the desktop app', async ({}, info) => {
       await page.getByRole('menu').waitFor({ timeout: 5_000 });
     });
     await page.keyboard.press('Escape');
+    // In a narrow window the pane covers the conversation.
+    if (WIDTH! < 1200) await page.getByRole('button', { name: '关闭右侧边栏' }).click();
     // The conversation menu. It archives; restoring and deleting are
     // in 设置 → 归档, where deleting asks first.
     await capture(page, '09b-session-menu', () =>
@@ -389,6 +405,25 @@ test('visual tour of the desktop app', async ({}, info) => {
         .getByRole('button', { name: /更多操作$/u })
         .click(),
     );
+    await page.keyboard.press('Escape');
+    // The questions: one with a field, one with facts, one about something dangerous.
+    await capture(page, '09b2-rename', async () => {
+      await page
+        .locator('.session-nav-item')
+        .first()
+        .getByRole('button', { name: /更多操作$/u })
+        .click();
+      await page.getByRole('menuitem', { name: '重命名会话' }).click();
+    });
+    await page.keyboard.press('Escape');
+    await capture(page, '09b3-branch', () =>
+      page.getByRole('button', { name: '新建分支' }).last().click(),
+    );
+    await page.keyboard.press('Escape');
+    await capture(page, '09b4-full-access', async () => {
+      await page.locator('.composer-controls-leading .composer-select').click();
+      await page.getByRole('menuitemradio', { name: /完全访问/u }).click();
+    });
     await page.keyboard.press('Escape');
     // A conversation made and archived for the question, so the tour's own stays as it is.
     await page.evaluate(async (workspace_id) => {
@@ -402,17 +437,16 @@ test('visual tour of the desktop app', async ({}, info) => {
         .locator('.settings-navigation')
         .getByRole('button', { name: '归档', exact: true })
         .click();
-      await page
-        .getByRole('region', { name: '已归档的会话' })
-        .getByRole('button', { name: '删除' })
-        .click();
+      const archive = page.getByRole('region', { name: '归档' });
+      await archive.getByRole('checkbox', { name: '会话 归档的演示会话' }).check();
+      await archive.getByRole('button', { name: '永久删除选中的归档' }).click();
     });
     // The irreversible action reads as such: its button is the danger color, not the default.
-    const destructive = page.getByRole('dialog').getByRole('button', { name: '删除会话' });
+    const destructive = page.getByRole('button', { name: '确认永久删除' }).locator('.stone-face');
     const danger = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--danger').trim(),
     );
-    const fill = await destructive.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const fill = await destructive.evaluate((element) => getComputedStyle(element).color);
     expect(fill).toBe(
       await page.evaluate((color) => {
         const probe = document.createElement('span');
@@ -423,7 +457,7 @@ test('visual tour of the desktop app', async ({}, info) => {
         return value;
       }, danger),
     );
-    await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
+    await page.getByRole('button', { name: '取消' }).click();
     // Settings open where they were left: back to 模型 for the tour's later visit.
     await page
       .locator('.settings-navigation')
@@ -460,18 +494,22 @@ test('visual tour of the desktop app', async ({}, info) => {
         .first()
         .click(),
     );
-    await page.getByRole('button', { name: '关闭 Provider 配置' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click();
     for (const [value, label] of [
       ['tools', '工具'],
-      ['environment', '环境'],
-      ['security', '权限与沙箱'],
+      ['general', '通用'],
+      ['advanced', '高级功能'],
+      ['personal-instructions', '个人指令'],
       ['memory', '记忆'],
       ['commands', '命令'],
+      ['agents', '多 Agent'],
       ['plugins', '插件'],
       ['skills', 'Skill'],
       ['mcp', 'MCP'],
       ['hooks', 'Hook'],
       ['archive', '归档'],
+      ['storage', '存储'],
+      ['about', '关于与更新'],
     ] as const) {
       await capture(page, `12-settings-${value}`, () =>
         page
@@ -505,10 +543,10 @@ test('visual tour of the desktop app', async ({}, info) => {
         .click();
       await page.getByRole('button', { name: '添加服务器' }).click();
       const form = page.getByRole('form', { name: '添加 MCP 服务器' });
-      await form.getByLabel('HTTP 地址（Streamable HTTP）').check();
-      await form.getByLabel('OAuth 登录（在浏览器中登录）').check();
-      await form.getByLabel('OAuth 登录（在浏览器中登录）').scrollIntoViewIfNeeded();
+      await form.getByRole('radio', { name: 'HTTP' }).click();
+      await form.getByRole('radio', { name: 'OAuth' }).click();
     });
+    await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click();
     await capture(page, '13-narrow-settings', async () => {
       await size(980, 680);
     });
@@ -520,10 +558,13 @@ test('visual tour of the desktop app', async ({}, info) => {
     // still stays on one line.
     expect(await page.evaluate(() => window.innerWidth)).toBeLessThan(1000);
     await capture(page, '14b-narrow-session-panel', async () => {
-      const reopen = page.getByRole('button', { name: '展开右侧边栏' });
       if ((await reopen.count()) > 0) await reopen.click();
     });
     await expect(page.locator('#right-workspace')).toBeVisible();
+    // Beside both sidebars the conversation would be too narrow, so the panel covers it.
+    await capture(page, '14c-narrow-composer', () =>
+      page.getByRole('separator', { name: '调整左侧工作区宽度' }).press('Enter'),
+    );
     const box = async (name: string) => {
       const found = await page.getByRole('button', { name, exact: true }).boundingBox();
       expect(found, name).not.toBeNull();

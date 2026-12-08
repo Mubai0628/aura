@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { isP05MainParams } from '../../shared/p05-validation';
@@ -10,8 +10,8 @@ import {
   modelSettingsProjection,
 } from './app-test-fixtures';
 
-// A model whose catalog entry offers speed modes has a switch that allows them, with a question
-// mark that says to make sure the provider supports them. Allowed, a conversation can choose them
+// A model whose catalog entry offers speed modes has a switch that allows them, whose hint says to
+// make sure the provider supports them. Allowed, a conversation can choose them
 // in the composer; the switch is saved with the model's other settings.
 
 const update = vi.fn();
@@ -67,30 +67,19 @@ const sent = () => {
 };
 const SWITCH = '允许使用快速模式';
 
-test('fast mode starts off; allowing it is saved, with the hint on the question mark', async () => {
+test('fast mode starts off; allowing it is saved, with one line of hint on its name', async () => {
   const user = userEvent.setup();
   dialog(undefined);
   const allow = screen.getByRole('switch', { name: SWITCH });
   expect(allow.getAttribute('aria-checked')).toBe('false');
-  expect(screen.queryByRole('tooltip')).toBeNull();
-  await user.hover(screen.getByRole('img', { name: '快速模式' }));
-  expect(screen.getByRole('tooltip').textContent).toBe('请确保你的提供商支持该模式');
-  await user.unhover(screen.getByRole('img', { name: '快速模式' }));
-  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect(document.getElementById(allow.getAttribute('aria-describedby')!)?.textContent).toBe(
+    '请确保你的提供商支持该模式',
+  );
   await user.click(allow);
   expect(allow.getAttribute('aria-checked')).toBe('true');
   await user.click(screen.getByRole('button', { name: /保存/u }));
   await waitFor(() => expect(update).toHaveBeenCalledOnce());
   expect(sent()).toMatchObject({ allow_speed_modes: true, speed_mode: null });
-});
-
-test('the keyboard reaches the question mark and its hint', async () => {
-  const user = userEvent.setup();
-  dialog(true);
-  act(() => screen.getByRole('img', { name: '快速模式' }).focus());
-  expect(screen.getByRole('tooltip').textContent).toBe('请确保你的提供商支持该模式');
-  await user.tab();
-  expect(screen.queryByRole('tooltip')).toBeNull();
 });
 
 test('an allowed model shows it on; turning it off is saved, and an older named mode goes', async () => {

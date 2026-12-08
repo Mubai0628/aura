@@ -1,16 +1,14 @@
 import type { BackgroundMotion } from '@aura/contracts/generated';
 import { useEffect, useRef } from 'react';
+import { frameDue } from '../motion/frame-rate';
 import { useUiSettings } from '../ui-settings-store';
 import { createOcean } from './ocean-scene';
 import './ocean.css';
 
-/** No more frames than this each second: the sharks swim slowly, and the window has other work. */
-const FRAMES_PER_SECOND = 30;
-
 /**
  * Behind the empty conversation: sharks in shaded tiles
  * circle the middle and pass under the frosted composer; a white haze keeps the title clear. It
- * moves only while the window shows it. 设置 → 环境 → 背景动画 turns it on or off; by default it
+ * moves only while the window shows it. 设置 → 通用 → 背景动画 turns it on or off; by default it
  * holds still for anyone who asked for less motion.
  */
 export function OceanBackdrop() {
@@ -33,7 +31,7 @@ export function OceanBackdrop() {
     let last = 0;
     const loop = (now: number) => {
       raf = window.requestAnimationFrame(loop);
-      if (last && now - last < 1000 / FRAMES_PER_SECOND) return;
+      if (!frameDue(now, last)) return;
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
       last = now;
       scene.frame(dt);

@@ -1,6 +1,7 @@
 import type { GoalState } from '@aura/contracts/generated';
 import { useId, useReducer } from 'react';
 import { AppIcon } from '../app-icons';
+import { Stone } from '../ui/Stone';
 import { closeGoal, goalKey, isGoalClosed } from './goal-memory';
 import { GOAL_WORDS, goalPhase } from './goal-state';
 import './goal-dock.css';
@@ -44,17 +45,16 @@ export function GoalDock({
           {GOAL_WORDS[phase]}
         </span>
         {goal.completed ? (
-          <button
-            aria-label="关闭 Goal"
-            className="goal-icon-button"
+          <Stone
+            label="关闭 Goal"
+            tip="关闭"
             onClick={() => {
               closeGoal(key);
               remembered();
             }}
-            type="button"
           >
-            <AppIcon name="close" size={13} />
-          </button>
+            <AppIcon name="close" />
+          </Stone>
         ) : null}
       </div>
       {phase === 'running' ? <span aria-hidden="true" className="goal-progress" /> : null}

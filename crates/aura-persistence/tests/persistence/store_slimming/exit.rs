@@ -1,5 +1,5 @@
 //! A normal exit writes the log back into the file and empties it, and notes a run owed before the
-//! next start when enough of the file is free, or in use beyond what the last run kept.
+//! next start when there is reclaimable storage.
 use aura_domain_common::{CorrelationId, Revision, SessionId, WorkspaceId};
 use aura_persistence::slimming;
 use aura_workspace_domain::{CatalogFreshness, SessionSummary, WorkspaceState, WorkspaceSummary};
@@ -74,12 +74,12 @@ fn a_normal_exit_notes_a_run_owed_when_much_of_the_file_is_free() {
 }
 
 #[test]
-fn pages_in_use_past_what_the_last_run_kept_note_a_run_owed_too() {
+fn growth_without_reclaimable_bytes_does_not_owe_slimming() {
     let store = Store::new();
     store.slim(u64::MAX / 4);
     let kept = slimming::maintenance(&store.database).unwrap().kept_bytes;
     assert!(kept > 0);
-    // Growth within the allowance owes nothing.
+    // Live payloads occupy pages, without freeing any.
     let db = store.raw();
     let grow = |mib: u64| {
         for _ in 0..mib {
@@ -101,7 +101,7 @@ fn pages_in_use_past_what_the_last_run_kept_note_a_run_owed_too() {
     grow(50);
     drop(db);
     let coordinator = store.start();
-    assert!(coordinator.prepare_exit().unwrap().slimming_owed);
+    assert!(!coordinator.prepare_exit().unwrap().slimming_owed);
     let marker = slimming::maintenance(&store.database).unwrap();
-    assert_eq!((marker.kept_bytes, marker.owed_runs), (kept, Some(0)));
+    assert_eq!((marker.kept_bytes, marker.owed_runs), (kept, None));
 }

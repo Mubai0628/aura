@@ -115,7 +115,7 @@ pub enum ToolResultOutcomeV1 {
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
 pub enum ToolResultContractError {
-    #[error("succeeded result must have no_effect, fully_applied, or unknown side effect state")]
+    #[error("a succeeded result cannot report an unstarted or compensated operation")]
     InvalidSucceededSideEffect,
     #[error("not_executed result must have not_started side effect state")]
     InvalidNotExecutedSideEffect,
@@ -165,15 +165,7 @@ pub struct ToolResultV1 {
 impl ToolResultV1 {
     pub fn validate(&self) -> Result<(), ToolResultContractError> {
         match self.outcome {
-            ToolResultOutcomeV1::Succeeded
-                if !matches!(
-                    self.side_effect_state,
-                    SideEffectStateV1::NoEffect
-                        | SideEffectStateV1::FullyApplied
-                        | SideEffectStateV1::Unassessed
-                        | SideEffectStateV1::Unknown
-                ) =>
-            {
+            ToolResultOutcomeV1::Succeeded if !self.side_effect_state.allowed_on_success() => {
                 return Err(ToolResultContractError::InvalidSucceededSideEffect);
             }
             ToolResultOutcomeV1::NotExecuted { .. }
@@ -456,15 +448,7 @@ fn validate_visible_success_state_and_warning(
     side_effect_state: SideEffectStateV1,
     warnings: &[NormalizedIssueCode],
 ) -> Result<(), ToolResultContractError> {
-    if succeeded
-        && !matches!(
-            side_effect_state,
-            SideEffectStateV1::NoEffect
-                | SideEffectStateV1::FullyApplied
-                | SideEffectStateV1::Unassessed
-                | SideEffectStateV1::Unknown
-        )
-    {
+    if succeeded && !side_effect_state.allowed_on_success() {
         return Err(ToolResultContractError::InvalidSucceededSideEffect);
     }
     if succeeded

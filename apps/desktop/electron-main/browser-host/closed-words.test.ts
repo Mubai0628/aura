@@ -57,7 +57,7 @@ test('a browser turned off in the settings says where to turn it on', async () =
   expect(await handler(open)).toEqual({
     ok: false,
     message:
-      '内置浏览器已在设置中关闭，页面没有打开。到 设置 → 网络与浏览器 打开“启用内置浏览器”后再试。',
+      '内置浏览器已在设置中关闭，页面没有打开。到 设置 → 高级功能 打开“启用内置浏览器”后再试。',
   });
 });
 
@@ -65,8 +65,7 @@ test('a browser whose settings need recovery says so, not that it was turned off
   const { handler } = host(async () => settings(true, '浏览器设置不可用'));
   expect(await handler(open)).toEqual({
     ok: false,
-    message:
-      '浏览器设置需要恢复，内置浏览器暂不能用，页面没有打开；请到 设置 → 网络与浏览器 查看。',
+    message: '浏览器设置需要恢复，内置浏览器暂不能用，页面没有打开；请到 设置 → 高级功能 查看。',
   });
 });
 

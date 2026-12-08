@@ -57,7 +57,7 @@ pub struct AgentToolDisplay {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentToolOffer {
-    /// The call needs 设置 → 网络与浏览器 → 允许模型调试网页, which is off.
+    /// The call needs 设置 → 高级功能 → 允许模型调试网页, which is off.
     EnableBrowserDebugging,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]

@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import type { AppUpdatePhase } from '../../../shared/app-updates';
 import { userMessage } from '../agent-session/user-message';
+import { AppIcon } from '../app-icons';
 import { formatBytes } from '../files/file-reads';
-import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { ToolIcon } from '../tool-icon';
+import { dayTime } from '../ui/dates';
+import { SettingsPage, Tile } from '../ui/SettingsPage';
+import { SwitchRow, ValueRow } from '../ui/SettingRow';
+import { Stone } from '../ui/Stone';
+import { ReleaseNotes } from './ReleaseNotes';
 import { RollbackDialog } from './RollbackDialog';
 import { RestartUpdateDialog } from './RestartUpdateDialog';
 import { useAppUpdates } from './useAppUpdates';
@@ -20,6 +26,10 @@ const PHASE_LABELS: Record<AppUpdatePhase, string> = {
   error: '更新失败',
 };
 
+/**
+ * 设置 → 关于与更新: the version, its updates and the way back to the one before, beside what the
+ * released versions brought.
+ */
 export function AboutUpdates() {
   const { state, error, pending, send } = useAppUpdates();
   const [confirmation, setConfirmation] = useState<{
@@ -69,37 +79,23 @@ export function AboutUpdates() {
     return ok;
   };
 
+  const next = waiting ?? (state?.latest ? state.latest.version : undefined);
+  const offered =
+    state?.latest &&
+    state.waiting !== state.latest.version &&
+    state.phase !== 'downloading' &&
+    state.phase !== 'applying';
   return (
-    <div className="settings-page about-updates">
-      <div className="settings-content-heading">
-        <h2>关于与更新</h2>
-      </div>
+    <SettingsPage title="关于与更新">
       {notice ? (
-        <section
-          aria-label="版本恢复通知"
-          className="settings-card update-notice"
-          data-tone="danger"
-          role="alert"
-        >
-          <h3>{notice.going_back ? '回退失败，已返回原版本' : '更新失败，已回到原版本'}</h3>
-          <p>
-            {userMessage(
-              notice.detail,
-              '版本未能正常启动，请检查安装状态；仍然失败时请重新运行安装程序修复。',
-            )}
-          </p>
-          <dl className="update-facts">
-            <div>
-              <dt>未能启动</dt>
-              <dd>{notice.version}</dd>
-            </div>
-            <div>
-              <dt>已返回</dt>
-              <dd>{notice.kept_version}</dd>
-            </div>
-          </dl>
-          <div className="settings-card-actions">
+        <div className="tile update-notice" role="alert">
+          <div className="setting-row">
+            <strong className="setting-row-name">
+              {notice.going_back ? '回退没有成功' : '更新没有成功'}：{notice.version}{' '}
+              没能启动，已回到 {notice.kept_version}
+            </strong>
             <button
+              className="button is-small"
               disabled={!supported || pending !== undefined}
               onClick={() => void send({ command: 'dismiss_notice' })}
               type="button"
@@ -107,154 +103,132 @@ export function AboutUpdates() {
               知道了
             </button>
           </div>
-        </section>
-      ) : null}
-      {state?.cleanup_pending ? (
-        <section aria-label="更新缓存" className="settings-card update-notice">
-          <h3>更新缓存未清理完</h3>
-          <p role="status">更新已经安装。可以照常重启；重试只清理这次更新留下的缓存。</p>
-          <div className="settings-card-actions">
-            <button
-              disabled={blocked}
-              type="button"
-              onClick={() => void send({ command: 'retry_cleanup' })}
-            >
-              {pending === 'retry_cleanup' ? '正在清理…' : '重试清理更新缓存'}
-            </button>
-          </div>
-        </section>
-      ) : null}
-      <section aria-label="Aura 版本" className="settings-card">
-        <div className="settings-card-heading">
-          <h3>Aura</h3>
-          <span aria-live="polite" className="status-pill" data-tone={tone}>
-            {status}
-          </span>
-        </div>
-        <dl className="update-facts">
-          <div>
-            <dt>当前版本</dt>
-            <dd>{state?.current || '—'}</dd>
-          </div>
-          {state?.previous ? (
-            <div>
-              <dt>上一版本</dt>
-              <dd>{state.previous}</dd>
-            </div>
-          ) : null}
-          {state?.latest ? (
-            <div>
-              <dt>最新版本</dt>
-              <dd>{state.latest.version}</dd>
-            </div>
-          ) : null}
-          {state?.waiting ? (
-            <div>
-              <dt>等待重启的版本</dt>
-              <dd>{state.waiting}</dd>
-            </div>
-          ) : null}
-          {state?.checked_at ? (
-            <div>
-              <dt>上次检查</dt>
-              <dd>{new Date(state.checked_at).toLocaleString('zh-CN')}</dd>
-            </div>
-          ) : null}
-        </dl>
-        <div className="settings-card-actions">
-          <button disabled={blocked} onClick={() => void send({ command: 'check' })} type="button">
-            检查更新
-          </button>
-          {state?.latest &&
-          state.waiting !== state.latest.version &&
-          state.phase !== 'downloading' &&
-          state.phase !== 'applying' ? (
-            <button
-              className="button is-primary"
-              disabled={blocked}
-              onClick={() => void send({ command: 'download' })}
-              type="button"
-            >
-              {state.phase === 'paused' ? '继续下载' : '下载更新'}
-            </button>
-          ) : null}
-          {state?.phase === 'downloading' ? (
-            <button
-              disabled={!canPause}
-              onClick={() => void send({ command: 'pause' })}
-              type="button"
-            >
-              {pending === 'pause' ? '正在暂停…' : '暂停下载'}
-            </button>
-          ) : null}
-          {waiting ? (
-            <button
-              className="button is-primary"
-              disabled={blocked}
-              onClick={() => setConfirmation({ kind: 'restart', version: waiting })}
-              type="button"
-            >
-              重启并更新
-            </button>
-          ) : null}
-        </div>
-        {progress && (state?.phase === 'downloading' || state?.phase === 'paused') ? (
-          <div className="update-progress">
-            <progress
-              aria-label="更新下载进度"
-              max={progress.total > 0 ? progress.total : undefined}
-              value={progress.total > 0 ? Math.min(progress.done, progress.total) : undefined}
-            />
-            <span>
-              {formatBytes(progress.done)}
-              {progress.total > 0 ? ` / ${formatBytes(progress.total)}` : ''}
-            </span>
-          </div>
-        ) : null}
-        {failure ? (
-          <p className="update-error" role="alert">
-            {failure}
+          <p>
+            {userMessage(
+              notice.detail,
+              '版本未能正常启动，请检查安装状态；仍然失败时请重新运行安装程序修复。',
+            )}
           </p>
-        ) : null}
-        {!state || error ? (
-          <div className="settings-card-actions">
+        </div>
+      ) : null}
+      <div className="about-page">
+        <Tile label="Aura 版本" className="about-version">
+          <div className="about-name">
+            <strong>Aura {state?.current || '—'}</strong>
+            <div className="about-stones">
+              {offered ? (
+                <Stone
+                  disabled={blocked}
+                  label={state.phase === 'paused' ? '继续下载' : '下载更新'}
+                  tone="ink"
+                  onClick={() => void send({ command: 'download' })}
+                >
+                  <AppIcon name="arrow-down" />
+                </Stone>
+              ) : null}
+              {state?.phase === 'downloading' ? (
+                <Stone
+                  busy={pending === 'pause'}
+                  disabled={!canPause}
+                  label="暂停下载"
+                  onClick={() => void send({ command: 'pause' })}
+                >
+                  <ToolIcon name="pause" size={16} />
+                </Stone>
+              ) : null}
+              {waiting ? (
+                <Stone
+                  disabled={blocked}
+                  label="重启并更新"
+                  tone="ink"
+                  onClick={() => setConfirmation({ kind: 'restart', version: waiting })}
+                >
+                  <AppIcon name="bolt" />
+                </Stone>
+              ) : null}
+              <Stone
+                busy={state?.phase === 'checking'}
+                disabled={blocked}
+                label="检查更新"
+                onClick={() => void send({ command: 'check' })}
+              >
+                <AppIcon name="refresh" />
+              </Stone>
+            </div>
+          </div>
+          <ValueRow name="更新">
+            <span aria-live="polite" className="setting-value" data-tone={tone}>
+              {status}
+            </span>
+            {next && next !== state?.current ? <span className="tag">{next}</span> : null}
+          </ValueRow>
+          {progress && (state?.phase === 'downloading' || state?.phase === 'paused') ? (
+            <div className="setting-row update-progress">
+              <progress
+                aria-label="更新下载进度"
+                max={progress.total > 0 ? progress.total : undefined}
+                value={progress.total > 0 ? Math.min(progress.done, progress.total) : undefined}
+              />
+              <span className="setting-value">
+                {formatBytes(progress.done)}
+                {progress.total > 0 ? ` / ${formatBytes(progress.total)}` : ''}
+              </span>
+            </div>
+          ) : null}
+          {failure ? <p role="alert">{failure}</p> : null}
+          {!state || error ? (
             <button
+              className="button is-small"
               disabled={pending !== undefined}
               onClick={() => void send({ command: 'state' })}
               type="button"
             >
               重新读取状态
             </button>
-          </div>
-        ) : null}
-        {state?.latest?.notes ? (
-          <details className="update-release-notes">
-            <summary>更新内容</summary>
-            <p>{state.latest.notes}</p>
-          </details>
-        ) : null}
-      </section>
-      <section aria-label="更新偏好" className="settings-card update-setting-row">
-        <h3>自动检查更新</h3>
-        <ToggleSwitch
-          checked={state === undefined ? undefined : state.auto_check === true}
-          disabled={blocked}
-          label="自动检查更新"
-          onCheckedChange={(enabled) => void send({ command: 'set_auto_check', enabled })}
-        />
-      </section>
-      <section aria-label="版本回退" className="settings-card update-setting-row">
-        <h3>版本回退</h3>
-        <button
-          disabled={blocked || !previous}
-          onClick={() => {
-            if (previous) setConfirmation({ kind: 'rollback', version: previous });
-          }}
-          type="button"
-        >
-          回到上一版本
-        </button>
-      </section>
+          ) : null}
+          {state?.cleanup_pending ? (
+            <div className="setting-row">
+              <span className="setting-row-name" role="status">
+                更新缓存没清理完，可以照常重启
+              </span>
+              <Stone
+                busy={pending === 'retry_cleanup'}
+                disabled={blocked}
+                label="重试清理更新缓存"
+                tip="重试清理"
+                onClick={() => void send({ command: 'retry_cleanup' })}
+              >
+                <AppIcon name="eraser" />
+              </Stone>
+            </div>
+          ) : null}
+          {state?.checked_at ? (
+            <ValueRow name="上次检查">
+              <span className="setting-value">{dayTime(state.checked_at)}</span>
+            </ValueRow>
+          ) : null}
+          <ValueRow name="上一版本">
+            <span className="setting-value">{previous ?? '没有'}</span>
+            <Stone
+              disabled={blocked || !previous}
+              label="回到上一版本"
+              tip={previous ? `回到 ${previous}` : '回到上一版本'}
+              onClick={() => {
+                if (previous) setConfirmation({ kind: 'rollback', version: previous });
+              }}
+            >
+              <ToolIcon name="undo-2" size={16} />
+            </Stone>
+          </ValueRow>
+          <SwitchRow
+            checked={state === undefined ? undefined : state.auto_check === true}
+            disabled={blocked}
+            name="自动检查更新"
+            onChange={(enabled) => void send({ command: 'set_auto_check', enabled })}
+          />
+        </Tile>
+        <ReleaseNotes state={state} />
+      </div>
       {confirmation?.kind === 'restart' ? (
         <RestartUpdateDialog
           busy={pending === 'restart'}
@@ -276,6 +250,6 @@ export function AboutUpdates() {
           valid={supported && !working && confirmation.version === previous}
         />
       ) : null}
-    </div>
+    </SettingsPage>
   );
 }

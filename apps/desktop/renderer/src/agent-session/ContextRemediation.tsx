@@ -6,11 +6,14 @@ import { useEffect, useRef, useState } from 'react';
 import { isUnconfirmedCommandOutcome } from '../../../shared/ipc-request-failure';
 import { localTime } from '../../../shared/local-time';
 import { ContextWindowCorrectionPanel } from '../ContextWindowCorrectionPanel';
+import { ContextCard } from './ContextCard';
 import { failedAction } from './failure-text';
 
 /** What a diagnosis that was not read says; the task stays paused. */
 const DIAGNOSIS_UNREAD = '上下文诊断没有读到';
 const DIAGNOSIS_NEXT = '任务仍暂停着；请稍后重新打开这个会话。';
+
+const tokens = (count: number) => count.toLocaleString('zh-CN');
 
 const uncertain = new Set<string>();
 const actions: Record<string, string> = {
@@ -189,104 +192,88 @@ export function ContextRemediation({
       (!summaryTooLarge || action !== 'compact_sealed_history'),
   );
   return (
-    <section className="agent-context-remediation" aria-label="上下文需要处理">
-      <header>
-        <strong>上下文需要处理</strong>
-        {record?.created_at ? (
+    <ContextCard
+      about={
+        record?.created_at ? (
           <time dateTime={record.created_at}>预检 {localTime(record.created_at)}</time>
-        ) : null}
-      </header>
-      <div
-        className="context-remediation-details"
-        role="region"
-        aria-label="上下文诊断详情"
-        tabIndex={0}
-      >
-        {record?.state === 'awaiting' ? (
-          <>
-            <p>任务已暂停模型调用。完成调整后，点“重新检查”继续。</p>
-            {record.plan.overflow.error_code === 'context.provider_rebuild_no_progress' ? (
-              <p>模型服务商拒绝了这次请求，因为输入超出了它的上下文窗口。</p>
-            ) : null}
-            {summaryInvalidated ? (
-              <p>上次摘要的来源已变更或当前无法核验，本次按历史原文重新估算。</p>
-            ) : null}
-            {summaryTooLarge ? <p>生成新摘要所需的输入也超出了当前模型的可用窗口。</p> : null}
-            <p>
-              本次请求预计输入 {record.budget.estimated_input_tokens.toLocaleString('zh-CN')} Token
-              / 可用 {record.budget.request_input_budget_tokens.toLocaleString('zh-CN')} Token
-            </p>
-            <p>
-              窗口 {record.budget.runtime_effective_window_tokens.toLocaleString('zh-CN')} ·
-              输出预留 {record.budget.output_reserve_tokens.toLocaleString('zh-CN')} · 安全预留{' '}
-              {record.budget.safety_reserve_tokens.toLocaleString('zh-CN')} Token
-            </p>
-            <p>
-              不可压缩内容 {record.plan.overflow.non_compressible_tokens.toLocaleString('zh-CN')}{' '}
-              Token · 可由你减少{' '}
-              {record.plan.overflow.user_reducible_tokens.toLocaleString('zh-CN')} Token
-            </p>
-            <ul>
-              {suggestions?.map((action) => (
-                <li key={action}>{actions[action]}</li>
-              ))}
-              <li>在模型设置中核对上下文窗口，或切换到上下文窗口更大的模型。</li>
-              {summaryTooLarge ? <li>也可以新建会话，带入继续任务所需的背景。</li> : null}
-            </ul>
-          </>
-        ) : readState === 'loading' ? (
-          <p role="status">正在读取诊断…</p>
-        ) : readState === 'ready' && record?.state === 'rechecking' ? (
-          <p role="status">正在重新检查上下文。</p>
-        ) : readState === 'ready' ? (
-          <p role="status">当前没有待处理的上下文问题。</p>
-        ) : null}
-        {unknown ? (
-          <p role="alert">
-            上次重新检查的结果没有确认，没有自动重发；请重新打开这个会话，看任务是否还在等你处理，再点“已核对状态”。
-          </p>
-        ) : null}
-      </div>
-      {feedback}
-      <div className="agent-actions">
-        <button className="button is-small" type="button" onClick={onOpenModelSettings}>
-          模型设置
-        </button>
-        <button
-          className="button is-small is-primary"
-          aria-busy={busy}
-          type="button"
-          disabled={busy || refreshing || unknown || record?.state !== 'awaiting'}
-          onClick={() => void recheck()}
-        >
-          {busy ? '检查中…' : '重新检查'}
-        </button>
-        <button
-          className="button is-small"
-          aria-busy={refreshing}
-          type="button"
-          disabled={busy || refreshing || readState === 'loading'}
-          onClick={refreshStatus}
-        >
-          {refreshing ? '刷新中…' : '刷新状态'}
-        </button>
-        {unknown ? (
+        ) : null
+      }
+      answers={
+        <>
           <button
-            className="button is-small"
+            className="button is-small is-primary"
+            aria-busy={busy || undefined}
             type="button"
-            disabled={busy || refreshing}
-            onClick={() => {
-              uncertain.delete(runId);
-              setUnknown(false);
-            }}
+            disabled={busy || refreshing || unknown || record?.state !== 'awaiting'}
+            onClick={() => void recheck()}
           >
-            已核对状态
+            重新检查
           </button>
-        ) : null}
-        <button className="button is-small is-danger" type="button" onClick={onStop}>
-          停止任务
-        </button>
-      </div>
-    </section>
+          {unknown ? (
+            <button
+              className="button is-small"
+              type="button"
+              disabled={busy || refreshing}
+              onClick={() => {
+                uncertain.delete(runId);
+                setUnknown(false);
+              }}
+            >
+              已核对状态
+            </button>
+          ) : null}
+        </>
+      }
+      busy={busy || readState === 'loading'}
+      details="上下文诊断详情"
+      feedback={feedback}
+      label="上下文需要处理"
+      refreshing={refreshing}
+      title="上下文放不下，任务已暂停"
+      onOpenModelSettings={onOpenModelSettings}
+      onRefresh={refreshStatus}
+      onStop={onStop}
+    >
+      {record?.state === 'awaiting' ? (
+        <>
+          <p>
+            预计输入 {tokens(record.budget.estimated_input_tokens)} / 可用{' '}
+            {tokens(record.budget.request_input_budget_tokens)} Token
+          </p>
+          <p className="is-quiet">
+            窗口 {tokens(record.budget.runtime_effective_window_tokens)} · 输出预留{' '}
+            {tokens(record.budget.output_reserve_tokens)} · 安全预留{' '}
+            {tokens(record.budget.safety_reserve_tokens)} · 不可压缩{' '}
+            {tokens(record.plan.overflow.non_compressible_tokens)} · 可由你减少{' '}
+            {tokens(record.plan.overflow.user_reducible_tokens)}
+          </p>
+          {record.plan.overflow.error_code === 'context.provider_rebuild_no_progress' ? (
+            <p>模型服务商拒绝了这次请求，因为输入超出了它的上下文窗口。</p>
+          ) : null}
+          {summaryInvalidated ? (
+            <p>上次摘要的来源已变更或当前无法核验，本次按历史原文重新估算。</p>
+          ) : null}
+          {summaryTooLarge ? <p>生成新摘要所需的输入也超出了当前模型的可用窗口。</p> : null}
+          <ul aria-label="可以这样处理">
+            {suggestions?.map((action) => (
+              <li key={action}>{actions[action]}</li>
+            ))}
+            <li>在模型设置中核对上下文窗口，或切换到上下文窗口更大的模型</li>
+            {summaryTooLarge ? <li>新建会话，带入继续任务所需的背景</li> : null}
+          </ul>
+        </>
+      ) : readState === 'loading' ? (
+        <p role="status">正在读取诊断…</p>
+      ) : readState === 'ready' && record?.state === 'rechecking' ? (
+        <p role="status">正在重新检查上下文。</p>
+      ) : readState === 'ready' ? (
+        <p role="status">当前没有待处理的上下文问题。</p>
+      ) : null}
+      {unknown ? (
+        <p role="alert">
+          上次重新检查的结果没有确认，没有自动重发；请重新打开这个会话，看任务是否还在等你处理，再点“已核对状态”。
+        </p>
+      ) : null}
+    </ContextCard>
   );
 }

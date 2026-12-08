@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { CoreSupervisor } from './core-supervisor.js';
+import { parseMemoryResult } from '../shared/memory-validation.js';
 import { dispatchMemoryCommand } from './memory-requests.js';
 
 vi.mock('electron', () => ({
@@ -18,67 +19,77 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-/** Core's answer for the project Vault, naming `log` as its maintenance log. */
-function core(log: string | null) {
-  const memory = vi.fn(async (command: string) => {
-    if (command !== 'memory.vaults.get') throw new Error(`unexpected ${command}`);
-    return {
-      vaults: [
-        {
-          scope: 'project',
-          directory: 'C:\\work\\.memories',
-          exists: true,
-          valid: 1,
-          invalid: 0,
-          rebuilding: false,
-          watcher_error: null,
-          recent_changes: [],
-          maintenance_log: log,
-        },
-      ],
-      recent_runs: [],
-    };
-  });
-  return { memory, supervisor: { domains: { memory } } as unknown as CoreSupervisor };
-}
-
-const open = async (supervisor: CoreSupervisor) =>
-  (await dispatchMemoryCommand(
+test('Main opens the personal instructions directory supplied by Core', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'aura-personal-instructions-'));
+  roots.push(root);
+  const identity = { volume_serial_number: '10', file_id: 'a'.repeat(32) };
+  const release = vi.fn();
+  const hold = vi.fn(() => ({ path: root, release }));
+  const memory = vi.fn(async () => ({ directory: root, directory_identity: identity }));
+  const supervisor = { domains: { memory } } as unknown as CoreSupervisor;
+  const result = await dispatchMemoryCommand(
     {} as IpcMainInvokeEvent,
-    'memory.maintenance.open_log',
-    { workspace_id: 'wsp_1', scope: 'project' } as never,
+    'memory.instructions.open_directory',
+    {},
     supervisor,
     () => ({}) as BrowserWindow,
-  )) as { completed: boolean; message: string };
-
-// The memory page's maintenance log opens in the user's editor; the renderer names no path.
-test('the maintenance log Core names opens, in its ordinary spelling', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'aura-maintenance-log-'));
-  roots.push(root);
-  const log = join(root, 'maintenance.log');
-  await writeFile(log, '2026-10-18T13:03:15Z  已完成\n');
-  const { memory, supervisor } = core(`\\\\?\\${log}`);
-  await expect(open(supervisor)).resolves.toEqual({ completed: true, message: '已打开整理日志' });
-  expect(memory).toHaveBeenCalledWith('memory.vaults.get', { workspace_id: 'wsp_1' });
-  expect(shell.openPath).toHaveBeenCalledWith(log);
+    hold,
+  );
+  expect(hold).toHaveBeenCalledWith(root, identity);
+  expect(release).toHaveBeenCalledOnce();
+  expect(result).toEqual({ completed: true, message: '已打开数据文件夹。' });
+  expect(memory).toHaveBeenCalledWith('memory.instructions.get', {});
+  expect(shell.openPath).toHaveBeenCalledWith(root);
 });
 
-test('without a log there is nothing to open, and the user is told when there will be', async () => {
-  const { supervisor } = core(null);
-  const answer = await open(supervisor);
-  expect(answer.completed).toBe(false);
-  expect(answer.message).toContain('第一次整理完成后');
-  expect(shell.openPath).not.toHaveBeenCalled();
-});
+test.each(['memory.instructions.open_directory', 'memory.vault.open_directory'] as const)(
+  '%s refuses to open a folder when its current identity differs from Core',
+  async (command) => {
+    const root = await mkdtemp(join(tmpdir(), 'aura-folder-identity-'));
+    roots.push(root);
+    const directory_identity = { volume_serial_number: '10', file_id: 'a'.repeat(32) };
+    const memory = vi.fn(async () => ({
+      directory: root,
+      directory_identity,
+      vaults: [{ scope: 'global', exists: true, directory: root, directory_identity }],
+    }));
+    const holdMemoryDirectory = vi.fn(() => {
+      throw new Error('directory identity changed');
+    });
+    const supervisor = { domains: { memory } } as unknown as CoreSupervisor;
+    const result = await dispatchMemoryCommand(
+      {} as IpcMainInvokeEvent,
+      command,
+      command === 'memory.vault.open_directory' ? { scope: 'global' } : {},
+      supervisor,
+      () => ({}) as BrowserWindow,
+      holdMemoryDirectory,
+    );
+    expect(result).toMatchObject({ completed: false });
+    expect(shell.openPath).not.toHaveBeenCalled();
+    expect(holdMemoryDirectory).toHaveBeenCalledWith(root, directory_identity);
+  },
+);
 
-test('only a log file goes to the shell, never a folder or another file put in its place', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'aura-maintenance-log-'));
-  roots.push(root);
-  const folder = join(root, 'maintenance.log');
-  await mkdir(folder);
-  expect((await open(core(folder).supervisor)).completed).toBe(false);
-  const program = join(root, 'maintenance.exe');
-  await writeFile(program, 'not a log');
-  expect((await open(core(program).supervisor)).completed).toBe(false);
-  expect(shell.openPath).not.toHaveBeenCalled();
+test('the wire projection accepts a typed Core directory identity and the older absent field', () => {
+  const base = {
+    directory: 'fixture',
+    content: null,
+    hash: null,
+    previous_hash: null,
+    issue: null,
+    can_edit: true,
+  };
+  const id = { volume_serial_number: '10', file_id: 'a'.repeat(32) };
+  expect(parseMemoryResult('memory.instructions.get', base)).toEqual(base);
+  expect(
+    parseMemoryResult('memory.instructions.get', { ...base, directory_identity: id })
+      .directory_identity,
+  ).toEqual(id);
+  expect(() =>
+    parseMemoryResult('memory.instructions.get', {
+      ...base,
+      directory_identity: { ...id, file_id: 12 },
+    }),
+  ).toThrow();
 });

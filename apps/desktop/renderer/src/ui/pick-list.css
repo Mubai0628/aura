@@ -1,0 +1,181 @@
+.pick {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.pick-bar {
+  /* The last button stands at the edge, so its name opens inwards. */
+  --tip-at: 0%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.pick-bar.is-second,
+.pick .ask {
+  min-height: 34px;
+}
+.pick-bar.is-second {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+}
+.pick > .wipe {
+  flex: none;
+}
+.pick-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: var(--field-h, 22px);
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--quiet);
+  transition: border-color 160ms ease;
+}
+.pick-search:focus-within {
+  border-color: var(--ink);
+}
+.pick-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--row-text, 12.5px);
+}
+.pick-search input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.pick-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pick-count {
+  flex: 1;
+  color: var(--quiet);
+}
+.pick-rows {
+  /* A page keeps its height while its last rows are gone. */
+  min-height: calc(var(--row-dense, 27px) * var(--pick-rows));
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  animation: pick-in 260ms var(--ease-out);
+}
+@keyframes pick-in {
+  from {
+    opacity: 0;
+  }
+}
+.pick-rows > li {
+  height: var(--row-dense, 27px);
+  transition:
+    opacity 200ms ease,
+    transform 230ms cubic-bezier(0.5, 0, 0.75, 0.4);
+}
+.pick-rows > li[data-leaving] {
+  opacity: 0;
+  transform: translateX(26px);
+}
+.pick-rows label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--row-dense, 27px);
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+}
+.pick-rows label:hover {
+  background: var(--surface-hover);
+}
+.pick-words {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: var(--note-text, 12px);
+}
+.pick-words > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick-words > .is-wide {
+  flex: 1;
+}
+.pick-words > small {
+  flex: 0 1 auto;
+  max-width: 45%;
+  padding-right: 4px;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: var(--note-text, 12px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick-words > em {
+  flex: none;
+  color: var(--warning);
+  font-style: normal;
+}
+/* A dotted line between the two ends of a hidden line. */
+.pick-words > b {
+  flex: none;
+  width: 14px;
+  height: 2px;
+  background: repeating-linear-gradient(to right, var(--idle-dot) 0 2px, transparent 2px 4px);
+}
+.pick-words > time {
+  flex: none;
+  padding-right: 4px;
+  color: var(--faint);
+  font-family: var(--font-pixel);
+}
+.pick-rows > .pick-none {
+  padding: 14px 0;
+  color: var(--faint);
+  font-size: 12px;
+  text-align: center;
+}
+.pick-pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: auto;
+  color: var(--quiet);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+}
+/* A page in a wide window has its rows in two columns. */
+@media (min-width: 1340px) {
+  .settings-page:not(.memory-settings) .pick-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 0 40px;
+    min-height: calc(var(--row-dense) * round(up, var(--pick-rows) / 2, 1));
+  }
+  .settings-page:not(.memory-settings) .pick-rows > .pick-none {
+    grid-column: 1 / -1;
+  }
+}
+/* Its room stays while the filter leaves one page, so the list keeps its place. */
+.pick-pages[hidden] {
+  display: flex;
+  visibility: hidden;
+}
+.pick-pages .icon-button {
+  width: 22px;
+  height: 22px;
+}

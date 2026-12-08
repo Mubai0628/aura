@@ -1,7 +1,9 @@
 //! A registry and synthetic workspace indexes for the index tests.
 // Each test file uses the part it needs.
 #![allow(dead_code)]
-use aura_domain_common::{CorrelationId, Revision, RuntimeInstanceId, WorkspaceId, WorkspacePath};
+use aura_domain_common::{
+    ContentHash, CorrelationId, Revision, RuntimeInstanceId, WorkspaceId, WorkspacePath,
+};
 use aura_persistence::{
     CatalogEntryRecord, CatalogPartitionRecord, PersistenceCoordinator, PersistenceOptions,
     PersistenceStartup,
@@ -57,18 +59,17 @@ pub fn entries(count: usize) -> Vec<CatalogEntryRecord> {
             CatalogEntryRecord {
                 path: WorkspacePath::parse(&path).expect("path"),
                 parent_path: WorkspacePath::parse(".").expect("root"),
-                file_name: path,
+                file_name: path.clone(),
                 kind: CatalogEntryKind::File,
                 partition_path: WorkspacePath::parse(".").expect("root"),
                 byte_length: Some(64),
                 modified_at: Some(format!("{}", 1_700_000_000_000_u64 + index as u64)),
-                content_hash: None,
+                content_hash: Some(ContentHash::blake3(path.as_bytes())),
                 text_encoding: Some(TextEncoding::Utf8),
                 ignored: false,
                 generated: false,
                 hidden_from_search: false,
                 reparse_tag: None,
-                content: Some(format!("synthetic body {index:06} with words to tokenize")),
                 change_usn: None,
                 volume_serial: None,
                 file_id: None,

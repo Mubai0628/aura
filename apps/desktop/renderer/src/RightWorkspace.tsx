@@ -328,7 +328,6 @@ export function RightWorkspace({
         : null}
       {active === undefined ? (
         <div className="right-shortcuts">
-          <p>打开工具</p>
           {MENU_TOOLS.map((kind) => (
             <ToolChoice key={kind} kind={kind} onPick={() => open(kind)} />
           ))}

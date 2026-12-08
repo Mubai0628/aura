@@ -47,18 +47,18 @@ afterEach(cleanup);
 describe('设置 → 存储 → 工作副本', () => {
   it('shows where new worktrees go, how many there are, their size and the free space', async () => {
     render(<WorktreeLocationRow />);
-    const row = await screen.findByRole('region', { name: '工作副本' });
+    const row = await screen.findByRole('listitem', { name: '工作副本' });
     expect(row.textContent).toContain(DEFAULT);
-    expect(row.textContent).toContain('2 个');
+    expect(row.textContent).toContain('数量2');
     expect(row.textContent).toContain(size(3 * GIB));
-    expect(row.textContent).toContain(`剩余 ${size(120 * GIB)}`);
-    expect(screen.queryByRole('button', { name: '恢复默认' })).toBeNull();
+    expect(row.textContent).toContain(`磁盘剩余${size(120 * GIB)}`);
+    expect(screen.queryByRole('button', { name: '恢复默认位置' })).toBeNull();
   });
 
   it('saves a folder chosen in the dialog, then goes back to the default', async () => {
     const user = userEvent.setup();
     render(<WorktreeLocationRow />);
-    await user.click(await screen.findByRole('button', { name: '更改…' }));
+    await user.click(await screen.findByRole('button', { name: '更改位置' }));
     await waitFor(() =>
       expect(api.setWorktreeLocation).toHaveBeenCalledWith({
         expected_revision: 3,
@@ -66,7 +66,7 @@ describe('设置 → 存储 → 工作副本', () => {
       }),
     );
     expect(await screen.findByText('D:\\Worktrees')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: '恢复默认' }));
+    await user.click(screen.getByRole('button', { name: '恢复默认位置' }));
     await waitFor(() =>
       expect(api.setWorktreeLocation).toHaveBeenLastCalledWith({ expected_revision: 4 }),
     );
@@ -77,7 +77,7 @@ describe('设置 → 存储 → 工作副本', () => {
     const user = userEvent.setup();
     api.selectWorktreeLocation.mockResolvedValueOnce(ok({ path: null }));
     render(<WorktreeLocationRow />);
-    await user.click(await screen.findByRole('button', { name: '更改…' }));
+    await user.click(await screen.findByRole('button', { name: '更改位置' }));
     expect(api.setWorktreeLocation).not.toHaveBeenCalled();
     api.setWorktreeLocation.mockResolvedValueOnce({
       ok: false,
@@ -86,7 +86,7 @@ describe('设置 → 存储 → 工作副本', () => {
         message: '工作副本不能放进 Aura 的数据位置。',
       },
     } as never);
-    await user.click(screen.getByRole('button', { name: '更改…' }));
+    await user.click(screen.getByRole('button', { name: '更改位置' }));
     expect((await screen.findByRole('alert')).textContent).toContain(
       '工作副本不能放进 Aura 的数据位置',
     );
@@ -99,7 +99,7 @@ describe('设置 → 存储 → 工作副本', () => {
       error: { code: 'ipc.request_not_sent', message: 'not sent' },
     } as never);
     render(<WorktreeLocationRow />);
-    await user.click(await screen.findByRole('button', { name: '更改…' }));
+    await user.click(await screen.findByRole('button', { name: '更改位置' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       '工作副本位置没有改（请求没有发出），新的工作副本仍放在原位置；请重试。',
     );

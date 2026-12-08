@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TRANSFORMS } from './public-tree.mjs';
+import { TRANSFORMS, selectPublicFiles } from './public-tree.mjs';
+
+test('the private documentation archive stays out of the public tree, including overlays', () => {
+  const archive = ['docs', 'archive', 'plans', 'old.md'].join('/');
+  const guide = 'docs/user/example.md';
+  const files = selectPublicFiles([
+    [`public/${guide}`, 'published guide'],
+    [guide, 'source guide'],
+    [archive, 'archived plan'],
+    [`public/${archive}`, 'misplaced overlay'],
+    [`public/${archive.toUpperCase()}`, 'alternate casing'],
+    ['public/README.md', 'public home'],
+  ]);
+  assert.deepEqual(
+    [...files],
+    [
+      [guide, 'published guide'],
+      ['README.md', 'public home'],
+    ],
+  );
+});
 
 test('the exported size baseline keeps the ceilings of exported files and the crate ceilings', () => {
   const baseline = {

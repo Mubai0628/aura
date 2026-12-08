@@ -96,7 +96,10 @@ for (const component of componentManifest.components) {
   componentIds.add(component.component_id);
   componentKinds.add(component.kind);
   assertSafePath(component.relative_path, `Component ${component.component_id}`);
-  assertVersion(component.protocol_version, `Component ${component.component_id}`);
+  // The kinds that speak Aura's protocol carry its version; a helper such as the embedding worker
+  // or a runtime DLL it loads has none.
+  if (requiredComponentKinds.has(component.kind) || component.protocol_version !== null)
+    assertVersion(component.protocol_version, `Component ${component.component_id}`);
   if (
     component.content_hash?.algorithm !== 'sha256' ||
     !/^[0-9a-f]{64}$/u.test(component.content_hash.hex)

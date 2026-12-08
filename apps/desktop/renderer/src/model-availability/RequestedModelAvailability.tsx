@@ -10,14 +10,8 @@ import type { NotificationInput } from '../notification-center-store';
 
 export function AvailabilitySkeleton() {
   return (
-    <section className="availability-skeleton" aria-busy="true" aria-label="模型可用性测试进度">
+    <section aria-busy="true" aria-label="模型可用性测试进度" className="model-operation">
       <strong role="status">正在测试模型可用性…</strong>
-      <span className="skeleton-bar skeleton-heading" aria-hidden="true" />
-      <div className="skeleton-checks" aria-hidden="true">
-        {Array.from({ length: 6 }, (_, index) => (
-          <span className="skeleton-bar" key={index} />
-        ))}
-      </div>
     </section>
   );
 }

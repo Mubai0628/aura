@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "split": "development",
+  "corpus_sha256": "0a62ef280a91ced22d19de221abad58ed36f893a7228e3ebdf8f4a49111747580",
+  "identity": {
+    "catalog_provider_id": "synthetic",
+    "catalog_model_id": "atlas-embed",
+    "model": "atlas-embed",
+    "endpoint_fingerprint": {
+      "algorithm": "blake3",
+      "hex": "579589254524c341a390b361625e4a5c99d1ea890af956507521f1055c72d7fc"
+    },
+    "space_id": {
+      "algorithm": "sha256",
+      "hex": "ec64d6e0778fde10ad8cf28e97c1aa824a339858f760f3ae558e4f654cec03f0"
+    },
+    "dimensions": 2,
+    "max_input_bytes": 512
+  },
+  "vectors": {
+    "1a389196e084d1ee54258d13f2885e620f06cfc4043866009bcf02ec48347478": [1, 0],
+    "20bb6e8642e1e561f499b3ea9016b1ce35c2ebc548737aecea77ecdff4606674": [0, 1],
+    "3d916e5c5487123358b44ba1d826db7610523ec7c098ccb3a512e9389ccf62d5": [1, 0],
+    "a135b42c0ac2362d998de0165c7ece7658c39ebed0a8e755e26ec4c40626d6a4": [1, 0]
+  }
+}

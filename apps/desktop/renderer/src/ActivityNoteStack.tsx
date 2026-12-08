@@ -11,8 +11,10 @@ import { createPortal } from 'react-dom';
 import { ActivitySummary, type ActivitySummaryProps } from './activity/ActivitySummary';
 import { MAX_COMBINED_SIDEBAR_WIDTH_RATIO } from './activity/sidebar-ratio';
 import { AppIcon } from './app-icons';
+import { slidBy } from './pane-slide';
 import { ToolIcon } from './tool-icon';
 import { todoProgress } from './todo/todo-progress';
+import { Stone } from './ui/Stone';
 
 /** A full card needs room for its title, mode, activity, actions and errors. */
 const CONTROL_NAMES: Record<AgentModeControlAction['action'], string> = {
@@ -42,7 +44,7 @@ const FULL_CARD_MAX_WIDTH = 320;
 const CARD_RIGHT_INSET = 12;
 
 const MODE_LABEL = {
-  normal: 'Normal',
+  normal: '常规',
   plan: 'Plan',
   goal: 'Goal',
 } as const;
@@ -129,8 +131,10 @@ export function ActivityNoteStack({
       // The conversation column is centered between both sidebars, so the space
       // right of it already accounts for the left sidebar, the right panel and
       // any card the panel itself occupies.
-      const available =
-        viewportRect.right - CARD_RIGHT_INSET - conversationColumn.getBoundingClientRect().right;
+      // A pane that is opening or closing carries the column; its place is what counts.
+      const columnRight =
+        conversationColumn.getBoundingClientRect().right - slidBy(conversationColumn);
+      const available = viewportRect.right - CARD_RIGHT_INSET - columnRight;
       if (
         available >= FULL_CARD_MIN_WIDTH &&
         combinedSidebarWidthRatio < MAX_COMBINED_SIDEBAR_WIDTH_RATIO
@@ -265,33 +269,38 @@ export function ActivityNoteStack({
           {episode.disposition_required ? ' · 待裁定' : ''}
           {episode.end_reason === 'skipped' ? ' · 已跳过' : ''}
         </span>
+        {mode === 'plan' || mode === 'goal' ? (
+          <span className="activity-mode-actions">
+            {mode === 'goal' ? (
+              <Stone
+                aria-expanded={editing}
+                disabled={busy}
+                label={editing ? '取消编辑' : '编辑额度'}
+                onClick={() => updateDraft({ editing: !editing, error: null })}
+              >
+                <ToolIcon name="pencil" size={16} />
+              </Stone>
+            ) : null}
+            {mode === 'goal' && !episode.paused ? (
+              <Stone
+                disabled={busy}
+                label="暂停"
+                onClick={() => void run({ action: 'pause_goal' })}
+              >
+                <ToolIcon name="pause" size={16} />
+              </Stone>
+            ) : null}
+            <Stone
+              disabled={busy}
+              label="终止"
+              tone="danger"
+              onClick={() => void run({ action: 'terminate' })}
+            >
+              <ToolIcon name="circle-slash" size={16} />
+            </Stone>
+          </span>
+        ) : null}
       </div>
-      {/* What the Goal has used is live in its own part of the card (GoalDock). */}
-      {mode === 'plan' || mode === 'goal' ? (
-        <div className="activity-mode-actions">
-          <button type="button" disabled={busy} onClick={() => void run({ action: 'terminate' })}>
-            终止
-          </button>
-          {mode === 'goal' && !episode.paused ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run({ action: 'pause_goal' })}
-            >
-              暂停
-            </button>
-          ) : null}
-          {mode === 'goal' ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => updateDraft({ editing: !editing, error: null })}
-            >
-              {editing ? '取消编辑' : '编辑额度'}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
       {mode === 'goal' && editing ? (
         <form
           className="activity-mode-edit"
@@ -321,9 +330,9 @@ export function ActivityNoteStack({
               onChange={(event) => updateDraft({ turnBudget: event.target.value })}
             />
           </label>
-          <button type="submit" disabled={busy}>
-            保存额度
-          </button>
+          <Stone submit disabled={busy} label="保存额度">
+            <AppIcon name="check" />
+          </Stone>
         </form>
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
@@ -375,15 +384,9 @@ export function ActivityNoteStack({
         <div className="activity-heading">
           <span>近期活动</span>
           {display === 'compact' ? (
-            <button
-              aria-expanded="true"
-              aria-label="收起卡片"
-              className="icon-button activity-collapse"
-              onClick={collapse}
-              type="button"
-            >
-              <AppIcon name="close" size={13} />
-            </button>
+            <Stone label="收起卡片" side="below" tip="收起" onClick={collapse}>
+              <AppIcon name="close" />
+            </Stone>
           ) : null}
         </div>
         {summary ? (

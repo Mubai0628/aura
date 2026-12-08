@@ -10,6 +10,7 @@
 //       managed-runtimes/<runtime id>/     the pinned PowerShell, checked by its own file list
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { EMBEDDING_CRT } from './vc-runtime.mjs';
 
 export const PRODUCTION_NAMESPACE = 'aura.desktop.production';
 export const TEST_NAMESPACE_PREFIX = 'aura.desktop.test.';
@@ -43,6 +44,15 @@ export const COMPONENTS = [
     path: 'aura-egress-proxy.exe',
     from: 'binaries',
   },
+  // As with aura-desktop-control below, the worker and the libraries beside it have kinds the
+  // installed versions know and nothing else uses.
+  {
+    id: 'aura-memory-embedding-worker',
+    kind: 'web_runtime',
+    path: 'aura-memory-embedding-worker.exe',
+    from: 'binaries',
+  },
+  ...EMBEDDING_CRT,
   {
     id: 'aura-elevated-helper',
     kind: 'elevated_helper',

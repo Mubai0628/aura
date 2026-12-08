@@ -24,7 +24,7 @@ export function PromptInspectorShell({
     return (
       <section aria-label="提示词监测" className="pixel-inspector is-empty">
         <header className="pixel-head">
-          <h3>提示词监测</h3>
+          <h3 className="sr-only">提示词监测</h3>
         </header>
         <p className="pixel-muted">尚无已提交的上下文快照</p>
       </section>
@@ -35,7 +35,7 @@ export function PromptInspectorShell({
   return (
     <section aria-label="提示词监测" className="pixel-inspector">
       <header className="pixel-head">
-        <h3>提示词监测</h3>
+        <h3 className="sr-only">提示词监测</h3>
         {chips}
       </header>
       <PixelCard

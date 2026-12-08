@@ -1,6 +1,7 @@
 //! Real Agent Store reads and final attachment selection, without a provider or media bridge.
 #![allow(clippy::unwrap_used)]
 use super::*;
+use aura_agent_domain::{AgentTaskMode, TurnTask, TurnTaskState};
 use aura_execution_contract::SideEffectStateV1;
 use aura_tool_contract::ToolCancellationReasonV1;
 use serde_json::json;
@@ -15,6 +16,24 @@ async fn fixture() -> (crate::r03_tests::Fixture, crate::RuntimeState, Arc<Agent
     };
     let app = services.agent_required();
     (root, runtime, app)
+}
+
+fn turn(session_id: SessionId) -> TurnTask {
+    let at = UtcTimestamp::now();
+    TurnTask {
+        turn_task_id: TurnTaskId::new(),
+        session_id,
+        workspace_id: WorkspaceId::new(),
+        root_user_event_id: EventId::new(),
+        lineage_id: TaskLineageId::new(),
+        lineage_resolution_required: false,
+        agent_run_id: AgentRunId::new(),
+        mode: AgentTaskMode::Normal,
+        state: TurnTaskState::Running,
+        revision: Revision::INITIAL,
+        created_at: at,
+        updated_at: at,
+    }
 }
 
 fn images(app: &AgentApplication, session: SessionId, count: usize) -> Vec<ArtifactId> {
@@ -87,11 +106,9 @@ fn input(items: Vec<LogicalConversationItem>) -> ContextPreparationInput {
 }
 
 #[tokio::test]
-async fn l13_3_media_images_carry_latest_twelve_frames_plus_three_screenshots_and_twenty_user_pictures()
- {
+async fn l13_3_media_images_carry_latest_frames_beside_a_shared_quota() {
     let (_root, _runtime, app) = fixture().await;
     let session = SessionId::new();
-    // Six screenshots: the older three have just left together.
     let browser = images(&app, session, 6);
     let old = images(&app, session, 2);
     let latest = images(&app, session, 12);
@@ -146,22 +163,45 @@ async fn l13_3_media_images_carry_latest_twelve_frames_plus_three_screenshots_an
         content_hash: ContentHash::sha256(b"pictures"),
     });
     let shots = app
-        .screenshots(AgentRunId::new(), session, &history, &[], true, None)
+        .screenshots(&turn(session), &history, &[], true, None)
         .await
         .expect("load context images");
     let mut request = input(history);
-    shots.attach(&mut request, &Default::default());
+    let projection = shots.attach(&mut request, &Default::default());
     let ids = request.attachments.iter().map(|a| a.artifact_id).collect::<Vec<_>>();
-    assert_eq!(ids.len(), 35, "12 latest video frames, 3 screenshots, 20 user pictures");
-    assert_eq!(&ids[..3], &browser[3..]);
-    assert_eq!(&ids[3..15], latest.as_slice(), "frames stay in requested order");
-    assert_eq!(&ids[15..], &user_ids[1..]);
-    assert!(!ids.iter().any(|id| old.contains(id)), "previous media result is not carried");
-    assert_eq!(shots.resolved(&request.attachments).expect("resolve bytes").len(), 35);
-    shots.attach(&mut request, &std::collections::BTreeSet::from([ids[0]]));
-    assert_eq!(request.attachments.iter().map(|a| a.artifact_id).collect::<Vec<_>>(), ids[1..]);
-    assert_eq!(request.attachment_egress_sources.len(), 34);
-    assert!(!request.attachment_egress_sources.iter().any(|s| matches!(s.source_ref, aura_context_domain::ContextSourceRef::Artifact{artifact_id} if artifact_id == ids[0])));
+    assert_eq!(
+        &ids[..12],
+        latest.as_slice(),
+        "frames stay in requested order and do not use the quota"
+    );
+    assert_eq!(
+        &ids[12..],
+        &user_ids[12..],
+        "six tool images and twenty-one older user images share the quota"
+    );
+    assert!(ids.iter().all(|id| !old.contains(id) && !browser.contains(id)));
+    assert_eq!(shots.resolved(&request.attachments).expect("resolve bytes").len(), ids.len());
+    assert_eq!(request.attachment_egress_sources.len(), ids.len());
+    let notices = &projection.notices[&event];
+    assert_eq!(notices.len(), 12);
+    assert!(notices[0].contains(&user_ids[0].to_string()));
+
+    // An image the window could not take leaves the request and its egress, and its message
+    // says so; it is not one of the quota's omissions.
+    let left_out = ids[12];
+    let projection = shots.attach(&mut request, &std::collections::BTreeSet::from([left_out]));
+    assert_eq!(
+        request.attachments.iter().map(|a| a.artifact_id).collect::<Vec<_>>(),
+        ids[..12].iter().chain(&ids[13..]).copied().collect::<Vec<_>>()
+    );
+    assert_eq!(request.attachment_egress_sources.len(), ids.len() - 1);
+    assert!(!request.attachment_egress_sources.iter().any(|s| matches!(
+        s.source_ref,
+        aura_context_domain::ContextSourceRef::Artifact { artifact_id } if artifact_id == left_out
+    )));
+    let notices = &projection.notices[&event];
+    assert_eq!(notices.len(), 13);
+    assert!(notices[12].contains(&left_out.to_string()) && notices[12].contains("did not fit"));
 }
 
 #[tokio::test]
@@ -173,17 +213,12 @@ async fn l13_3_media_images_a_sheet_is_one_image_and_a_non_image_model_receives_
         "media.frames",
         json!({"frames":[{"requested_time":0,"actual_time":0,"image_artifact_id":null},{"requested_time":1,"actual_time":1,"image_artifact_id":null}],"sheet_artifact_id":sheet,"shown_to_model":true,"note":""}),
     )];
-    let shots = app
-        .screenshots(AgentRunId::new(), session, &history, &[], true, None)
-        .await
-        .expect("sheet");
+    let shots = app.screenshots(&turn(session), &history, &[], true, None).await.expect("sheet");
     let mut request = input(history.clone());
     shots.attach(&mut request, &Default::default());
     assert_eq!(request.attachments.iter().map(|a| a.artifact_id).collect::<Vec<_>>(), vec![sheet]);
-    let none = app
-        .screenshots(AgentRunId::new(), session, &history, &[], false, None)
-        .await
-        .expect("no image model");
+    let none =
+        app.screenshots(&turn(session), &history, &[], false, None).await.expect("no image model");
     none.attach(&mut request, &Default::default());
     assert!(request.attachments.is_empty());
 }
@@ -196,7 +231,7 @@ async fn l13_3_media_images_hidden_latest_results_replace_old_frames_and_other_s
     let own = images(&app, session, 2);
     let foreign = images(&app, SessionId::new(), 1);
     let denied = app
-        .screenshots(AgentRunId::new(), session, &[frames(&foreign, true, None)], &[], true, None)
+        .screenshots(&turn(session), &[frames(&foreign, true, None)], &[], true, None)
         .await
         .expect("foreign safely omitted");
     assert!(denied.is_empty(), "cannot read another session's artifact");
@@ -218,7 +253,7 @@ async fn l13_3_media_images_hidden_latest_results_replace_old_frames_and_other_s
     ] {
         let history = vec![frames(&own[..1], true, None), latest];
         let shots = app
-            .screenshots(AgentRunId::new(), session, &history, &[], true, None)
+            .screenshots(&turn(session), &history, &[], true, None)
             .await
             .expect("latest result");
         assert!(shots.is_empty(), "a newer unavailable result must not revive the prior frame");
@@ -231,10 +266,8 @@ async fn l13_3_media_images_only_still_shown_retained_results_attach_and_frame_c
     let session = SessionId::new();
     let ids = images(&app, session, 13);
     let history = vec![frames(&ids, true, None)];
-    let shots = app
-        .screenshots(AgentRunId::new(), session, &history, &[], true, None)
-        .await
-        .expect("bounded frames");
+    let shots =
+        app.screenshots(&turn(session), &history, &[], true, None).await.expect("bounded frames");
     let mut request = input(history.clone());
     shots.attach(&mut request, &Default::default());
     assert_eq!(request.attachments.len(), 12);
@@ -263,11 +296,17 @@ async fn l13_3_media_images_only_still_shown_retained_results_attach_and_frame_c
     assert!(request.attachments.is_empty(), "a retained non-success outcome cannot attach images");
 }
 
-#[test]
-fn l13_3_media_images_accept_only_the_named_tools_typed_success_payload() {
-    let id = ArtifactId::new();
+#[tokio::test]
+async fn l13_3_media_images_accept_only_the_named_tools_typed_success_payload() {
+    let (_root, _runtime, app) = fixture().await;
+    let session = SessionId::new();
+    let id = images(&app, session, 1)[0];
     let good = frames(&[id], true, None);
-    assert_eq!(tool_images(std::slice::from_ref(&good))[0].artifact_id, id);
+    let shown = app
+        .screenshots(&turn(session), std::slice::from_ref(&good), &[], true, None)
+        .await
+        .expect("the authorized frame");
+    assert!(!shown.is_empty());
     let LogicalConversationItem::ToolResult { content, .. } = &good else { unreachable!() };
     let view: serde_json::Value = serde_json::from_str(content).unwrap();
     let bare = view["outcome"]["payload"]["value"].clone();
@@ -286,7 +325,11 @@ fn l13_3_media_images_accept_only_the_named_tools_typed_success_payload() {
     if let LogicalConversationItem::ToolResult { tool_name, .. } = &mut unnamed {
         *tool_name = "tools.call".into();
     }
-    assert!(tool_images(&[unnamed]).is_empty());
+    let hidden = app
+        .screenshots(&turn(session), &[unnamed], &[], true, None)
+        .await
+        .expect("unrelated tool result");
+    assert!(hidden.is_empty());
 }
 
 /// A screenshot of the user's Chrome shown to the model travels with its result like the built-in
@@ -295,7 +338,7 @@ fn l13_3_media_images_accept_only_the_named_tools_typed_success_payload() {
 async fn l14_chrome_screenshots_travel_with_their_results_like_the_browsers() {
     let (_root, _runtime, app) = fixture().await;
     let session = SessionId::new();
-    let ids = images(&app, session, 6);
+    let ids = images(&app, session, 11);
     let history = ids
         .iter()
         .enumerate()
@@ -304,10 +347,10 @@ async fn l14_chrome_screenshots_travel_with_their_results_like_the_browsers() {
             result(tool, json!({"image_artifact_id": id, "shown_to_model": true}))
         })
         .collect::<Vec<_>>();
-    for (count, carried) in [(4, &ids[..4]), (6, &ids[3..])] {
+    for (count, carried) in [(8, &ids[..8]), (11, &ids[3..])] {
         let history = &history[..count];
         let shots = app
-            .screenshots(AgentRunId::new(), session, history, &[], true, None)
+            .screenshots(&turn(session), history, &[], true, None)
             .await
             .expect("load context images");
         let mut request = input(history.to_vec());

@@ -166,6 +166,7 @@ fn queued_attempt(
         attempt_kind: TransportAttemptKind::Initial,
         client_request_id: NetworkRequestId::new().to_string(),
         provider_request_id: None,
+        returned_model: None,
         endpoint_id,
         endpoint_fingerprint,
         request_evidence: request_evidence(operation_context),

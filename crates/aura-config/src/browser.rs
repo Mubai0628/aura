@@ -1,4 +1,4 @@
-//! 设置 → 网络与浏览器. Whether the built-in browser is on, the sites a ReadOnly session opens
+//! 设置 → 高级功能. Whether the built-in browser is on, the sites a ReadOnly session opens
 //! without asking, the sites it never loads, and the advanced debugging switch.
 //!
 //! Unlike the interface settings, a damaged file does not fall back to the defaults: the defaults

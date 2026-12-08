@@ -19,15 +19,27 @@ use std::path::Path;
 /// one is verified against the live `sqlite_master` text before a writer is opened,
 /// so a database that merely resembles a predecessor fails closed instead of
 /// acquiring tables nobody reviewed.
-pub(crate) fn migrate(path: &Path) -> StoreResult<()> {
-    let planned = plan_migration(path, Check::Whole)?;
+///
+/// `check` is how much of the store is read before tables are added: after a normal exit only its
+/// schema, as at any other start.
+pub(crate) fn migrate_after(path: &Path, check: Check) -> StoreResult<()> {
+    let planned = plan_migration(path, check)?;
     let Some(planned) = planned else {
         return Ok(());
     };
+    commit_plan(path, &planned)
+}
+
+#[cfg(test)]
+fn migrate(path: &Path) -> StoreResult<()> {
+    migrate_after(path, Check::Whole)
+}
+
+fn commit_plan(path: &Path, planned: &PlannedMigrations) -> StoreResult<()> {
     let mut connection = rusqlite::Connection::open(path)?;
     let transaction =
         connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    apply_plan(&transaction, &planned)?;
+    apply_plan(&transaction, planned)?;
     transaction.commit()?;
     Ok(())
 }
@@ -79,15 +91,15 @@ fn indexes_only(migrations: &[PlannedMigration]) -> bool {
 
 /// How much of the store a plan checks before it is trusted.
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum Check {
+pub(crate) enum Check {
     /// Identity, module digests and structure.
     Schema,
     /// The schema, then every page, index and foreign key, before a migration that adds tables
-    /// writes. One that only adds indexes is not checked further, as a store with nothing to
-    /// migrate is not: building an index reads every row of its table and fails on a damaged
-    /// page, nothing else is written, and the check took minutes on a store of several gigabytes,
-    /// longer than Main waits for Core. A development store, which no launcher slims, is that
-    /// large.
+    /// writes to a store whose last process did not say it was exiting. One that only adds
+    /// indexes is not checked further, as a store with nothing to migrate is not: building an
+    /// index reads every row of its table and fails on a damaged page, nothing else is written,
+    /// and the check took minutes on a store of several gigabytes, longer than Main waits for
+    /// Core. A development store, which no launcher slims, is that large.
     Whole,
 }
 
@@ -230,6 +242,7 @@ fn planned_predecessor(owner: &str, digest: &str) -> StoreResult<PlannedMigratio
     let (predecessors, current_sql) = match owner {
         "agent" => (AGENT_PREDECESSORS, include_str!("agent.sql")),
         "execution" => (EXECUTION_PREDECESSORS, include_str!("execution.sql")),
+        "model" => (MODEL_PREDECESSORS, include_str!("model.sql")),
         "security" => (SECURITY_PREDECESSORS, include_str!("security.sql")),
         "tool" => (TOOL_PREDECESSORS, include_str!("tool.sql")),
         "collaboration" => (COLLABORATION_PREDECESSORS, aura_agent_collaboration::SCHEMA),
@@ -283,6 +296,8 @@ const AGENT_PREDECESSORS: &[&str] = &[
 /// tables that grow with every tool call. The core tables they cover have no migration path of
 /// their own, so this module, which writes the operation links and execution receipts, adds them.
 const EXECUTION_PREDECESSORS: &[&str] = &["\nCREATE INDEX execution_results_by_receipt"];
+
+const MODEL_PREDECESSORS: &[&str] = &["\nCREATE TABLE model_evidence_frames"];
 
 /// Supported `security.sql` predecessors, newest first.
 ///
@@ -367,5 +382,7 @@ fn split_module_schema(sql: &'static str, marker: &str) -> StoreResult<(String, 
     Ok((format!("{head}\n"), &sql[head.len() + 1..]))
 }
 
+#[cfg(test)]
+mod owner_cold_probe;
 #[cfg(test)]
 mod tests;

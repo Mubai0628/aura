@@ -197,6 +197,7 @@ function MenuLevel({
               aria-disabled={entry.disabled || undefined}
               aria-haspopup={'entries' in entry ? 'menu' : undefined}
               aria-expanded={'entries' in entry ? submenu?.entry === entry : undefined}
+              className="context-menu-item"
               data-entry={index}
               key={`${index}:${entry.label}`}
               onPointerEnter={(event) => {

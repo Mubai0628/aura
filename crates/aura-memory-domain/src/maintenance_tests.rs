@@ -10,6 +10,7 @@ fn content(
         category: category.into(),
         body: "- fact".into(),
         basis: "seen in this task".into(),
+        structured_evidence: None,
         tags: vec![],
         confidence,
         importance,

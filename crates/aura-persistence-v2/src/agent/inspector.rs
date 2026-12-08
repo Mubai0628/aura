@@ -5,6 +5,7 @@ use aura_context_domain::{
     PromptInspectorProjection, PromptInspectorTaskLineageView, SessionCacheUsageView,
 };
 use aura_domain_common::*;
+use aura_model_domain::ModelExecutionSnapshot;
 use aura_persistence_core::{PersistenceCoreError as Error, StoreResult};
 use rusqlite::{Connection, Transaction};
 
@@ -89,15 +90,50 @@ pub fn freeze(
 ) -> StoreResult<()> {
     let step = view.active_model_step_id.ok_or(Error::Conflict)?;
     let snapshot = crate::model::step_snapshot(tx, step)?;
-    if view.context_snapshot_id != Some(snapshot.context_snapshot_id)
+    freeze_projection(tx, view, &snapshot, at)
+}
+
+/// Store an estimate for an existing preparation slot without attaching an execution to the step.
+pub fn freeze_compaction_preview(
+    tx: &Transaction<'_>,
+    view: &PromptInspectorProjection,
+    preview: &ModelExecutionSnapshot,
+    at: UtcTimestamp,
+) -> StoreResult<()> {
+    let step = turns::step(tx, preview.model_step_id)?;
+    if step.state != ModelStepState::Preparing {
+        return Err(Error::Conflict);
+    }
+    freeze_projection(tx, view, preview, at)?;
+    facts::append(
+        tx,
+        EventId::new(),
+        &step.model_step_id.to_string(),
+        COMPACTION_PREVIEW,
+        preview,
+        at,
+    )
+}
+
+pub fn frozen_projection(
+    db: &Connection,
+    step: ModelStepId,
+) -> StoreResult<Option<PromptInspectorProjection>> {
+    facts::latest(db, &step.to_string(), "agent.prompt_inspector")
+}
+
+fn freeze_projection(
+    tx: &Transaction<'_>,
+    view: &PromptInspectorProjection,
+    snapshot: &ModelExecutionSnapshot,
+    at: UtcTimestamp,
+) -> StoreResult<()> {
+    let step = snapshot.model_step_id;
+    if view.active_model_step_id != Some(step)
+        || view.context_snapshot_id != Some(snapshot.context_snapshot_id)
         || view.prompt_bundle_snapshot_id != Some(snapshot.prompt_bundle_snapshot_id)
         || view.model_profile_id != Some(snapshot.model_profile_id)
-        || facts::latest::<PromptInspectorProjection>(
-            tx,
-            &step.to_string(),
-            "agent.prompt_inspector",
-        )?
-        .is_some()
+        || frozen_projection(tx, step)?.is_some()
     {
         return Err(Error::Conflict);
     }
@@ -128,6 +164,7 @@ pub fn freeze_activity_sources(
     facts::append(tx, EventId::new(), &step.to_string(), ACTIVITY_SOURCES, &sources, at)
 }
 
+const COMPACTION_PREVIEW: &str = "agent.prompt_inspector.compaction_preview";
 const ACTIVITY_SOURCES: &str = "agent.prompt_inspector.activity_sources";
 const HISTORY_ON_DEMAND: &str = "agent.prompt_inspector.history_on_demand";
 
@@ -140,15 +177,22 @@ pub fn read(
     if turns::load(db, run.turn_task_id)?.session_id != request.session_id {
         return Err(Error::Conflict);
     }
-    let mut projection: PromptInspectorProjection =
-        facts::latest(db, &step.model_step_id.to_string(), "agent.prompt_inspector")?
-            .ok_or(Error::Invalid("agent.inspector_not_recorded"))?;
+    let mut projection = frozen_projection(db, step.model_step_id)?
+        .ok_or(Error::Invalid("agent.inspector_not_recorded"))?;
     if let Some(reduction) = &mut projection.reduction {
         reduction.history_on_demand |=
             facts::latest::<bool>(db, &step.model_step_id.to_string(), HISTORY_ON_DEMAND)?
                 .unwrap_or_default();
     }
-    let execution = crate::model::step_snapshot(db, step.model_step_id)?;
+    let preview = if step.state == ModelStepState::Cancelled {
+        facts::latest(db, &step.model_step_id.to_string(), COMPACTION_PREVIEW)?
+    } else {
+        None
+    };
+    let execution = match preview {
+        Some(snapshot) => snapshot,
+        None => crate::model::step_snapshot(db, step.model_step_id)?,
+    };
     // Only a conversation's newest full snapshots are kept; an older step shows its figures.
     let context = crate::context::snapshot(db, execution.context_snapshot_id)?;
     if projection.session_id != request.session_id

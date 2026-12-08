@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import type { McpServerView } from '@aura/contracts/generated';
-import { McpSecretInput, type McpSecretInputHandle } from './McpSecretInput';
+import type { McpSecretInputHandle } from './McpSecretInput';
 import { userMessage } from '../agent-session/user-message';
 import { fillFirst } from './mcp-failure-words';
+import { SecretRow } from './SecretRow';
 
 type Secret = { label: string; secretId: string };
 
@@ -56,25 +57,18 @@ export function McpPluginSecrets({
     }
   };
   return (
-    <div className="mcp-plugin-secrets" aria-label={`${server.config.display_name} 的密钥`}>
+    <div aria-label={`${server.config.display_name} 的密钥`} role="group">
       {needed.map((secret) => (
-        <div key={secret.secretId} className="mcp-plugin-secret">
-          <McpSecretInput
-            ref={(handle) => {
-              inputs.current.set(secret.secretId, handle);
-            }}
-            label={secret.label}
-            saved={!missing}
-            disabled={locked || saving !== undefined}
-          />
-          <button
-            type="button"
-            disabled={locked || saving !== undefined}
-            onClick={() => void save(secret)}
-          >
-            保存
-          </button>
-        </div>
+        <SecretRow
+          key={secret.secretId}
+          ref={(handle) => {
+            inputs.current.set(secret.secretId, handle);
+          }}
+          disabled={locked || saving !== undefined}
+          name={secret.label}
+          saved={!missing}
+          onSave={() => void save(secret)}
+        />
       ))}
     </div>
   );

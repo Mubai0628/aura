@@ -8,6 +8,8 @@ mod config;
 mod context_resolution;
 mod credential;
 mod discovery;
+mod embedding;
+pub use embedding::*;
 mod events;
 mod execution;
 mod history_continuation;

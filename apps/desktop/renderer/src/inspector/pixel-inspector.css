@@ -26,18 +26,10 @@
   gap: 8px;
 }
 
-.pixel-head h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
 .pixel-chips {
   display: inline-flex;
   min-width: 0;
   gap: 6px;
-  margin-left: auto;
 }
 
 .pixel-chip {
@@ -105,7 +97,7 @@
 
 .pixel-total strong {
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 

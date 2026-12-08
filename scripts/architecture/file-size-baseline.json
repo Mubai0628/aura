@@ -4,7 +4,7 @@
     "adopted_on": "2026-10-29",
     "metric": "physical lines of production source under <crate>/src, without tests and *_tests directories or tests, *_tests and *test_support files",
     "ceilings": {
-      "crates/aura-core": 14203
+      "crates/aura-core": 14062
     }
   },
   "ceilings": {
@@ -59,7 +59,7 @@
     "crates/aura-persistence/src/coordinator.rs": 1513,
     "crates/aura-persistence/src/migration.rs": 7240,
     "crates/aura-persistence/src/model_config_journal.rs": 2028,
-    "crates/aura-persistence/src/model_credential.rs": 2330,
+    "crates/aura-persistence/src/model_credential.rs": 2102,
     "crates/aura-persistence/src/model_operation.rs": 1308,
     "crates/aura-persistence/src/security.rs": 4160,
     "crates/aura-persistence/src/tool_builtin_release.rs": 1321,

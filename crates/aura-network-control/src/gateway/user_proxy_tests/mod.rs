@@ -5,6 +5,7 @@ mod mcp;
 mod protocols;
 mod provider;
 mod proxy;
+mod release_asset;
 mod routes;
 mod support;
 mod tun;

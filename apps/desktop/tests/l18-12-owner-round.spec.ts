@@ -6,6 +6,7 @@ import { armOwnerRound } from './l18-11/arm';
 import { addSecondProvider, thumbTravel } from './l18-12/arm';
 import { pixelAudit, type PixelFinding } from './pixel/audit';
 import { launch } from './s06/harness';
+import { settingsPage } from './settings-page';
 
 // In the real window with the real Core; no model is asked anything.
 
@@ -54,15 +55,13 @@ test('L18.12 the sidebar foot, the model page, each provider’s filter, its swi
 
     // 设置 → 模型: refreshing the catalog is the title row's own button, at its end; the catalog has
     // no label or status line of its own.
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-    const titleRow = page
-      .locator('.settings-content-heading')
-      .filter({ has: page.getByRole('heading', { name: '模型配置' }) });
+    const shown = await settingsPage(page, '模型');
+    const titleRow = shown.locator('.page-title');
     const refresh = titleRow.getByRole('button', { name: '刷新 models.dev 目录' });
     await expect(refresh).toBeVisible();
     const placed = await titleRow.evaluate((row) => {
       const title = row.querySelector('h2')!.getBoundingClientRect();
-      const button = row.querySelector('button')!.getBoundingClientRect();
+      const button = [...row.querySelectorAll('button')].at(-1)!.getBoundingClientRect();
       const box = row.getBoundingClientRect();
       const padding = parseFloat(getComputedStyle(row).paddingRight);
       return {
@@ -78,48 +77,55 @@ test('L18.12 the sidebar foot, the model page, each provider’s filter, its swi
 
     // 只看已配置 is each provider's own: on for the first provider, still off for the second, and
     // on again for the first when the user comes back to it.
-    const titles = page.locator('.model-card .model-card-title strong');
-    const onlyReady = page.locator('.model-section-actions').getByRole('switch', {
-      name: '只看已配置',
-    });
+    const models = page.getByRole('region', { name: /的模型$/u });
+    const titles = models.locator('.item strong');
+    const onlyReady = models.getByRole('button', { name: '只看已配置' });
     await expect(titles).toHaveText(['就绪模型', '草稿模型']);
-    // The thumb glides there in many frames rather than jumping in two.
-    await onlyReady.hover();
-    const reduced = await page.evaluate(
-      () => matchMedia('(prefers-reduced-motion: reduce)').matches,
-    );
-    const travel = await thumbTravel(page, '.model-section-actions .aura-switch-thumb', () =>
-      onlyReady.click(),
-    );
-    await info.attach('switch-travel', { body: JSON.stringify(travel), contentType: 'text/plain' });
-    const between = new Set(travel.filter((x) => x > 0.5 && x < 15.5).map((x) => x.toFixed(1)));
-    if (reduced) expect(between.size).toBe(0);
-    else expect(between.size).toBeGreaterThanOrEqual(3);
-    expect(travel.at(-1)).toBe(16);
+    await onlyReady.click();
     await expect(titles).toHaveText(['就绪模型']);
-    await page.getByRole('button', { name: /^L18\.12 乙.*个连接/u }).click();
+    await page.getByRole('button', { name: 'L18.12 乙', exact: true }).click();
     await expect(titles).toHaveText(['乙就绪', '乙草稿']);
-    await expect(onlyReady).toHaveAttribute('aria-checked', 'false');
+    await expect(onlyReady).toHaveAttribute('aria-pressed', 'false');
     await onlyReady.click();
     await expect(titles).toHaveText(['乙就绪']);
     await onlyReady.click();
     await expect(titles).toHaveText(['乙就绪', '乙草稿']);
-    await page.getByRole('button', { name: /^L18\.11 服务.*个连接/u }).click();
-    await expect(onlyReady).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: 'L18.11 服务', exact: true }).click();
+    await expect(onlyReady).toHaveAttribute('aria-pressed', 'true');
     await expect(titles).toHaveText(['就绪模型']);
+    // A switch's thumb glides there in many frames rather than jumping in two.
+    const proxy = page.getByRole('switch', { name: '启用网络代理' });
+    await proxy.scrollIntoViewIfNeeded();
+    await proxy.hover();
+    const reduced = await page.evaluate(
+      () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+    );
+    const travel = await thumbTravel(page, '[aria-label="启用网络代理"] .aura-switch-thumb', () =>
+      proxy.click(),
+    );
+    await info.attach('switch-travel', { body: JSON.stringify(travel), contentType: 'text/plain' });
+    // How large a switch is follows the window; its thumb crosses what its height leaves free.
+    const way = await proxy.evaluate((box) => box.clientWidth - box.clientHeight);
+    const between = new Set(
+      travel.filter((x) => x > 0.5 && x < way - 0.5).map((x) => x.toFixed(1)),
+    );
+    if (reduced) expect(between.size).toBe(0);
+    else expect(between.size).toBeGreaterThanOrEqual(3);
+    expect(travel.at(-1)).toBe(way);
+    await proxy.click();
     await page.mouse.move(0, 0);
     expect(await settled(page)).toEqual([]);
 
-    // 设置 → 电脑操控: where new turns operate programs, and the keys that take over in either.
+    // 设置 → 高级功能: where new turns operate programs, and the keys that take over in either.
     await page
       .locator('.settings-navigation')
-      .getByRole('button', { name: '电脑操控', exact: true })
+      .getByRole('button', { name: '高级功能', exact: true })
       .click();
     await page.getByRole('switch', { name: '电脑操控' }).click();
-    const mode = page.getByRole('combobox', { name: '操控方式' });
-    await expect(mode).toHaveValue('foreground');
-    expect(await mode.locator('option').allTextContents()).toEqual(['前台', '小窗']);
-    await mode.selectOption({ label: '小窗' });
+    const mode = page.getByRole('radiogroup', { name: '操控方式' });
+    await expect(mode.getByRole('radio', { name: '前台' })).toBeChecked();
+    expect(await mode.getByRole('radio').allTextContents()).toEqual(['前台', '小窗']);
+    await mode.getByRole('radio', { name: '小窗' }).click();
     await expect
       .poll(() =>
         page.evaluate(async () => {
@@ -130,7 +136,7 @@ test('L18.12 the sidebar foot, the model page, each provider’s filter, its swi
       .toEqual([true, 'child_session']);
     await expect(page.getByRole('textbox', { name: '停止快捷键' })).toHaveValue('Ctrl+Alt+Q');
     await expect(page.getByRole('textbox', { name: '小窗停止快捷键', exact: true })).toHaveCount(0);
-    await page.locator('.computer-settings').screenshot({ path: info.outputPath('computer.png') });
+    await page.locator('.settings-page').screenshot({ path: info.outputPath('computer.png') });
     expect(await settled(page)).toEqual([]);
 
     // The composer offers no desktop of its own while computer control is on.

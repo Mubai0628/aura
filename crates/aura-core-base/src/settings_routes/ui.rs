@@ -1,4 +1,4 @@
-//! 设置 → 环境 — whether the session shows its debugging information and which terminal
+//! 设置 → 通用 — whether the session shows its debugging information and which terminal
 //! a new terminal tab opens. Read and written through the settings facade like every setting.
 use aura_config::{SettingsFacade, SettingsFacadeError, UiSettingsUpdate};
 use aura_domain_common::CommandInvocationId;

@@ -26,6 +26,11 @@ pub(super) const REFUSALS: [(&str, aura_domain_common::ErrorCategory); 5] = [
     ("fs.delete.target_missing", aura_domain_common::ErrorCategory::Validation),
 ];
 
+/// A failed recycle attempt, with the shell's native cause when it returned one.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub(super) struct RecycleFailure(pub std::io::Error);
+
 /// The object the operation names, found again now: where it is and what it is.
 fn target(service: &AgentExecution, call: &CallContext) -> Result<(PathBuf, NativePathInfo)> {
     let content = &call.operation.content;
@@ -103,7 +108,7 @@ pub(super) fn delete(
         }
         AgentFileDeleteOutcome::Deleted
     } else {
-        match super::recycle::move_to_recycle_bin(&shell)? {
+        match super::recycle::move_to_recycle_bin(&shell).map_err(RecycleFailure)? {
             RecycleOutcome::Recycled => AgentFileDeleteOutcome::Recycled,
             RecycleOutcome::NotRecyclable => bail!(NOT_RECYCLABLE),
         }

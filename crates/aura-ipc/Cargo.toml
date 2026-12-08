@@ -17,6 +17,8 @@ zeroize.workspace = true
 
 [features]
 default = []
+memory-test-profile = []
+test-hooks = []
 
 [lints]
 workspace = true

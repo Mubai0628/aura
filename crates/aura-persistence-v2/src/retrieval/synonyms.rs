@@ -10,8 +10,8 @@ const MAX_GROUPS: usize = 4;
 const MAX_ALIASES: usize = 4;
 
 pub(super) struct Group {
-    term: String,
-    aliases: Vec<&'static str>,
+    pub(super) term: String,
+    pub(super) aliases: Vec<&'static str>,
 }
 
 fn dictionary() -> &'static HashMap<&'static str, Vec<&'static str>> {
@@ -37,6 +37,10 @@ fn dictionary() -> &'static HashMap<&'static str, Vec<&'static str>> {
 }
 
 pub(super) fn groups(text: &str) -> Vec<Group> {
+    groups_with_limit(text, MAX_GROUPS)
+}
+
+pub(super) fn groups_with_limit(text: &str, limit: usize) -> Vec<Group> {
     let mut result = Vec::new();
     let mut seen = BTreeSet::new();
     for run in text.split(|c| !han(c)).filter(|part| part.chars().count() >= 2) {
@@ -47,7 +51,7 @@ pub(super) fn groups(text: &str) -> Vec<Group> {
             .chain(std::iter::once(run.len()))
             .collect::<Vec<_>>();
         let mut index = 0;
-        while index + 1 < starts.len() && result.len() < MAX_GROUPS {
+        while index + 1 < starts.len() && result.len() < limit {
             let next = (2..=8.min(starts.len() - index - 1)).rev().find_map(|width| {
                 let term = &run[starts[index]..starts[index + width]];
                 Some((width, term, dictionary.get(term)?))
@@ -61,7 +65,7 @@ pub(super) fn groups(text: &str) -> Vec<Group> {
                 index += 1;
             }
         }
-        if result.len() == MAX_GROUPS {
+        if result.len() == limit {
             break;
         }
     }

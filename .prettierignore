@@ -20,3 +20,11 @@ pnpm-lock.yaml
 # bytes are the data under test, so formatting them would change what the tests read.
 crates/aura-web-runtime/tests/fixtures/
 crates/aura-tool-eval/fixtures/
+fixtures/memory/samples/
+# Recorded association corpora, frozen embeddings and preprocessing results; some are read
+# from Git objects or checked against the hashes in their brief's package manifest.
+fixtures/memory/association-n4/
+fixtures/memory/native-association/
+crates/aura-memory-association-core/resources/preprocess_*.json
+# A workspace's own memory store, kept out of Git by its nested .gitignore; not project source.
+.memories/

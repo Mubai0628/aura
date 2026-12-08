@@ -1,147 +1,109 @@
 import { AppIcon } from '../app-icons';
+import type { ModelActions } from '../model-settings/useModelActions';
 import { endpointApiFormatLabel } from '../model-settings-types';
+import { ToolIcon } from '../tool-icon';
+import { Item, Items } from '../ui/Items';
+import { SwitchRow } from '../ui/SettingRow';
+import { GroupName } from '../ui/SettingsPage';
+import { Stone } from '../ui/Stone';
 import { changedAt, connectionRoles } from './connection-roles';
 import { credentialStatusLabel } from './credential-status';
 import type { ProviderConnection } from './useProviderConnection';
 
-/** A provider's name and its saved connections. */
-export function ConnectionListView({ connection }: { connection: ProviderConnection }) {
-  const {
-    provider,
-    settings,
-    busy,
-    setPendingDeletion,
-    setProviderDisplayNameDraft,
-    addConnectionButtonRef,
-    deletionTriggerRef,
-    providerDisplayName,
-    writesDisabled,
-    beginEditing,
-    renameProvider,
-    setConnections,
-  } = connection;
-  // The dialog shows this view only for a provider already saved in Aura.
-  const localProvider = provider.localProvider;
-  if (localProvider === undefined) return null;
-  const roles = connectionRoles(localProvider.default_endpoint_id, provider.endpoints);
+/** A provider's saved connections, and whether sub-agents may use all of its models. */
+export function ConnectionListView({
+  actions,
+  connection,
+}: {
+  actions: ModelActions;
+  connection: ProviderConnection;
+}) {
+  const { provider, settings, busy, addConnectionButtonRef, writesDisabled, beginEditing } =
+    connection;
+  const roles = connectionRoles(provider.localProvider?.default_endpoint_id, provider.endpoints);
+  const locked = busy || writesDisabled;
   return (
-    <div className="provider-connections">
-      <div className="provider-maintenance-row">
-        <label>
-          <span>Provider 名称</span>
-          <input
-            onChange={(event) =>
-              setProviderDisplayNameDraft({
-                providerId: provider.id,
-                value: event.target.value,
-              })
-            }
-            value={providerDisplayName}
-          />
-        </label>
-        <button
-          disabled={
-            busy ||
-            writesDisabled ||
-            providerDisplayName.trim().length === 0 ||
-            providerDisplayName === localProvider.display_name
-          }
-          onClick={() => void renameProvider()}
-          type="button"
-        >
-          保存名称
-        </button>
-      </div>
-      <div className="provider-connection-heading">
-        <div>
-          <h3>Endpoint / 连接</h3>
-        </div>
-        <button
+    <>
+      <GroupName count={provider.endpoints.length} name="连接">
+        <Stone
           disabled={writesDisabled}
-          onClick={() => beginEditing()}
+          label="添加连接"
           ref={addConnectionButtonRef}
-          type="button"
+          onClick={() => beginEditing()}
         >
-          <AppIcon name="plus" size={15} />
-          添加连接
-        </button>
-      </div>
-
-      {provider.endpoints.length > 0 ? (
-        <div className="connection-list">
+          <AppIcon name="plus" />
+        </Stone>
+      </GroupName>
+      {provider.endpoints.length ? (
+        <Items label="连接">
           {provider.endpoints.map((endpoint) => {
-            const credential = settings.active_credentials.find(
-              (item) => item.endpoint_id === endpoint.id && item.slot_name === 'api-key',
-            );
-            const dormant = settings.dormant_credentials.find(
-              (item) => item.endpoint_id === endpoint.id && item.slot_name === 'api-key',
-            );
+            const own = (item: { endpoint_id: string; slot_name: string }) =>
+              item.endpoint_id === endpoint.id && item.slot_name === 'api-key';
+            const credential = settings.active_credentials.find(own);
             const role = roles.get(endpoint.id);
+            const name = endpoint.display_name;
+            const usable = endpoint.auth_scheme === 'none' || credential?.state === 'configured';
+            const key = credentialStatusLabel(
+              endpoint,
+              credential,
+              settings.dormant_credentials.find(own),
+            );
             return (
-              <div className="connection-item" key={endpoint.id}>
-                <button
-                  className="connection-preview"
-                  onClick={() => beginEditing(endpoint)}
-                  type="button"
-                >
-                  <span>
-                    <strong>{endpoint.display_name}</strong>
-                    <small>{endpointApiFormatLabel(endpoint.api_format)}</small>
-                    {/* */}
-                    <small>修改于 {changedAt(endpoint.updated_at)}</small>
-                  </span>
-                  <span className="draft-state">
-                    {credentialStatusLabel(endpoint, credential, dormant)}
-                  </span>
-                  <AppIcon name="chevron-right" />
-                </button>
-                {role !== undefined ? (
-                  <div className="connection-routing">
-                    {role.kind === 'default' ? (
-                      <span className="status-pill">默认</span>
-                    ) : (
-                      <>
-                        <span className="status-pill" data-tone="neutral">
-                          备用 {role.place}
-                        </span>
-                        <button
-                          disabled={busy || writesDisabled}
-                          onClick={() => void setConnections(endpoint.id, [])}
-                          type="button"
-                        >
-                          设为默认
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ) : null}
-              </div>
+              <Item
+                key={endpoint.id}
+                about={`${endpointApiFormatLabel(endpoint.api_format)}，${key}，修改于 ${changedAt(endpoint.updated_at)}`}
+                actions={
+                  <>
+                    {role?.kind === 'backup' ? (
+                      <Stone
+                        disabled={locked}
+                        label={`将 ${name} 设为默认`}
+                        tip="设为默认"
+                        onClick={() => void connection.setConnections(endpoint.id, [])}
+                      >
+                        <AppIcon name="bookmark" />
+                      </Stone>
+                    ) : null}
+                    <Stone
+                      label={`编辑 ${name}`}
+                      tip="编辑连接"
+                      onClick={() => beginEditing(endpoint)}
+                    >
+                      <ToolIcon name="pencil" />
+                    </Stone>
+                  </>
+                }
+                code={usable}
+                lead={
+                  <i
+                    aria-hidden="true"
+                    className="state-dot"
+                    data-tone={usable ? 'ready' : 'warning'}
+                  />
+                }
+                name={name}
+                tags={
+                  role === undefined ? null : (
+                    <b className="tag">{role.kind === 'default' ? '默认' : `备用 ${role.place}`}</b>
+                  )
+                }
+                value={usable ? endpoint.base_url.replace(/^https?:\/\//u, '') : key}
+              />
             );
           })}
-        </div>
+        </Items>
       ) : (
-        <div className="connection-empty-state">
-          <AppIcon name="model" size={27} />
-          <strong>尚未配置连接</strong>
-          <p>添加 Endpoint 后才能请求模型目录并创建 Model Profile。</p>
-        </div>
+        <p>还没有连接</p>
       )}
-      <div className="provider-danger-row">
-        <button
-          className="danger-button"
-          disabled={busy || writesDisabled}
-          onClick={(event) => {
-            deletionTriggerRef.current = event.currentTarget;
-            setPendingDeletion({
-              displayName: localProvider.display_name,
-              kind: 'provider',
-            });
-          }}
-          type="button"
-        >
-          删除 Provider
-        </button>
-      </div>
-    </div>
+      {provider.models.length ? (
+        <SwitchRow
+          checked={provider.models.every((model) => model.available_for_subagents)}
+          disabled={locked || actions.busyAction !== undefined}
+          hint="新开的子 Agent 可以选用这个提供商的每个模型"
+          name="子 Agent 可用全部模型"
+          onChange={() => void actions.toggleProviderSubagents(provider)}
+        />
+      ) : null}
+    </>
   );
 }

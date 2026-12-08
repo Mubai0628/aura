@@ -43,19 +43,19 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('设置 → 网络与浏览器 → Chrome', () => {
+describe('设置 → 高级功能 → Chrome', () => {
   it('turns Chrome control on at the revision shown, and off only after asking', async () => {
     current = status({ enabled: false, connection: 'off', registered: false });
     const user = userEvent.setup();
     render(<ChromeSettings coreReady />);
     expect(await screen.findByText('已关闭')).toBeTruthy();
-    await user.click(screen.getByRole('switch', { name: 'Chrome 控制' }));
+    await user.click(screen.getByRole('switch', { name: '允许控制 Chrome' }));
     expect(api.setEnabled).toHaveBeenCalledWith({ expected_revision: 3, enabled: true });
     current = status({ revision: 4 });
     await screen.findByText('等待扩展连接');
-    await user.click(screen.getByRole('switch', { name: 'Chrome 控制' }));
+    await user.click(screen.getByRole('switch', { name: '允许控制 Chrome' }));
     expect(api.setEnabled).toHaveBeenCalledTimes(1);
-    expect((await screen.findByRole('dialog')).textContent).toContain('已配对的扩展会被忘记');
+    expect(await screen.findByText('忘记扩展并停止共享的标签页？')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '关闭' }));
     await waitFor(() =>
       expect(api.setEnabled).toHaveBeenLastCalledWith({ expected_revision: 4, enabled: false }),
@@ -101,7 +101,7 @@ describe('设置 → 网络与浏览器 → Chrome', () => {
       '读不到 Chrome 控制的状态，开关暂不可用。',
     );
     expect(
-      (screen.getByRole('switch', { name: 'Chrome 控制' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('switch', { name: '允许控制 Chrome' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     api.status.mockResolvedValue({ ok: true as const, value: current });
     await user.click(screen.getByRole('button', { name: '重试' }));
@@ -117,7 +117,8 @@ describe('设置 → 网络与浏览器 → Chrome', () => {
     const user = userEvent.setup();
     render(<ChromeSettings coreReady />);
     await user.click(await screen.findByRole('button', { name: '配对' }));
-    const waiting = await screen.findByRole('button', { name: '正在获取配对码…' });
+    const waiting = screen.getByRole('button', { name: '配对' });
+    expect(waiting.getAttribute('aria-busy')).toBe('true');
     expect((waiting as HTMLButtonElement).disabled).toBe(true);
     answer({
       ok: true,
@@ -145,7 +146,7 @@ describe('设置 → 网络与浏览器 → Chrome', () => {
     await waitFor(() => expect(screen.queryByText('已关闭')).toBeNull());
     expect(screen.getByText('已连接')).toBeTruthy();
     expect(
-      (screen.getByRole('switch', { name: 'Chrome 控制' }) as HTMLButtonElement).getAttribute(
+      (screen.getByRole('switch', { name: '允许控制 Chrome' }) as HTMLButtonElement).getAttribute(
         'aria-checked',
       ),
     ).toBe('true');

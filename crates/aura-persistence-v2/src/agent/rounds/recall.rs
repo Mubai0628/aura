@@ -1,5 +1,5 @@
 use super::{entries, rows::Reader};
-use crate::retrieval::QueryTerms;
+use crate::retrieval::{QueryTerms, related_names};
 use aura_context_domain::HistoryEntryKind;
 use aura_domain_common::{ContentHash, SessionId, UtcTimestamp};
 use aura_persistence_core::StoreResult;
@@ -20,42 +20,72 @@ pub struct RecallHistoryHit {
     pub version: ContentHash,
     pub at: UtcTimestamp,
     pub quote: String,
+    #[serde(skip)]
+    pub aliases: Vec<String>,
+}
+
+/// First user messages in the latest rounds, newest first.
+pub fn recall_round_openings(
+    db: &Connection,
+    session: SessionId,
+    count: usize,
+) -> StoreResult<Vec<String>> {
+    Ok(super::context_index::recent(
+        db,
+        session,
+        count,
+        None,
+        crate::retrieval::QUERY_CHARACTER_LIMIT,
+    )?
+    .into_iter()
+    .rev()
+    .map(|head| head.round.first_message)
+    .collect())
 }
 
 /// Only user-supplied source text is automatically recalled. Other entries remain
 /// accessible through the explicit history tools, with their original authority.
+/// A round opening used to build the query needs a match in the latest user's words
+/// before it can return as evidence itself. Otherwise a bounded or compacted message
+/// could reappear just because its own words were used to look for related material.
 pub fn recall_user_sources(
     db: &Connection,
     session: SessionId,
     input: &str,
+    latest_input: Option<&str>,
+    query_rounds: usize,
 ) -> StoreResult<Vec<RecallHistoryHit>> {
     let query = QueryTerms::new(input).with_synonyms();
     if query.is_empty() {
         return Ok(Vec::new());
     }
     let rounds = super::context_index::recent(db, session, MAX_ROUNDS, None, 4096)?;
+    let latest = QueryTerms::new(latest_input.unwrap_or_default()).with_synonyms();
     let mut found = Vec::new();
-    let mut consider = |entry, at, text: &str, version: Option<&ContentHash>| {
-        if let Some(hit) = query.passage("", text, 420) {
-            found.push((
-                hit.score,
-                RecallHistoryHit {
-                    entry,
-                    version: version
-                        .cloned()
-                        .unwrap_or_else(|| ContentHash::sha256(text.as_bytes())),
-                    at,
-                    quote: hit.excerpt,
-                },
-            ));
-        }
-    };
+    let mut consider =
+        |terms: &QueryTerms, entry, at, text: &str, version: Option<&ContentHash>| {
+            if let Some(hit) = terms.passage("", text, 420) {
+                found.push((
+                    hit.score,
+                    RecallHistoryHit {
+                        entry,
+                        version: version
+                            .cloned()
+                            .unwrap_or_else(|| ContentHash::sha256(text.as_bytes())),
+                        at,
+                        quote: hit.excerpt,
+                        aliases: related_names(text, terms),
+                    },
+                ));
+            }
+        };
     let mut reader = Reader::new(db, session).without_tool_results();
     let started = Instant::now();
     for (age, head) in rounds.iter().rev().enumerate() {
         let round = &head.round;
         // Opening messages can be searched even after the detailed scan has reached its budget.
         consider(
+            if age < query_rounds { &latest } else { &query },
             format!("T{}.1", round.number),
             round.sent_at,
             &round.first_message,
@@ -68,7 +98,7 @@ pub fn recall_user_sources(
         {
             for entry in entries::of(&rows) {
                 if entry.number > 1 && entry.kind == HistoryEntryKind::UserMessage {
-                    consider(entry.id(round.number), entry.at, &entry.text, None);
+                    consider(&query, entry.id(round.number), entry.at, &entry.text, None);
                 }
             }
         }

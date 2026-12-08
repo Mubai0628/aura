@@ -26,39 +26,19 @@ use crate::{PersistenceCoordinator, PersistenceError, PersistentEventDraft, Work
 /// Entries one write job takes.
 pub(crate) const BATCH: usize = 2_000;
 
-/// Deletes the workspace's text rows and entries, at most `limit` of each; returns how many.
+/// Deletes at most `limit` catalog entries for one workspace.
 pub(super) fn delete_old(
     tx: &Transaction<'_>,
     workspace: &str,
     limit: Option<usize>,
 ) -> Result<usize, PersistenceError> {
     let limit = limit.map_or(-1, |limit| limit as i64);
-    // The rowid map is the only way to address one text row. Reading it out before the delete
-    // keeps every removal a primary-key lookup instead of a full-text scan.
-    let rowids = {
-        let mut statement = tx.prepare(
-            "SELECT fts_rowid FROM workspace_content_index WHERE workspace_id=?1 LIMIT ?2",
-        )?;
-        statement
-            .query_map(params![workspace, limit], |row| row.get::<_, i64>(0))?
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    {
-        let mut index = tx.prepare(
-            "DELETE FROM workspace_content_index WHERE workspace_id=?1 AND fts_rowid=?2",
-        )?;
-        let mut text = tx.prepare("DELETE FROM workspace_content_fts WHERE rowid=?1")?;
-        for rowid in &rowids {
-            index.execute(params![workspace, rowid])?;
-            text.execute([rowid])?;
-        }
-    }
     let entries = tx.execute(
         "DELETE FROM workspace_catalog_entries WHERE rowid IN (
             SELECT rowid FROM workspace_catalog_entries WHERE workspace_id=?1 LIMIT ?2)",
         params![workspace, limit],
     )?;
-    Ok(rowids.len() + entries)
+    Ok(entries)
 }
 
 pub(super) fn insert_partitions(
@@ -90,7 +70,7 @@ pub(super) fn insert_partitions(
 pub(super) fn insert_entries(
     tx: &Transaction<'_>,
     workspace_id: WorkspaceId,
-    entries: Vec<CatalogEntryRecord>,
+    entries: impl IntoIterator<Item = CatalogEntryRecord>,
 ) -> Result<(), PersistenceError> {
     for entry in entries {
         tx.execute(
@@ -121,25 +101,6 @@ pub(super) fn insert_entries(
                 entry.file_id,
             ],
         )?;
-        if let Some(content) = entry.content {
-            let content_hash = entry.content_hash.as_ref().map(ToString::to_string);
-            tx.execute(
-                "INSERT INTO workspace_content_fts(workspace_id, relative_path, content)
-                 VALUES (?1, ?2, ?3)",
-                params![workspace_id.to_string(), entry.path.to_string(), content],
-            )?;
-            tx.execute(
-                "INSERT INTO workspace_content_index(
-                    workspace_id, relative_path, fts_rowid, content_hash, needs_reindex
-                 ) VALUES (?1, ?2, ?3, ?4, 0)",
-                params![
-                    workspace_id.to_string(),
-                    entry.path.to_string(),
-                    tx.last_insert_rowid(),
-                    content_hash
-                ],
-            )?;
-        }
     }
     Ok(())
 }

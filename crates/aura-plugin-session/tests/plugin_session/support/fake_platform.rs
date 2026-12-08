@@ -15,6 +15,7 @@ impl FakePlatform {
             .arg(super::skill_path("examples/fake-chat/platform/fake_platform.py"))
             .args(["--port", "0"])
             .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("PYTHONIOENCODING", "utf-8")
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()

@@ -5,6 +5,8 @@ import { forgetProgramIconsForTests } from './composer-references/program-icons'
 import { forgetProgramsForTests } from './composer-references/program-tokens';
 import { forgetTurnChoices } from './agent-session/turn-choices';
 import { forgetToolCallDirectories } from './agent-session/useToolCallDirectory';
+import { resetPageStateForTests } from './memory-canvas/page-state';
+import { forgetUndoForTests } from './memory-canvas/useCanvasActions';
 
 /**
  * Waiting for an element is a wait for a promise, and the suite runs many test
@@ -65,4 +67,6 @@ afterEach(() => {
   resetKeptDraftsForTests();
   forgetProgramIconsForTests();
   forgetProgramsForTests();
+  resetPageStateForTests();
+  forgetUndoForTests();
 });

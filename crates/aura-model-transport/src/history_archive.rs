@@ -19,21 +19,15 @@ pub fn uses_deepseek_history_archive(
         && deepseek_history_requires_reasoning(snapshot)
 }
 
-/// Only the upstream DeepSeek protocol and the known OpenCode DeepSeek Chat path require this
-/// projection. The normal paired wire form remains available whenever reasoning can be reused.
+/// Only a host whose profile asks for its reasoning back requires this projection. The normal
+/// paired wire form remains available whenever reasoning can be reused.
 #[must_use]
 pub fn deepseek_history_requires_reasoning(snapshot: &ModelExecutionSnapshot) -> bool {
-    let Ok(url) = url::Url::parse(&snapshot.resolved_request_url) else { return false };
     snapshot.model_name.starts_with("deepseek-")
         && snapshot.request_options.reasoning_effort
             != Some(aura_model_domain::ReasoningEffort::Off)
-        && match snapshot.api_format {
-            ModelApiFormat::OpenAiChatCompletions => {
-                matches!(url.host_str(), Some("api.deepseek.com" | "opencode.ai"))
-            }
-            ModelApiFormat::OpenAiResponses => url.host_str() == Some("api.deepseek.com"),
-            ModelApiFormat::AnthropicMessages => false,
-        }
+        && snapshot.api_format != ModelApiFormat::AnthropicMessages
+        && crate::request_layout::profile_rules(snapshot).reasoning_replay_required
 }
 
 /// Projects a closed response group as historical data. Do not synthesize reasoning, a new user

@@ -3,17 +3,16 @@ import type { AgentToolSettingsView, WebServiceSettingV1 } from '@aura/contracts
 import { isUnconfirmedCommandOutcome } from '../../../shared/ipc-request-failure';
 
 /** One message for every path where the save may have been applied: the user verifies first. */
-export const UNCONFIRMED_SAVE = '保存结果未确认。请重新打开这一页核对后再操作。';
+export const UNCONFIRMED_SAVE = '保存结果未确认。请核对这一页现在的设置后再操作。';
 
 /**
  * The one owner of the committed tool-configuration snapshot.
  *
- * Both editors on the tool page — the default tool list and the execution
- * strategy — submit the whole configuration, because the update contract is one
- * revision-checked edit. If each read its own snapshot, saving in one would leave
- * the other holding a stale revision, and the second save would be rejected even
- * though nothing about it was wrong. One snapshot and one revision is what makes
- * any save order work.
+ * Every card on the tool page submits the whole configuration, because the update
+ * contract is one revision-checked edit. If each read its own snapshot, saving in
+ * one would leave the others holding a stale revision, and the next save would be
+ * rejected even though nothing about it was wrong. One snapshot and one revision is
+ * what makes any save order work.
  *
  * `commit` therefore rebuilds the whole request from this snapshot and applies
  * only the caller's own fields on top, so a save can neither carry a stale value
@@ -147,22 +146,22 @@ export function useAgentConfiguration(): ConfigurationOwner {
         // A write that may already have been applied is not a definite failure: nothing here
         // re-sends it, and the message asks the user to confirm the stored value first.
         if (!result.ok) {
-          return {
-            error: isUnconfirmedCommandOutcome(result.error)
-              ? UNCONFIRMED_SAVE
-              : result.error.message,
-          };
+          const unconfirmed = isUnconfirmedCommandOutcome(result.error);
+          // What is stored now may not be what is on screen, so it is read again.
+          if (unconfirmed || /revision_conflict/u.test(result.error.message)) publish(await read());
+          return { error: unconfirmed ? UNCONFIRMED_SAVE : result.error.message };
         }
         accept(result.value);
         return { view: result.value };
       } catch {
         if (!alive.current) return {};
+        publish(await read());
         return { error: UNCONFIRMED_SAVE };
       } finally {
         if (alive.current) setBusy(false);
       }
     },
-    [accept, view],
+    [accept, publish, read, view],
   );
 
   return { view, loadError, busy, reload, commit };

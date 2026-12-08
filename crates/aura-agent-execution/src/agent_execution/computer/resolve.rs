@@ -20,7 +20,7 @@ pub(in crate::agent_execution) fn admission_feedback(error: &anyhow::Error) -> O
 }
 
 pub(super) const OFF: &str =
-    "computer.off: 电脑操控没有打开，这一步没有执行。需要时请用户在 设置 → 电脑操控 里打开它。";
+    "computer.off: 电脑操控没有打开，这一步没有执行。需要时请用户在 设置 → 高级功能 里打开它。";
 /// How long opening a program waits for its new window.
 const LAUNCH_MS: u32 = 15_000;
 /// How long a read of a window may take.

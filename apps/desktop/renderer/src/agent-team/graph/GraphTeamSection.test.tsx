@@ -31,3 +31,18 @@ test('the other parents A1 worktree menu is bound to its real parent session', a
   await waitFor(() => expect(open).toHaveBeenCalledWith({ session_id: 'ses_b', agent: 'A1' }));
   expect(open).toHaveBeenCalledTimes(1);
 });
+
+test('a session without a title is called what the sidebar calls it', () => {
+  const view = graphView([['ses_a', '']]);
+  render(
+    <GraphTeamSection
+      entry={view.teams[0]!}
+      profile={view.profiles[0]}
+      currentSession="ses_a"
+      chosen={undefined}
+      onPick={vi.fn()}
+      onEditProfile={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('heading', { name: '新会话' })).toBeTruthy();
+});

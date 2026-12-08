@@ -110,6 +110,7 @@ pub struct AgentExecution {
     /// re-verifies the capability, the scope and the identity it opened.
     pub external_grants: Arc<external_grants::ExternalGrantService>,
     pub control_resources: Arc<control_resources::ControlResources>,
+    release: std::sync::OnceLock<aura_core_base::release::CoreReleaseContext>,
     /// R3: the verified resource references each run's current task has really named.
     ///
     /// WHY THIS EXISTS, AND WHY IT IS NOT A SECOND SOURCE OF TRUTH
@@ -221,6 +222,7 @@ impl AgentExecution {
             Arc::new(external_grants::ExternalGrantService::new(persistence.clone()));
         external_grants.bind_turn_journal(Arc::clone(&journal));
         Ok(Self {
+            release: Default::default(),
             control_resources: Arc::new(control_resources::ControlResources::for_databases(
                 &persistence,
                 &journal,

@@ -8,6 +8,7 @@ import { readTeamView, writeTeamView, type TeamView } from './canvas/places';
 import { AgentGraphPanel } from './graph/AgentGraphPanel';
 import { focusAgent, useFocusedAgent } from './team-focus';
 import { useAgentTeam, useAgentTeamUnread } from './team-store';
+import { Stone } from '../ui/Stone';
 import './agent-team.css';
 
 /**
@@ -71,46 +72,38 @@ export function AgentTeamPanel({
     >
       <div className="agent-team-toolbar">
         <div aria-label="多 Agent 视图" className="agent-team-views" role="group">
-          <button
-            aria-label="画布"
+          <Stone
             aria-pressed={shown === 'canvas'}
+            label="画布"
+            side="below"
             onClick={() => show('canvas')}
-            title="画布"
-            type="button"
           >
-            <AppIcon name="agents" size={16} />
-          </button>
-          <button
-            aria-label="列表"
+            <AppIcon name="agents" />
+          </Stone>
+          <Stone
             aria-pressed={shown === 'list'}
+            label="列表"
+            side="below"
             onClick={() => show('list')}
-            title="列表"
-            type="button"
           >
-            <AppIcon name="list" size={16} />
-          </button>
+            <AppIcon name="list" />
+          </Stone>
           {!supportsGraph && typeof window.aura?.v1?.readAgentProfile === 'function' ? (
-            <button
-              aria-label="编辑简介"
-              title="编辑简介"
-              onClick={() => setProfileSession(sessionId)}
-              type="button"
-            >
+            <Stone label="编辑简介" side="below" onClick={() => setProfileSession(sessionId)}>
               <AppIcon name="review" />
-            </button>
+            </Stone>
           ) : null}
         </div>
         {onToggleExpanded ? (
-          <button
-            aria-label={expanded ? '还原多 Agent 页' : '放大多 Agent 页'}
+          <Stone
             aria-pressed={expanded}
-            className="icon-button"
+            label={expanded ? '还原多 Agent 页' : '放大多 Agent 页'}
+            side="below"
+            tip={expanded ? '还原' : '放大'}
             onClick={onToggleExpanded}
-            title={expanded ? '还原多 Agent 页' : '放大多 Agent 页'}
-            type="button"
           >
-            <AppIcon name={expanded ? 'shrink' : 'expand'} size={15} />
-          </button>
+            <AppIcon name={expanded ? 'shrink' : 'expand'} />
+          </Stone>
         ) : null}
       </div>
       {unread ? (

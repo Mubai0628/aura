@@ -92,16 +92,21 @@ export function ModelDiscoveryStatus({
   };
 
   return (
-    <section aria-label="模型目录请求进度" className="model-operation-status">
-      <div>
-        <strong>模型目录：{discoveryOutcome(state, run)}</strong>
+    <section aria-label="模型目录请求进度" className="model-operation">
+      <strong>获取模型：{discoveryOutcome(state, run)}</strong>
+      {state === 'queued' || state === 'running' ? (
         <span>{discoveryStageLabel(run?.stage)}</span>
-      </div>
+      ) : null}
       {run?.provider_error === null || run?.provider_error === undefined ? null : (
         <ProviderErrorSummary summary={run.provider_error} />
       )}
       {state === 'queued' || state === 'running' ? (
-        <button disabled={cancelling} onClick={() => void cancel()} type="button">
+        <button
+          className="button is-small"
+          disabled={cancelling}
+          onClick={() => void cancel()}
+          type="button"
+        >
           {cancelling ? '取消中…' : '取消'}
         </button>
       ) : null}
@@ -186,22 +191,33 @@ export function ModelAvailabilityStatus({
   };
 
   return (
-    <section aria-label="模型可用性测试进度" className="model-operation-status">
-      <div>
-        <strong>
-          可用性：
-          {currentTest.result?.outcome === 'available'
-            ? '可用'
-            : currentTest.result?.outcome === 'unavailable'
-              ? '不可用'
-              : state === 'cancelled'
-                ? '已取消'
-                : state === 'completed'
-                  ? '已完成'
-                  : '测试中'}
-        </strong>
-        <span>{testStageLabel(currentTest.stage)}</span>
-      </div>
+    <section aria-label="模型可用性测试进度" className="model-operation">
+      <strong>
+        可用性：
+        {currentTest.result?.outcome === 'available'
+          ? '可用'
+          : currentTest.result?.outcome === 'unavailable'
+            ? '不可用'
+            : state === 'cancelled'
+              ? '已取消'
+              : state === 'completed'
+                ? '已完成'
+                : '测试中'}
+      </strong>
+      {state === 'queued' || state === 'running' ? (
+        <>
+          <span>{testStageLabel(currentTest.stage)}</span>
+          <button
+            className="button is-small"
+            disabled={cancelling}
+            onClick={() => void cancel()}
+            title="请求可能已经发到服务商；取消无法撤回已完成的处理或费用。"
+            type="button"
+          >
+            {cancelling ? '取消中…' : '取消'}
+          </button>
+        </>
+      ) : null}
       {currentTest.result === null || currentTest.result === undefined ? null : (
         <ModelAvailabilityCheckList result={currentTest.result} />
       )}
@@ -209,16 +225,6 @@ export function ModelAvailabilityStatus({
       currentTest.result?.provider_error === undefined ? null : (
         <ProviderErrorSummary summary={currentTest.result.provider_error} />
       )}
-      {state === 'queued' || state === 'running' ? (
-        <>
-          <p className="model-operation-cancellation-note">
-            请求可能已经到达 Provider；取消无法撤回 Provider 已完成的处理或费用。
-          </p>
-          <button disabled={cancelling} onClick={() => void cancel()} type="button">
-            {cancelling ? '取消中…' : '取消'}
-          </button>
-        </>
-      ) : null}
     </section>
   );
 }

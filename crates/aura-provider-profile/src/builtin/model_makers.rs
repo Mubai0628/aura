@@ -84,7 +84,8 @@ pub(super) fn anthropic() -> ProviderProfile {
 }
 
 /// DeepSeek's cache keeps nearly every step with the task's state after the conversation and no
-/// key, and its endpoints may not know OpenAI's fields, so its requests carry nothing more.
+/// key, and its endpoints may not know OpenAI's fields, so its requests carry nothing more. Its
+/// OpenAI-shaped endpoints need a reasoning model's reasoning back with its earlier tool calls.
 pub(super) fn deepseek() -> ProviderProfile {
     profile(
         "deepseek",
@@ -124,7 +125,17 @@ pub(super) fn deepseek() -> ProviderProfile {
                 false,
             ),
         ],
-        Vec::new(),
+        vec![RequestRule {
+            target: RequestTarget {
+                scheme: None,
+                host: HostPattern::Exact("api.deepseek.com".to_owned()),
+                api_formats: vec![
+                    ModelApiFormat::OpenAiResponses,
+                    ModelApiFormat::OpenAiChatCompletions,
+                ],
+            },
+            rules: RequestRules { reasoning_replay_required: true, ..RequestRules::default() },
+        }],
     )
 }
 

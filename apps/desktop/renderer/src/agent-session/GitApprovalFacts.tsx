@@ -3,53 +3,51 @@ import type {
   GitBranchInput,
   GitCommitInput,
 } from '@aura/contracts/generated';
+import { Fact } from './ApprovalFact';
 import { GitRemoteApprovalFacts } from './GitRemoteApprovalFacts';
 
+/** A Git call runs as `git` in a terminal would; Aura does not confine what it writes. */
+export const GIT_RUNS = '与在终端运行 git 相同，Aura 不隔离它的文件写入';
+
 export function GitApprovalFacts({ view }: { view: ExecutionApprovalView }) {
-  if (['git.sync', 'git.push'].includes(view.operation.content.action_kind))
-    return <GitRemoteApprovalFacts view={view} />;
-  const commit = view.operation.content.action_kind === 'git.commit';
-  const input = view.operation.content.action;
-  const selection = commit ? (input as unknown as GitCommitInput) : undefined;
-  const branch = commit ? undefined : (input as unknown as GitBranchInput);
+  const { action, action_kind: tool } = view.operation.content;
+  if (['git.sync', 'git.push'].includes(tool)) return <GitRemoteApprovalFacts view={view} />;
+  const commit = tool === 'git.commit' ? (action as unknown as GitCommitInput) : undefined;
+  const branch = commit ? undefined : (action as unknown as GitBranchInput);
   return (
-    <div className="agent-approval-mode">
-      <p>与在终端运行 git 相同，Aura 不隔离它的文件写入</p>
-      <p>保留本机 Git 的 hook、签名和 LFS；不跳过 hook，不强制丢弃本地改动。</p>
-      {selection ? (
-        <dl>
-          <dt>提交说明</dt>
-          <dd>
-            <pre>{selection.message}</pre>
-          </dd>
-          <dt>文件选择</dt>
-          <dd>
-            {selection.staged_only
-              ? '仅提交已有暂存内容'
-              : (selection.paths ?? []).map((path) => <div key={path}>{path}</div>)}
-          </dd>
-        </dl>
+    <>
+      {commit ? (
+        <>
+          <Fact wide name="说明">
+            <pre>{commit.message}</pre>
+          </Fact>
+          <Fact wide name="文件">
+            {commit.staged_only ? (
+              '只提交已暂存的内容'
+            ) : (
+              <ul>
+                {(commit.paths ?? []).map((path) => (
+                  <li key={path}>{path}</li>
+                ))}
+              </ul>
+            )}
+          </Fact>
+        </>
       ) : branch ? (
-        <dl>
-          <dt>分支操作</dt>
-          <dd>
+        <>
+          <Fact name="操作">
             {branch.kind === 'create'
               ? branch.switch
                 ? '新建并切换分支'
                 : '新建分支'
               : '切换本地分支'}
-          </dd>
-          <dt>分支</dt>
-          <dd>{branch.name}</dd>
-          {branch.kind === 'create' ? (
-            <>
-              <dt>起点</dt>
-              <dd>{branch.start ?? '当前 HEAD'}</dd>
-            </>
-          ) : null}
-        </dl>
+          </Fact>
+          <Fact name="分支">{branch.name}</Fact>
+          {branch.kind === 'create' ? <Fact name="起点">{branch.start ?? '当前 HEAD'}</Fact> : null}
+        </>
       ) : null}
-      <p>批准只覆盖列出的本次 Git 操作，不授予终端或其他 Git 操作的权限。</p>
-    </div>
+      <Fact name="方式">{GIT_RUNS}</Fact>
+      <Fact name="保留">本机 Git 的 hook、签名和 LFS；不跳过 hook，不强制丢弃本地改动</Fact>
+    </>
   );
 }

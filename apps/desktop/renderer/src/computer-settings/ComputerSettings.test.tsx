@@ -58,42 +58,42 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('设置 → 电脑操控', () => {
+describe('设置 → 高级功能', () => {
   it('chooses where new turns operate programs at the revision it read', async () => {
     await shown();
-    const mode = await screen.findByRole('combobox', { name: '操控方式' });
-    expect(mode).toHaveProperty('value', 'foreground');
-    expect(
-      within(mode)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual(['前台', '小窗']);
-    await userEvent.selectOptions(mode, '小窗');
+    const mode = within(screen.getByRole('radiogroup', { name: '操控方式' }));
+    expect(mode.getAllByRole('radio').map((one) => one.textContent)).toEqual(['前台', '小窗']);
+    expect(mode.getByRole('radio', { name: '前台', checked: true })).toBeTruthy();
+    await userEvent.click(mode.getByRole('radio', { name: '小窗' }));
     expect(sent()).toEqual({
       expected_revision: 3,
       settings: { ...saved.settings, mode: 'child_session' },
     });
-    expect(screen.getByRole('combobox', { name: '操控方式' })).toHaveProperty(
-      'value',
-      'child_session',
-    );
+    expect(await mode.findByRole('radio', { name: '小窗', checked: true })).toBeTruthy();
   });
 
   it('saves the stop shortcut with the current settings revision', async () => {
     await shown();
     const keys = await screen.findByRole('textbox', { name: '停止快捷键' });
     expect(keys).toHaveProperty('value', 'Ctrl+Alt+Q');
-    await userEvent.clear(keys);
-    await userEvent.type(keys, 'Ctrl+Alt+P');
-    await userEvent.click(screen.getByRole('button', { name: '保存快捷键' }));
+    const user = userEvent.setup();
+    await user.click(keys);
+    // A key without Ctrl or Alt would stop the model while typing.
+    await user.keyboard('{Shift>}q{/Shift}');
+    expect(updateSettings).not.toHaveBeenCalled();
+    await user.keyboard('{Control>}{Alt>}');
+    expect(keys).toHaveProperty('value', 'Ctrl+Alt+');
+    await user.keyboard('p{/Alt}{/Control}');
     expect(sent()).toEqual({
       expected_revision: 3,
       settings: { ...saved.settings, pip_stop_keys: 'Ctrl+Alt+P' },
     });
+    expect(keys).toHaveProperty('value', 'Ctrl+Alt+P');
   });
+
   it('turns computer control on at the revision it read', async () => {
     await shown();
-    const toggle = await screen.findByRole('switch', { name: '电脑操控' });
+    const toggle = await screen.findByRole('switch', { name: '启用电脑操控' });
     await vi.waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(false));
     await userEvent.click(toggle);
     expect(sent()).toEqual({
@@ -103,18 +103,17 @@ describe('设置 → 电脑操控', () => {
     expect(saved.settings.always_allowed).toEqual([NOTEPAD]);
   });
 
-  it('keeps the shortcut draft and Core failure guidance when it was refused', async () => {
+  it('shows the keys in force and why new ones were refused', async () => {
     updateSettings.mockResolvedValueOnce({
       ok: false,
-      error: { code: 'computer_settings.invalid', message: '快捷键必须包含 Ctrl 或 Alt' },
+      error: { code: 'computer_settings.invalid', message: 'Ctrl+C 是系统快捷键，不能用来停止' },
     } as never);
     await shown();
     const keys = await screen.findByRole('textbox', { name: '停止快捷键' });
-    await userEvent.clear(keys);
-    await userEvent.type(keys, 'Q');
-    await userEvent.click(screen.getByRole('button', { name: '保存快捷键' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('快捷键必须包含 Ctrl 或 Alt');
-    expect(keys).toHaveProperty('value', 'Q');
+    await userEvent.click(keys);
+    await userEvent.keyboard('{Control>}c{/Control}');
+    expect((await screen.findByRole('alert')).textContent).toContain('Ctrl+C 是系统快捷键');
+    expect(keys).toHaveProperty('value', 'Ctrl+Alt+Q');
     expect(saved.settings.pip_stop_keys).toBeUndefined();
   });
 
@@ -124,43 +123,30 @@ describe('设置 → 电脑操控', () => {
     expect(sent()?.settings.always_allowed).toEqual([]);
     expect(await screen.findByText('无')).toBeTruthy();
     await userEvent.type(screen.getByLabelText('程序路径'), '"C:\\Tools\\viewer.exe"');
-    await userEvent.click(screen.getByRole('button', { name: '添加' }));
+    await userEvent.click(screen.getByRole('button', { name: '添加到手动添加的程序' }));
     expect(sent()?.settings.added).toEqual([{ path: 'C:\\Tools\\viewer.exe' }]);
     expect(await screen.findByText('viewer.exe')).toBeTruthy();
   });
 
   it('names the models that may use the tools, and none named is every model that takes images', async () => {
     await shown();
-    const models = await screen.findByRole('region', { name: '可用的模型' });
-    expect(within(models).getByRole('radio', { name: '能看图的模型' })).toHaveProperty(
-      'checked',
-      true,
-    );
-    await userEvent.click(within(models).getByRole('radio', { name: '指定的模型' }));
+    const which = within(screen.getByRole('radiogroup', { name: '可用的模型' }));
+    expect(which.getByRole('radio', { name: '能看图的', checked: true })).toBeTruthy();
+    await userEvent.click(which.getByRole('radio', { name: '指定' }));
     expect(updateSettings).not.toHaveBeenCalled();
-    await userEvent.click(within(models).getByRole('checkbox', { name: /Flash/u }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Flash/u }));
     expect(sent()?.settings.models).toEqual(['mpr_01ARZ3NDEKTSV4RRFFQ69G5FA2']);
-    await userEvent.click(within(models).getByRole('checkbox', { name: /Flash/u }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Flash/u }));
     expect(sent()?.settings.models).toEqual([]);
-    expect(within(models).getByRole('radio', { name: '能看图的模型' })).toHaveProperty(
-      'checked',
-      true,
-    );
+    expect(await which.findByRole('radio', { name: '能看图的', checked: true })).toBeTruthy();
   });
 
   it('saves the screenshot size and the input switches', async () => {
     await shown();
-    await userEvent.selectOptions(await screen.findByLabelText('截图长边'), '2560');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '截图长边' }), '2560');
     expect(sent()?.settings.screenshot_long_edge).toBe(2560);
-    await userEvent.click(screen.getByRole('switch', { name: '允许系统组合键' }));
+    await userEvent.click(screen.getByRole('switch', { name: '系统组合键' }));
     expect(sent()?.settings.system_keys).toBe(true);
-    const input = screen.getByRole('region', { name: '输入' });
-    expect(
-      within(input)
-        .getAllByRole('switch')
-        .map((one) => one.getAttribute('aria-label')),
-    ).toEqual(['允许使用剪贴板', '允许系统组合键']);
-    expect(input.querySelector('p')).toBeNull();
   });
 
   it('reads the settings again when they changed elsewhere, and says so', async () => {
@@ -172,7 +158,7 @@ describe('设置 → 电脑操控', () => {
       },
     } as never);
     await shown();
-    const clipboard = await screen.findByRole('switch', { name: '允许使用剪贴板' });
+    const clipboard = await screen.findByRole('switch', { name: '剪贴板' });
     await vi.waitFor(() => expect(clipboard.hasAttribute('disabled')).toBe(false));
     await userEvent.click(clipboard);
     await vi.waitFor(() => expect(settings).toHaveBeenCalledTimes(2));

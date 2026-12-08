@@ -1,3 +1,5 @@
+mod memory_embedding;
+
 use std::str::FromStr;
 
 use aura_domain_common::ToolCallId;
@@ -772,7 +774,9 @@ fn insert_configuration_transport_attempt_relation(
                 model_availability_test_id.to_string(),
                 Some(model_profile_id.to_string()),
             ),
-            TransportOperationContext::AgentModelAttempt { .. } => return Ok(()),
+            TransportOperationContext::AgentModelAttempt { .. }
+            | TransportOperationContext::MemoryEmbedding { .. }
+            | TransportOperationContext::MemoryEmbeddingTarget { .. } => return Ok(()),
         };
     transaction.execute(
         "INSERT INTO configuration_transport_operation_attempts(

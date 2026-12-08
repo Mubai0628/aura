@@ -98,7 +98,7 @@ test('an existing plan with zero user-reducible content gives an actionable reco
   answer.remediation.plan.overflow.user_reducible_tokens = 0;
   read.mockResolvedValue({ ok: true, value: answer });
   render(<ContextRemediation {...props} />);
-  await screen.findByText('在模型设置中核对上下文窗口，或切换到上下文窗口更大的模型。');
+  await screen.findByText('在模型设置中核对上下文窗口，或切换到上下文窗口更大的模型');
   expect(screen.queryByText(/减少附件|减少可由你修改的内容/)).toBeNull();
 });
 
@@ -117,7 +117,7 @@ test('identifies the pending request and explains a summary whose sources became
   outcome.remediation.plan.actions = ['compact_sealed_history'];
   read.mockResolvedValue({ ok: true, value: outcome });
   render(<ContextRemediation {...props} />);
-  await screen.findByText(/本次请求预计输入 18,000/);
+  await screen.findByText(/预计输入 18,000/);
   expect(screen.getByText(/^预检 /).getAttribute('datetime')).toBe(outcome.remediation.created_at);
   screen.getByText(/窗口 24,000.*输出预留 4,000.*安全预留 4,000/);
   screen.getByText(/上次摘要的来源.*历史原文/);

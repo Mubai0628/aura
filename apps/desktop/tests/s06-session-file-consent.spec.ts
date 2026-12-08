@@ -70,7 +70,8 @@ test('S06 B2 B4 F1 F2 Session file approval survives new calls, restart and both
     expect(await absent(target)).toBe(true);
     const panel = current.page.locator('section[aria-label="当前任务审批"]');
     await expect(panel).toBeVisible();
-    await expect(panel).toContainText('模式变化和 Core 重启后仍有效');
+    await panel.getByRole('button', { name: '详情', exact: true }).click();
+    await expect(panel).toContainText('重启和换权限后仍有效');
     await panel.getByRole('button', { name: '本会话允许' }).click();
     await finished(current.page, session);
     expect(await readFile(target, 'utf8')).toBe('first');
@@ -120,7 +121,7 @@ test('S06 B2 B4 F1 F2 Session file approval survives new calls, restart and both
     await expect
       .poll(async () => (await fileGrants(current.page, session))[0]!.availability)
       .toBe('revoked');
-    await dialog.getByRole('button', { name: '关闭授权管理' }).click();
+    await dialog.getByRole('button', { name: '关闭' }).click();
     provider.setAction('fs.write', {
       path: 'approved.txt',
       text: 'after revoke',

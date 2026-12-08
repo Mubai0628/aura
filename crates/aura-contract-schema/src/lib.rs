@@ -17,6 +17,7 @@ mod projection_samples;
 mod skills_contract;
 mod terminal_opening_fixture;
 mod tool_family_contracts;
+mod ui_settings_fixture;
 use fixture_json::pretty_fixture_json;
 pub use projection_samples::full_projection_samples;
 mod agent_contract;
@@ -2085,6 +2086,46 @@ pub fn canonical_fixture() -> Result<CanonicalContractFixture> {
                 protocol_version: Some(ContractVersion::CURRENT),
             },
             BuildComponent {
+                component_id: "aura-memory-embedding-worker".to_owned(),
+                kind: BuildComponentKind::WebRuntime,
+                version: "0.1.0".to_owned(),
+                relative_path: "aura-memory-embedding-worker.exe".to_owned(),
+                content_hash: ContentHash::sha256(b"memory-embedding-worker"),
+                protocol_version: None,
+            },
+            BuildComponent {
+                component_id: "aura-memory-crt-vcruntime140".to_owned(),
+                kind: BuildComponentKind::Chromium,
+                version: "14.44.0.0".to_owned(),
+                relative_path: "vcruntime140.dll".to_owned(),
+                content_hash: ContentHash::sha256(b"vcruntime140.dll"),
+                protocol_version: None,
+            },
+            BuildComponent {
+                component_id: "aura-memory-crt-vcruntime140_1".to_owned(),
+                kind: BuildComponentKind::Chromium,
+                version: "14.44.0.0".to_owned(),
+                relative_path: "vcruntime140_1.dll".to_owned(),
+                content_hash: ContentHash::sha256(b"vcruntime140_1.dll"),
+                protocol_version: None,
+            },
+            BuildComponent {
+                component_id: "aura-memory-crt-msvcp140".to_owned(),
+                kind: BuildComponentKind::Chromium,
+                version: "14.44.0.0".to_owned(),
+                relative_path: "msvcp140.dll".to_owned(),
+                content_hash: ContentHash::sha256(b"msvcp140.dll"),
+                protocol_version: None,
+            },
+            BuildComponent {
+                component_id: "aura-memory-crt-msvcp140_1".to_owned(),
+                kind: BuildComponentKind::Chromium,
+                version: "14.44.0.0".to_owned(),
+                relative_path: "msvcp140_1.dll".to_owned(),
+                content_hash: ContentHash::sha256(b"msvcp140_1.dll"),
+                protocol_version: None,
+            },
+            BuildComponent {
                 component_id: "aura-elevated-helper".to_owned(),
                 kind: BuildComponentKind::ElevatedHelper,
                 version: "0.1.0".to_owned(),
@@ -2902,6 +2943,7 @@ pub fn canonical_fixture() -> Result<CanonicalContractFixture> {
         attempt_kind: TransportAttemptKind::TransparentRetry,
         client_request_id: "net_01ARZ3NDEKTSV4RRFFQ69G5FAV".to_owned(),
         provider_request_id: Some("resp_Contract_ExactCase".to_owned()),
+        returned_model: None,
         endpoint_id: model_endpoint_id,
         endpoint_fingerprint: endpoint_fingerprint.clone(),
         request_evidence: attempt_request_evidence,
@@ -3321,6 +3363,7 @@ pub fn write_rust_generated_artifacts(root: &Path) -> Result<Vec<PathBuf>> {
     let mut artifacts = BTreeMap::from([
         (terminal_opening_fixture::PATH, terminal_opening_fixture::bytes()?),
         projection_samples::generated_artifact()?,
+        (ui_settings_fixture::PATH, ui_settings_fixture::bytes()?),
         ("fixtures/contracts/v2-kernel.json", pretty_json(&v2_kernel_fixture()?)?),
         ("fixtures/contracts/v2-import-report.json", pretty_json(&v2_import_report_fixture())?),
         (

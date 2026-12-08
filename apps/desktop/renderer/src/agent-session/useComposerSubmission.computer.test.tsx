@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { resetComposerDraftsForTests } from './composer-drafts';
 import { useComposerSubmission } from './useComposerSubmission';
 
-// The composer names no desktop: Core gives each turn the one Settings → 电脑操控 chooses when
+// The composer names no desktop: Core gives each turn the one Settings → 高级功能 chooses when
 // the turn starts.
 
 const submit = vi.fn(),

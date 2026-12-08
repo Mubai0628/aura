@@ -10,6 +10,7 @@ import {
   type ProviderRequest,
 } from './s06-file-write-provider.mjs';
 import { allTurns, answered, openStep, send } from './l10-14/conversation';
+import { settingsPage } from './settings-page';
 
 // In the real window with the real Core; only the model is a local script.
 // A question takes the user's own words, can be declined, and left alone shows a countdown and
@@ -230,7 +231,8 @@ test('L10.14 questions, long steps, the activity card, a long branch, the file s
       .getByRole('button', { name: '收起卡片' });
     await expect(close).toBeVisible();
     const centred = await close.evaluate((button) => {
-      const outer = button.getBoundingClientRect();
+      // The slab's face, which the icon stands on.
+      const outer = button.querySelector('.stone-face')!.getBoundingClientRect();
       const icon = button.querySelector('svg')!.getBoundingClientRect();
       return {
         width: outer.width,
@@ -242,8 +244,8 @@ test('L10.14 questions, long steps, the activity card, a long branch, the file s
     console.log(`L10.14 activity close button: ${JSON.stringify(centred)}`);
     expect(centred.dx).toBeLessThanOrEqual(0.75);
     expect(centred.dy).toBeLessThanOrEqual(0.75);
-    // A square (measured while the card may still be scaling open, so not exactly 26 px).
-    expect(Math.abs(centred.width - centred.height)).toBeLessThan(0.5);
+    // 26 by 24 px, measured while the card may still be scaling open.
+    expect(centred.width / centred.height).toBeCloseTo(26 / 24, 1);
     await page.getByRole('complementary', { name: '近期活动' }).screenshot({
       path: info.outputPath('activity-card.png'),
     });
@@ -330,32 +332,22 @@ test('L10.14 questions, long steps, the activity card, a long branch, the file s
     // Item 6: the settings pages and the provider dialog, with fewer words and no overflow. Host
     // preparation's own buttons are never pressed here.
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    const card = page.locator('.model-card').first();
+    const models = page.getByRole('region', { name: /的模型$/u });
+    const card = models.getByRole('listitem').first();
     await expect(card).toBeVisible();
-    await expect(card.locator('.model-card-facts dt')).toHaveText([
-      '可用上下文',
-      '目录标称',
-      '子 Agent',
-    ]);
-    // In view: test, default and edit; the rest is behind 更多 (the icon button without words).
-    await expect(card.getByRole('button')).toHaveText([
-      '测试可用性',
-      /^(设为默认|当前默认)$/u,
-      '编辑',
-      '',
-    ]);
-    await card.getByRole('button', { name: /的更多操作$/u }).click();
-    await expect(page.getByRole('menu')).toContainText('删除这个模型');
-    await page.keyboard.press('Escape');
+    await expect(card).toContainText('上下文');
+    // In view: test, default and edit; deleting the model is in its dialog.
+    await expect(card.getByRole('button', { name: /^测试 .* 的可用性$/u })).toBeVisible();
+    await expect(card.getByRole('button', { name: /设为默认$|是当前默认$/u })).toBeVisible();
+    await expect(card.getByRole('button', { name: /^编辑 /u })).toBeVisible();
     await fitsTheWidth(page);
     await page.screenshot({ path: info.outputPath('settings-models.png') });
-    await page
-      .getByRole('region', { name: '未配置目录' })
+    const directory = page.getByRole('region', { name: '目录', exact: true });
+    await directory
       .getByRole('button', { name: /^配置 /u })
       .first()
       .click();
     const intro = page.getByRole('dialog');
-    await expect(intro.getByRole('list', { name: '配置步骤' })).toBeVisible();
     await expect(intro.getByRole('button', { name: '添加此提供商' })).toBeVisible();
     await intro.screenshot({ path: info.outputPath('settings-provider.png') });
     // The catalog's model list, opened from the same dialog.
@@ -363,44 +355,45 @@ test('L10.14 questions, long steps, the activity card, a long branch, the file s
     const browse = page.getByRole('dialog', { name: /模型目录$/u });
     await expect(browse).toBeVisible();
     await browse.screenshot({ path: info.outputPath('settings-catalog.png') });
-    await browse.getByRole('button', { name: '关闭模型目录' }).click();
+    await browse.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(browse).toHaveCount(0);
     if (await intro.isVisible())
-      await intro.getByRole('button', { name: '关闭 Provider 配置' }).click();
+      await intro.getByRole('button', { name: '关闭', exact: true }).click();
     // The other dialogs these pages open; each is only looked at and closed, nothing is saved.
-    await page
-      .getByRole('region', { name: '已配置 Provider' })
-      .getByRole('button', { name: /^配置 /u })
+    await models.getByRole('button', { name: /^配置 /u }).click();
+    const connections = page.getByRole('dialog');
+    await expect(connections.getByRole('list', { name: '连接' })).toBeVisible();
+    await connections.screenshot({ path: info.outputPath('settings-connections.png') });
+    await connections
+      .getByRole('list', { name: '连接' })
+      .getByRole('button', { name: /^编辑 /u })
       .first()
       .click();
-    const connections = page.getByRole('dialog');
-    await expect(connections.getByRole('heading', { name: 'Endpoint / 连接' })).toBeVisible();
-    await connections.screenshot({ path: info.outputPath('settings-connections.png') });
-    await connections.locator('.connection-preview').first().click();
+    await expect(connections.getByLabel('Base URL')).toBeVisible();
     await connections.screenshot({ path: info.outputPath('settings-endpoint.png') });
-    await connections.getByRole('button', { name: '关闭 Provider 配置' }).click();
+    await connections.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(connections).toHaveCount(0);
-    await card.getByRole('button', { name: '编辑', exact: true }).click();
-    const editor = page.getByRole('dialog', { name: '编辑模型' });
+    await card.getByRole('button', { name: /^编辑 /u }).click();
+    const editor = page.getByRole('dialog', { name: /^编辑 /u });
+    await expect(editor.getByRole('button', { name: /^删除 /u })).toBeVisible();
     await editor.screenshot({ path: info.outputPath('settings-model-editor.png') });
-    await editor.getByRole('button', { name: '关闭模型编辑' }).click();
-    await page.getByRole('button', { name: /^添加提供商/u }).click();
-    const custom = page.getByRole('dialog', { name: '添加自定义 Provider' });
+    await editor.locator('.small-dialog-head').getByRole('button', { name: '关闭' }).click();
+    await page.getByRole('button', { name: '添加提供商', exact: true }).click();
+    const custom = page.getByRole('dialog', { name: '添加提供商' });
     await custom.screenshot({ path: info.outputPath('settings-custom-provider.png') });
-    await custom.getByRole('button', { name: '关闭 Provider 配置' }).click();
-    await page
-      .getByRole('region', { name: '未配置目录' })
-      .getByRole('button', { name: /^查看更多/u })
-      .click();
-    await page
-      .getByRole('region', { name: '未配置目录' })
-      .screenshot({ path: info.outputPath('settings-catalog-expanded.png') });
-    await page
-      .locator('.settings-navigation')
-      .getByRole('button', { name: '权限与沙箱', exact: true })
-      .click();
-    // The saved default is marked; the isolation facts are rows of states.
-    await expect(page.locator('.permission-default-current')).toHaveText('当前默认');
-    await expect(page.locator('.security-facts > div')).toHaveCount(4);
+    await custom.getByRole('button', { name: '关闭', exact: true }).click();
+    await directory.getByRole('button', { name: '展开目录' }).click();
+    await directory.screenshot({ path: info.outputPath('settings-catalog-expanded.png') });
+    const general = await settingsPage(page, '通用');
+    // The saved default is chosen; the isolation facts are rows of states.
+    await expect(
+      general
+        .getByRole('radiogroup', { name: '新会话默认权限' })
+        .getByRole('radio', { checked: true }),
+    ).toHaveCount(1);
+    await expect(general.getByRole('region', { name: '隔离' }).locator('.setting-row')).toHaveCount(
+      4,
+    );
     await fitsTheWidth(page);
     await page.screenshot({ path: info.outputPath('settings-security.png'), fullPage: true });
     expect(model.errors).toEqual([]);

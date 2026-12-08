@@ -154,6 +154,7 @@ pub(super) fn openai_prompt_cache() -> RequestRules {
         cache_breakpoints: false,
         store_off: false,
         encrypted_reasoning: false,
+        reasoning_replay_required: false,
     }
 }
 

@@ -62,7 +62,8 @@ pub use provider_grant::{
     ProviderTransportAttemptGrant, ProviderTransportAuthorizationBinding,
     ProviderTransportRequestAuthority, StandardNetworkRequestGrant,
     UserConfigurationOperationIdentity, canonical_non_secret_headers_hash,
-    invocation_identity_binding_hash, issue_configuration_provider_transport_grant,
+    configuration_redirect_policy, invocation_identity_binding_hash,
+    issue_configuration_provider_transport_grant,
 };
 pub use proxy::{
     EgressProxyAuthorization, EgressProxyHandle, EgressProxyServer, ProxyAccessToken,

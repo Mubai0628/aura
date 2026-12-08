@@ -2,8 +2,9 @@
 //! chosen beside them. Core resolves them when the message is sent and the model reads them after
 //! what was typed, one line per reference, in that message only: every step and every later turn
 //! sends the message the same, though the files change, and the instructions and the tool list
-//! carry none of it. A chosen path that is not in the workspace is refused with its name, a typed
-//! one stays text, and references alone make a message, queued or started.
+//! carry none of it; the task state after the instructions quotes the message once, as the source
+//! of its task. A chosen path that is not in the workspace is refused with its name, a typed one
+//! stays text, and references alone make a message, queued or started.
 use super::*;
 use provider_fixture::Scenario;
 
@@ -47,6 +48,14 @@ fn users(request: &Value) -> Vec<String> {
         .filter(|message| message["role"] == "user")
         .filter_map(|message| message["content"].as_str().map(str::to_owned))
         .collect()
+}
+
+/// A Chat request's instructions, and the task state its system message ends with.
+fn instructions_and_state(request: &Value) -> (String, String) {
+    let text = request["messages"][0]["content"].as_str().expect("instructions");
+    let (before, state) = text.split_once("<Current-Task-State>\n").expect("task state");
+    let (state, after) = state.split_once("</Current-Task-State>").expect("end of task state");
+    (format!("{before}{after}"), state.to_owned())
 }
 
 async fn history(runtime: &crate::RuntimeState, session: SessionId) -> Value {
@@ -108,10 +117,18 @@ async fn references_follow_what_was_typed_the_same_in_every_step_and_turn_and_no
     for request in &requests {
         assert!(users(request).iter().any(|text| text == SENT), "{request}");
     }
-    // In that message only: the instructions and the tool list name none of it.
+    // In that message only: the instructions and the tool list name none of it. The task state
+    // after the instructions quotes the message once, as its task's source as it was sent.
+    let source = format!("\"immutable_preview\":{}", serde_json::to_string(SENT).expect("quoted"));
     for request in &requests {
-        let instructions = request["messages"][0]["content"].as_str().expect("instructions");
-        assert!(!instructions.contains("Referred to") && !instructions.contains("src/lib.rs"));
+        let (instructions, state) = instructions_and_state(request);
+        assert!(
+            !instructions.contains("Referred to") && !instructions.contains("src/lib.rs"),
+            "{instructions}"
+        );
+        assert_eq!(state.matches(&source).count(), 1, "{state}");
+        let rest = state.replace(&source, "");
+        assert!(!rest.contains("Referred to") && !rest.contains("src/lib.rs"), "{rest}");
         assert!(!request["tools"].to_string().contains("Referred to"));
     }
 

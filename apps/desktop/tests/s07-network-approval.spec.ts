@@ -38,6 +38,7 @@ for (const tool of ['http.request', 'http.download']) {
       expect(http.requests).toEqual([]);
       expect(await attemptCount(root, view.operation.operation_id)).toBe(0);
       const panel = page.locator('section[aria-label="当前任务审批"]');
+      await panel.getByRole('button', { name: '详情', exact: true }).click();
       await expect(panel).toContainText('联网');
       await panel.getByRole('button', { name: '仅此一次', exact: true }).click();
       await finished(page, setup.sessionId as string);

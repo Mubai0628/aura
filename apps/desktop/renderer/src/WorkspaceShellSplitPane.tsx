@@ -1,8 +1,9 @@
-import type { CSSProperties, ReactNode, TransitionEvent } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
 import { AppIcon } from './app-icons';
 import { CollapsiblePaneResizer } from './CollapsiblePaneResizer';
+import { DIVIDER_WIDTH, usePaneSlide } from './pane-slide';
 import { MIN_LEFT_PANEL_WIDTH } from './ui-preferences';
 
 interface WorkspaceShellSplitPaneProps {
@@ -36,7 +37,6 @@ export function WorkspaceShellSplitPane({
   const [draftWidth, setDraftWidth] = useState<number>();
   const [dragging, setDragging] = useState(false);
   const [temporarilyCollapsed, setTemporarilyCollapsed] = useState(false);
-  const [motionActive, setMotionActive] = useState(false);
   const maximum = Math.max(
     MIN_LEFT_PANEL_WIDTH,
     Math.floor((containerWidth || leftPanelWidth * 2.5) * 0.4),
@@ -59,24 +59,22 @@ export function WorkspaceShellSplitPane({
   }, []);
 
   const renderedOpen = leftPanelOpen && !(dragging && temporarilyCollapsed);
+  usePaneSlide(containerRef, 'left', {
+    place: renderedOpen ? 'beside' : 'closed',
+    width: effectiveWidth,
+    column: renderedOpen,
+    divider: leftPanelOpen,
+  });
   const style: WorkspaceShellStyle = {
-    '--left-divider-width': leftPanelOpen ? '8px' : '0px',
+    '--left-divider-width': leftPanelOpen ? `${DIVIDER_WIDTH}px` : '0px',
     '--left-panel-width': renderedOpen ? `${effectiveWidth}px` : '0px',
-  };
-  const handleTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
-    if (event.currentTarget === event.target && event.propertyName === 'grid-template-columns') {
-      setMotionActive(false);
-    }
   };
 
   return (
     <div
       className="workspace-shell"
       data-left-sidebar-open={leftPanelOpen ? 'true' : 'false'}
-      data-pane-motion={motionActive ? 'true' : 'false'}
-      data-resizing={dragging && !motionActive ? 'true' : 'false'}
       data-temporarily-collapsed={temporarilyCollapsed ? 'true' : 'false'}
-      onTransitionEnd={handleTransitionEnd}
       ref={containerRef}
       style={style}
     >
@@ -99,17 +97,13 @@ export function WorkspaceShellSplitPane({
         onDragStateChange={(nextDragging) => {
           setDragging(nextDragging);
           setDraftWidth(nextDragging ? leftPanelWidth : undefined);
-          if (nextDragging) setMotionActive(false);
         }}
         onResize={setDraftWidth}
         onResizeCommit={(width) => {
           onLeftPanelWidthChange(width);
           onLeftPanelWidthCommit(width);
         }}
-        onTemporaryCollapseChange={(collapsed) => {
-          setTemporarilyCollapsed(collapsed);
-          setMotionActive(true);
-        }}
+        onTemporaryCollapseChange={setTemporarilyCollapsed}
         width={effectiveWidth}
       />
       {children}

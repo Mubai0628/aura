@@ -54,7 +54,11 @@ pub(super) fn through_coverage(
         .collect();
     let mut prefix = RequestPrefix {
         closing_question: None,
-        instruction_envelope: original.instruction_envelope.clone(),
+        instruction_envelope: bounded_instructions(
+            &original.instruction_envelope,
+            items,
+            &retained,
+        ),
         conversation_items: items.to_vec(),
         tool_schema_set: original.tool_schema_set.clone(),
         attachments,
@@ -64,6 +68,30 @@ pub(super) fn through_coverage(
     };
     prefix.estimated_input_tokens = measure(&prefix, snapshot)?;
     Ok(prefix)
+}
+
+fn bounded_instructions(
+    original: &CompiledInstructionEnvelope,
+    items: &[LogicalConversationItem],
+    retained: &BTreeSet<EventId>,
+) -> CompiledInstructionEnvelope {
+    let mut envelope = original.clone();
+    let Some(mut replay) = envelope.task_state_replay.take() else { return envelope };
+    let Some(state) = envelope.ordered_blocks.last() else { return envelope };
+    let retained_updates =
+        replay.updates.iter().take_while(|update| retained.contains(&update.after)).count();
+    replay.updates.truncate(retained_updates);
+    if replay.current() != state.content
+        && let Some(last) = items.last()
+    {
+        replay
+            .updates
+            .push(TaskStateUpdate { after: event_id(last), content: state.content.clone() });
+    }
+    if replay.current() == state.content && replay.fits(items) {
+        envelope.task_state_replay = Some(replay);
+    }
+    envelope
 }
 
 pub(super) fn media(
@@ -90,6 +118,12 @@ fn measure(prefix: &RequestPrefix, snapshot: &ModelExecutionSnapshot) -> anyhow:
     };
     for block in &prefix.instruction_envelope.ordered_blocks {
         push(block.content.clone(), BudgetTextKind::Text)?;
+    }
+    if let Some(replay) = &prefix.instruction_envelope.task_state_replay {
+        // The last replay entry is the current state already counted in the envelope.
+        for state in replay.messages().take(replay.updates.len()) {
+            push(state.to_owned(), BudgetTextKind::Text)?;
+        }
     }
     let tools = ProviderTools::compile(&prefix.tool_schema_set, snapshot.api_format)?;
     for definition in tools.definitions() {
@@ -172,3 +206,6 @@ fn media_budget(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

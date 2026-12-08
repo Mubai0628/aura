@@ -65,12 +65,12 @@ pub(crate) fn run_heard(
     sql: &str,
     step: &mut dyn FnMut() -> ControlFlow<()>,
 ) -> Result<(bool, Connection), PersistenceError> {
+    if step().is_break() {
+        return Ok((false, connection));
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let asked = Arc::clone(&stop);
     connection.progress_handler(STOP_POLL, Some(move || asked.load(Ordering::Acquire)))?;
-    if step().is_break() {
-        stop.store(true, Ordering::Release);
-    }
     let (result, connection) = std::thread::scope(|scope| {
         let worker = scope.spawn(move || {
             let result = connection.execute_batch(sql);
@@ -96,6 +96,9 @@ pub(crate) fn run_heard(
             if error.code == rusqlite::ErrorCode::OperationInterrupted
                 && stop.load(Ordering::Acquire) =>
         {
+            if !connection.is_autocommit() {
+                connection.execute_batch("ROLLBACK")?;
+            }
             Ok((false, connection))
         }
         Err(error) => Err(error.into()),

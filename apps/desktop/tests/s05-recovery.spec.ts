@@ -173,7 +173,7 @@ test('S05 settings recovery uses the real authenticated Core and retains the fau
     expect(errors).toEqual([]);
     // Failures stay until closed, but the ones that described the broken
     // settings are withdrawn once the settings work again; the restored view shows a usable consumer.
-    await expect(page.getByRole('heading', { name: '模型配置', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: '模型', exact: true })).toBeVisible();
     await expect(page.locator('.notification-viewport')).not.toContainText('模型配置不可用');
     await expect(page.locator('.notification-viewport')).not.toContainText('权限与沙箱操作未完成');
     await page.screenshot({ path: info.outputPath('s05-recovery.png') });

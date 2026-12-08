@@ -1,6 +1,6 @@
 /**
  * Windows notifications Aura shows: a new version, and what a conversation the user is not
- * looking at needs or has done. Each kind is a switch in 设置 → 通知, all on until turned off.
+ * looking at needs or has done. Each kind is a switch in 设置 → 通用, all on until turned off.
  */
 export const NOTIFICATION_PREFERENCES_CHANNEL = 'aura:v1:notification-preferences';
 /** The renderer says which conversation is in front, or none. */

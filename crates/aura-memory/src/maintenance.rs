@@ -1,6 +1,8 @@
 //! Structured consolidation is validated in full before any Vault file changes.
 use crate::*;
-use aura_domain_common::{ContentHash, ContentHashAlgorithm, MemoryId, UtcTimestamp};
+use aura_domain_common::{
+    ContentHash, ContentHashAlgorithm, MemoryId, UtcTimestamp, WorkspacePath,
+};
 use std::sync::Arc;
 
 struct PreparedScope {
@@ -9,7 +11,10 @@ struct PreparedScope {
 }
 
 pub fn validate_maintenance_output(output: &MemoryMaintenanceOutput) -> MemoryResult<()> {
-    if output.schema_version != 1 || output.candidates.len() > 20 || output.events.len() > 20 {
+    if !(1..=MEMORY_MAINTENANCE_OUTPUT_VERSION).contains(&output.schema_version)
+        || output.candidates.len() > 20
+        || output.events.len() > 20
+    {
         return Err(MemoryError::Invalid("maintenance schema version or candidate bound"));
     }
     let wire =
@@ -17,7 +22,18 @@ pub fn validate_maintenance_output(output: &MemoryMaintenanceOutput) -> MemoryRe
     if wire.len() > 512 * 1024 {
         return Err(MemoryError::Invalid("maintenance output exceeds 512 KiB"));
     }
-    if let Some(kind) = aura_secret_scanner::detect_text(&wire) {
+    let mut ordinary = output.clone();
+    for content in ordinary.candidates.iter_mut().filter_map(MemoryCandidate::content_mut) {
+        if content.structured_evidence.take().is_some() && output.schema_version == 1 {
+            return Err(MemoryError::Invalid(
+                "structure proposals require maintenance schema version 2",
+            ));
+        }
+    }
+    // Optional structure is screened item by item before it can join the note.
+    let ordinary = serde_json::to_string(&ordinary)
+        .map_err(|_| MemoryError::Invalid("maintenance contract"))?;
+    if let Some(kind) = aura_secret_scanner::detect_text(&ordinary) {
         return Err(MemoryError::Secret { kind });
     }
     for candidate in &output.candidates {
@@ -96,8 +112,14 @@ impl MemoryService {
                             continue;
                         }
                         writes.push(MemoryWrite {
-                            path: path.clone(),
-                            note: make_note(scope, content, actor),
+                            path: free_path(&vault, path, None, &writes)?,
+                            note: structure(
+                                make_note(scope, content, actor),
+                                &vault,
+                                content,
+                                run_id,
+                                &mut result,
+                            ),
                             expected_hash: None,
                         });
                         result.created += 1;
@@ -116,7 +138,7 @@ impl MemoryService {
                         patch(&mut old.note, content, actor);
                         writes.push(MemoryWrite {
                             path: old.path,
-                            note: old.note,
+                            note: structure(old.note, &vault, content, run_id, &mut result),
                             expected_hash: Some(old.hash),
                         });
                         result.updated += 1;
@@ -124,7 +146,14 @@ impl MemoryService {
                     MemoryCandidate::Supersede { target, expected_hash, path, .. }
                     | MemoryCandidate::Conflict { target, expected_hash, path, .. } => {
                         let mut old = checked(&vault, *target, expected_hash)?;
-                        let mut note = make_note(scope, content, actor);
+                        let path = free_path(&vault, path, Some(&old.path), &writes)?;
+                        let mut note = structure(
+                            make_note(scope, content, actor),
+                            &vault,
+                            content,
+                            run_id,
+                            &mut result,
+                        );
                         if matches!(candidate, MemoryCandidate::Supersede { .. }) {
                             note.metadata.supersedes_ids.push(*target);
                             old.note.metadata.status = MemoryStatus::Superseded;
@@ -141,7 +170,7 @@ impl MemoryService {
                             note: old.note,
                             expected_hash: Some(old.hash),
                         });
-                        writes.push(MemoryWrite { path: path.clone(), note, expected_hash: None });
+                        writes.push(MemoryWrite { path, note, expected_hash: None });
                         result.created += 1;
                         result.updated += 1;
                     }
@@ -191,6 +220,23 @@ impl MemoryService {
     }
 }
 
+fn structure(
+    mut note: MemoryDocument,
+    vault: &Vault,
+    content: &MemoryCandidateContent,
+    run_id: &str,
+    result: &mut MemoryMaintenanceResult,
+) -> MemoryDocument {
+    if let Some(proposal) = &content.structured_evidence {
+        result.structured_evidence_issues.extend(note.apply_structure_proposal(
+            vault.scope(),
+            proposal,
+            Some(run_id),
+        ));
+    }
+    note
+}
+
 fn checked(vault: &Vault, id: MemoryId, expected_hash: &str) -> MemoryResult<MemoryRead> {
     let old = vault.read_id(id)?;
     if old.hash != expected_hash {
@@ -198,27 +244,47 @@ fn checked(vault: &Vault, id: MemoryId, expected_hash: &str) -> MemoryResult<Mem
     }
     Ok(old)
 }
+/// Reserve the paths of files on disk and earlier writes in the batch before allocating a suffix.
+fn free_path(
+    vault: &Vault,
+    wanted: &WorkspacePath,
+    kept: Option<&WorkspacePath>,
+    pending: &[MemoryWrite],
+) -> MemoryResult<WorkspacePath> {
+    if !crate::writer::writable_note_path(wanted) {
+        return Err(MemoryError::Invalid("Vault path or scope"));
+    }
+    let taken = |path: &WorkspacePath| {
+        let normalized = path.as_str().to_lowercase();
+        let same = |other: &WorkspacePath| other.as_str().to_lowercase() == normalized;
+        kept.is_some_and(same)
+            || pending.iter().any(|write| same(&write.path))
+            || !matches!(
+                vault.read_path(path),
+                Err(MemoryError::File(aura_fs_tools::vault::VaultFileError::Io(error)))
+                    if error.kind() == std::io::ErrorKind::NotFound
+            )
+    };
+    if !taken(wanted) {
+        return Ok(wanted.clone());
+    }
+    let (stem, _) = wanted.as_str().rsplit_once('.').expect("validated Markdown extension");
+    (2..100)
+        .filter_map(|n| WorkspacePath::parse(format!("{stem}-{n}.md")).ok())
+        .find(|path| !taken(path))
+        .ok_or(MemoryError::Invalid("no free path for the new note"))
+}
 fn duplicate(
     vault: &Vault,
     content: &MemoryCandidateContent,
     pending: &[MemoryWrite],
 ) -> MemoryResult<bool> {
-    if pending.iter().any(|w| w.note.body == content.body) {
+    use aura_persistence_v2::memory::body_hash;
+    let hash = body_hash(&content.body);
+    if pending.iter().any(|write| body_hash(&write.note.body) == hash) {
         return Ok(true);
     }
-    let title = content.body.lines().find_map(|l| l.strip_prefix("# ")).unwrap_or("");
-    if title.is_empty() {
-        return Ok(false);
-    }
-    for hit in vault
-        .search(&MemorySearch { query: title.into(), limit: Some(100), ..Default::default() })?
-        .hits
-    {
-        if vault.read_id(hit.metadata.id)?.note.body == content.body {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    vault.contains_active_body(&hash)
 }
 fn make_note(
     scope: MemoryScope,

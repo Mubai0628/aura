@@ -39,7 +39,7 @@ describe('P05 prerequisite desktop shell', () => {
     await user.click(screen.getByRole('button', { name: '设置' }));
     await user.click(await screen.findByRole('button', { name: '配置 OpenAI' }));
     const dialog = screen.getByRole('dialog', { name: 'OpenAI' });
-    await user.click(within(dialog).getByRole('button', { name: /OpenAI 主连接/u }));
+    await user.click(within(dialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
     await user.selectOptions(
       within(dialog).getByRole('combobox', { name: 'API 类型' }),
       'open_ai_chat_completions',
@@ -48,19 +48,15 @@ describe('P05 prerequisite desktop shell', () => {
 
     expect(window.aura.v1.updateModelEndpoint).not.toHaveBeenCalled();
     const instructionRole = within(dialog).getByRole('combobox', {
-      name: 'Chat Instruction Role',
+      name: '指令角色',
     });
     const outputTokenField = within(dialog).getByRole('combobox', {
-      name: 'Output Token Field',
+      name: '输出字段',
     });
     expect(instructionRole.getAttribute('aria-invalid')).toBe('true');
     expect(outputTokenField.getAttribute('aria-invalid')).toBe('true');
-    expect(
-      within(dialog).getByText('OpenAI Chat Completions 必须选择 Chat Instruction Role'),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByText('OpenAI Chat Completions 必须选择 Output Token Field'),
-    ).toBeTruthy();
+    expect(within(dialog).getByText('请选择指令角色')).toBeTruthy();
+    expect(within(dialog).getByText('请选择输出字段')).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(instructionRole));
 
     await user.selectOptions(instructionRole, 'system');
@@ -98,18 +94,18 @@ describe('P05 prerequisite desktop shell', () => {
     await user.click(screen.getByRole('button', { name: '设置' }));
     await user.click(await screen.findByRole('button', { name: '配置 OpenAI' }));
     const dialog = screen.getByRole('dialog', { name: 'OpenAI' });
-    await user.click(within(dialog).getByRole('button', { name: /OpenAI 主连接/u }));
+    await user.click(within(dialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
     const advanced = within(dialog).getByRole('button', { name: '高级设置' });
     expect(advanced.getAttribute('aria-expanded')).toBe('false');
-    expect(within(dialog).queryByLabelText('Connect Timeout（ms）')).toBeNull();
+    expect(within(dialog).queryByLabelText('连接超时')).toBeNull();
     await user.type(within(dialog).getByRole('textbox', { name: /连接名称/u }), ' 2');
     await user.click(within(dialog).getByRole('button', { name: '保存连接' }));
 
     await waitFor(() => expect(window.aura.v1.updateModelEndpoint).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(advanced.getAttribute('aria-expanded')).toBe('true'));
-    const timeout = within(dialog).getByLabelText('Connect Timeout（ms）');
+    const timeout = within(dialog).getByLabelText('连接超时');
     expect(timeout.getAttribute('aria-invalid')).toBe('true');
-    expect(within(dialog).getByText('超时必须是大于 0 的整数')).toBeTruthy();
+    expect(within(dialog).getByText('超时要是大于 0 的整数')).toBeTruthy();
   });
 
   test('maps a Core Endpoint field error back to the same inline field', async () => {
@@ -131,7 +127,7 @@ describe('P05 prerequisite desktop shell', () => {
     await user.click(screen.getByRole('button', { name: '设置' }));
     await user.click(await screen.findByRole('button', { name: '配置 OpenAI' }));
     const dialog = screen.getByRole('dialog', { name: 'OpenAI' });
-    await user.click(within(dialog).getByRole('button', { name: /OpenAI 主连接/u }));
+    await user.click(within(dialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
     const baseUrl = within(dialog).getByRole('textbox', { name: /Base URL/u });
     await user.clear(baseUrl);
     await user.type(baseUrl, 'not-a-valid-url');
@@ -139,9 +135,7 @@ describe('P05 prerequisite desktop shell', () => {
 
     await waitFor(() => expect(window.aura.v1.updateModelEndpoint).toHaveBeenCalledTimes(1));
     expect(baseUrl.getAttribute('aria-invalid')).toBe('true');
-    expect(
-      within(dialog).getByText('Base URL 无效，请填写不含用户信息、查询参数或片段的有效地址'),
-    ).toBeTruthy();
+    expect(within(dialog).getByText('地址无效，不能带用户信息、查询参数或片段')).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(baseUrl));
   });
 
@@ -162,15 +156,15 @@ describe('P05 prerequisite desktop shell', () => {
     await user.click(screen.getByRole('button', { name: '设置' }));
     await user.click(await screen.findByRole('button', { name: '配置 OpenAI' }));
     const dialog = screen.getByRole('dialog', { name: 'OpenAI' });
-    await user.click(within(dialog).getByRole('button', { name: /OpenAI 主连接/u }));
+    await user.click(within(dialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
     const apiFormat = within(dialog).getByRole('combobox', { name: 'API 类型' });
     await user.selectOptions(apiFormat, 'open_ai_chat_completions');
     await user.selectOptions(
-      within(dialog).getByRole('combobox', { name: 'Chat Instruction Role' }),
+      within(dialog).getByRole('combobox', { name: '指令角色' }),
       'developer',
     );
     await user.selectOptions(
-      within(dialog).getByRole('combobox', { name: 'Output Token Field' }),
+      within(dialog).getByRole('combobox', { name: '输出字段' }),
       'max_tokens',
     );
     await user.selectOptions(apiFormat, 'open_ai_responses');
@@ -178,14 +172,14 @@ describe('P05 prerequisite desktop shell', () => {
     expect(
       (
         within(dialog).getByRole('combobox', {
-          name: 'Chat Instruction Role',
+          name: '指令角色',
         }) as HTMLSelectElement
       ).value,
     ).toBe('developer');
     expect(
       (
         within(dialog).getByRole('combobox', {
-          name: 'Output Token Field',
+          name: '输出字段',
         }) as HTMLSelectElement
       ).value,
     ).toBe('max_tokens');
@@ -248,10 +242,9 @@ describe('P05 prerequisite desktop shell', () => {
     await user.click(screen.getByRole('button', { name: '设置' }));
     await user.click(await screen.findByRole('button', { name: '配置 OpenAI' }));
     const providerDialog = screen.getByRole('dialog', { name: 'OpenAI' });
-    await user.click(within(providerDialog).getByRole('button', { name: /OpenAI 主连接/u }));
-    await user.click(within(providerDialog).getByRole('button', { name: '删除 Endpoint' }));
-    const confirmation = screen.getByRole('dialog', { name: '确认删除配置' });
-    await user.click(within(confirmation).getByRole('button', { name: '删除 Endpoint' }));
+    await user.click(within(providerDialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
+    await user.click(within(providerDialog).getByRole('button', { name: '删除 OpenAI 主连接' }));
+    await user.click(within(providerDialog).getByRole('button', { name: '删除' }));
 
     const addConnection = await within(providerDialog).findByRole('button', {
       name: '添加连接',
@@ -309,7 +302,8 @@ describe('P05 prerequisite desktop shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: '设置' }));
-    await user.click(await screen.findByRole('button', { name: '配置 Anthropic' }));
+    await user.click(await screen.findByRole('button', { name: 'Anthropic' }));
+    await user.click(screen.getByRole('button', { name: '配置 Anthropic' }));
     const dialog = screen.getByRole('dialog', { name: 'Anthropic' });
     await user.click(within(dialog).getByRole('button', { name: '添加连接' }));
 
@@ -328,7 +322,7 @@ describe('P05 prerequisite desktop shell', () => {
     expect((within(dialog).getByLabelText(/认证方式/u) as HTMLSelectElement).value).toBe(
       'anthropic_api_key',
     );
-    expect((within(dialog).getByLabelText(/模型目录请求模式/u) as HTMLSelectElement).value).toBe(
+    expect((within(dialog).getByLabelText('模型列表') as HTMLSelectElement).value).toBe(
       'automatic',
     );
   });

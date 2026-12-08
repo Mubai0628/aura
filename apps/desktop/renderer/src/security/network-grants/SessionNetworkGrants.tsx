@@ -2,14 +2,20 @@ import { localTime } from '../../../../shared/local-time';
 import { grantsNotRead, revokeFailure } from '../grant-words';
 import { useEffect, useState } from 'react';
 import type { NetworkSessionConsentView } from '@aura/contracts/generated';
+import { GrantList, GrantRow } from '../GrantList';
 import { packageDisplayName, usePackageSummaries } from '../../tool-packages/package-labels';
 
-const labels: Record<NetworkSessionConsentView['availability'], string> = {
-  in_force: '生效中',
+const ENDED = {
   revoked: '已撤销',
   expired: '已到期',
   not_yet_valid: '尚未生效',
+} as const;
+const CALLERS: Record<string, string> = {
+  git: 'Git 普通推送',
+  built_in_shells: 'Shell 联网',
+  package_tools: '工具包',
 };
+
 interface Loaded {
   key: string;
   grants?: NetworkSessionConsentView[];
@@ -69,53 +75,40 @@ export function SessionNetworkGrants({ sessionId, open }: { sessionId: string; o
       setPending(undefined);
     }
   }
+  const destination = ({ scope: { destinations } }: NetworkSessionConsentView) => {
+    if (typeof destinations !== 'object') return '全部目标';
+    if ('git' in destinations) {
+      const { remote_url: url, remote_branch: branch, repository } = destinations.git.target;
+      return `${url} → ${branch}（仓库 ${repository.hex.slice(0, 12)}）`;
+    }
+    if (!('package' in destinations)) return '全部目标';
+    const { package_id: id, package_fingerprint: fingerprint } = destinations.package;
+    return `「${packageDisplayName(packages, id)}」（内容指纹 ${fingerprint.hex.slice(0, 12)}）`;
+  };
   return (
-    <section aria-label="会话联网批准">
-      <h3>会话联网批准</h3>
-      {message ? <p role="status">{message}</p> : null}
-      {current?.error ? (
-        <p role="alert">
-          {current.error}{' '}
-          <button type="button" onClick={() => setReload((value) => value + 1)}>
-            重试
-          </button>
-        </p>
-      ) : null}
-      {!current ? <p role="status">正在读取联网批准…</p> : null}
-      {current?.grants?.length === 0 ? <p>当前没有会话联网批准。</p> : null}
-      <ul className="compact-list">
-        {current?.grants?.map((grant) => (
-          <li key={grant.grant_id}>
-            <span>
-              {grant.scope.caller === 'git'
-                ? 'Git 普通推送批准'
-                : grant.scope.caller === 'built_in_shells'
-                  ? 'Shell 联网批准'
-                  : grant.scope.caller === 'package_tools'
-                    ? '工具包批准'
-                    : '联网（普通网络工具）'}{' '}
-              ·{' '}
-              {typeof grant.scope.destinations === 'object' && 'git' in grant.scope.destinations
-                ? `${grant.scope.destinations.git.target.remote_url} → ${grant.scope.destinations.git.target.remote_branch}（仓库 ${grant.scope.destinations.git.target.repository.hex.slice(0, 12)}）`
-                : typeof grant.scope.destinations === 'object' &&
-                    'package' in grant.scope.destinations
-                  ? `工具包「${packageDisplayName(packages, grant.scope.destinations.package.package_id)}」（内容指纹 ${grant.scope.destinations.package.package_fingerprint.hex.slice(0, 12)}）`
-                  : '全部目标'}{' '}
-              · {labels[grant.availability]} ·{' '}
-              {grant.expires_at ? `到期：${localTime(grant.expires_at)}` : '本会话有效'}
-            </span>
-            {grant.availability === 'in_force' ? (
-              <button
-                type="button"
-                disabled={pending !== undefined}
-                onClick={() => void revoke(grant)}
-              >
-                {pending === grant.grant_id ? '正在撤销…' : '撤销联网批准'}
-              </button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <GrantList
+      label="联网批准"
+      name="联网"
+      problem={current?.error}
+      reading={!current}
+      said={message}
+      onRetry={() => setReload((value) => value + 1)}
+    >
+      {current?.grants?.map((grant) => (
+        <GrantRow
+          busy={pending === grant.grant_id}
+          disabled={pending !== undefined}
+          facts={[
+            destination(grant),
+            grant.expires_at ? `到期 ${localTime(grant.expires_at)}` : '本会话有效',
+          ]}
+          key={grant.grant_id}
+          name={CALLERS[grant.scope.caller] ?? '普通网络工具'}
+          over={grant.availability === 'in_force' ? undefined : ENDED[grant.availability]}
+          revoke="撤销联网批准"
+          onRevoke={grant.availability === 'in_force' ? () => void revoke(grant) : undefined}
+        />
+      ))}
+    </GrantList>
   );
 }

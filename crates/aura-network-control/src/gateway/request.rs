@@ -53,8 +53,14 @@ impl CoreHttpClientGateway {
             } else if grant.purpose.is_general_tool() {
                 crate::general_tool::authorize(request.plan.clone(), &self.options).await?
             } else {
+                let mut plan = request.plan.clone();
+                if let Some(url) =
+                    grant.purpose.authorization_url(redirect_hops != 0, &plan.requested_url)
+                {
+                    plan.requested_url = url;
+                }
                 self.authorize_with_context(
-                    request.plan.clone(),
+                    plan,
                     grant.purpose.allows_ui_configuration_private_destination(),
                     grant.purpose.trusted_endpoint_content(),
                 )
@@ -283,6 +289,7 @@ impl CoreHttpClientGateway {
                         return Err(NetworkControlError::RedirectBlocked);
                     }
                 }
+                grant.purpose.verify_redirect(&next)?;
                 redirect_chain.push(crate::ordinary_tools::safe_url(next.as_str()));
                 next.set_fragment(None);
                 request.plan.requested_url = next.into();

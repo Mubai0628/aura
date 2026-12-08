@@ -30,8 +30,11 @@ test('lists each Vault answer and withdraws the exact revision', async () => {
     aura: { v1: { listMemorySessionConsents: list, revokeMemorySessionConsent: revoke } },
   });
   render(<SessionMemoryGrants sessionId="session" open />);
-  expect(await screen.findByText(/本项目记忆库 · 写入记忆 · 生效中/u)).toBeTruthy();
-  expect(screen.getByText(/全局记忆库 · 写入记忆 · 已撤销/u)).toBeTruthy();
+  const said = async () => (await screen.findAllByRole('listitem')).map((row) => row.textContent);
+  expect(await said()).toEqual([
+    expect.stringMatching(/^本项目记忆库写入记忆 · 批准于 [^已]+$/u),
+    expect.stringMatching(/^全局记忆库写入记忆 · 批准于 .+已撤销$/u),
+  ]);
   // The section lists the approvals; their rules were shown when they were given.
   expect(screen.queryByText(/只读会话里选择|记忆库位置改变后/u)).toBeNull();
   expect(list).toHaveBeenCalledWith({ session_id: 'session', include_inactive: true });
@@ -45,7 +48,7 @@ test('lists each Vault answer and withdraws the exact revision', async () => {
       expected_revision: '1',
     }),
   );
-  expect(await screen.findByText(/本项目记忆库 · 写入记忆 · 已撤销/u)).toBeTruthy();
+  await waitFor(async () => expect(await said()).toEqual([expect.stringMatching(/已撤销$/u)]));
   expect(screen.queryByRole('button', { name: '撤销记忆批准' })).toBeNull();
 });
 

@@ -105,7 +105,7 @@ test('L10.7 the chosen fonts ship with Aura and load under its security policy',
       ),
     ).toMatch(MONO);
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    const heading = page.locator('.settings-content-heading h2').first();
+    const heading = page.locator('.page-title h2').first();
     await expect(heading).toBeVisible();
     expect(await heading.evaluate((element) => getComputedStyle(element).fontFamily)).toMatch(
       PIXEL,

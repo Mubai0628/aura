@@ -3,6 +3,7 @@
 //! Core Broker dispatch runs its steps through; and the run of one authenticated Main command.
 pub mod completion;
 pub mod journal;
+mod model_storage_conversion;
 mod store_check;
 
 pub mod port;

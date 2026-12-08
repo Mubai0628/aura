@@ -5,6 +5,7 @@ import { AgentTeamAttention } from '../AgentTeamAttention';
 import { AgentTeamList } from '../AgentTeamList';
 import { useMemberMenu } from '../member-menu';
 import { useContextMenu } from '../../ui/useContextMenu';
+import { sessionName } from './session-name';
 
 export function GraphTeamSection({
   entry,
@@ -24,7 +25,7 @@ export function GraphTeamSection({
   showAttention?: boolean;
 }) {
   const parent = entry.parent_session_id;
-  const name = profile?.name ?? '未命名会话';
+  const name = sessionName(profile);
   const actions = useMemberMenu(parent);
   const menu = useContextMenu();
   const pick = (agent: string | undefined) => onPick(parent, agent);

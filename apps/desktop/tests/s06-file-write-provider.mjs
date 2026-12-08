@@ -53,7 +53,6 @@ export async function writeProvider({
   text,
   observeRequest = null,
   planAction = null,
-  maintenanceOutput = { schema_version: 1, candidates: [], events: [] },
   auxiliaryJsonOutput,
   // The tool call's arguments arrive in `chunks` pieces `every` ms apart, as a model
   // writing a whole file into one call does; the final answer can be given.
@@ -94,19 +93,21 @@ export async function writeProvider({
         body.messages?.some(
           (message) => typeof message.content === 'string' && message.content.includes(instruction),
         );
-      const auxiliary = asksFor('Return only JSON conforming to this schema (version 1)')
-        ? maintenanceOutput
-        : asksFor('Return only JSON matching:')
-          ? auxiliaryJsonOutput
-          : undefined;
-      if (!body.tools?.length && auxiliary !== undefined) {
+      const maintainsMemory = asksFor('Return only JSON conforming to this schema (version ');
+      if (maintainsMemory) {
         maintenanceRequests.push(body);
+        response.writeHead(410, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'retired memory maintenance' }));
+        return;
+      }
+      const auxiliary = asksFor('Return only JSON matching:') ? auxiliaryJsonOutput : undefined;
+      if (!body.tools?.length && auxiliary !== undefined) {
         response.writeHead(200, {
           'content-type': 'text/event-stream',
           'cache-control': 'no-cache',
         });
         response.end(
-          `data: ${JSON.stringify({ id: 'l05-maintenance', choices: [{ index: 0, delta: { role: 'assistant', content: JSON.stringify(auxiliary) }, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } })}\n\ndata: [DONE]\n\n`,
+          `data: ${JSON.stringify({ id: 'auxiliary-fixture', choices: [{ index: 0, delta: { role: 'assistant', content: JSON.stringify(auxiliary) }, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } })}\n\ndata: [DONE]\n\n`,
         );
         return;
       }
@@ -119,7 +120,6 @@ export async function writeProvider({
           message.content.includes('{"continuation"'),
       );
       if (!body.tools?.length && !hasCurrentState) {
-        maintenanceRequests.push(body);
         response.writeHead(200, {
           'content-type': 'text/event-stream',
           'cache-control': 'no-cache',

@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-const rendererFiles = ['apps/desktop/renderer/**/*.{ts,tsx}'];
+const rendererFiles = ['apps/desktop/renderer/**/*.{ts,tsx}', 'apps/desktop/renderer/public/*.js'];
 const disabledNodeGlobals = Object.fromEntries(
   Object.keys(globals.node).map((name) => [name, 'off']),
 );

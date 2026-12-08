@@ -24,7 +24,7 @@
 }
 .workspace-select {
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
 }
 .workspace-new-session {
   color: var(--ink);
@@ -95,61 +95,6 @@
 .sidebar-popover > button:hover {
   background: var(--surface-muted);
 }
-.sidebar-edit-dialog {
-  width: min(410px, calc(100vw - 48px));
-}
-.sidebar-edit-dialog h2 {
-  font-size: 17px;
-}
-.sidebar-dialog-body {
-  padding: 20px 24px 24px;
-}
-.sidebar-dialog-body label {
-  display: grid;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.sidebar-dialog-body input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--ink);
-}
-.sidebar-dialog-body .outside-file-path {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.sidebar-dialog-actions {
-  display: flex;
-  justify-content: end;
-  gap: 8px;
-  margin-top: 20px;
-}
-.sidebar-dialog-actions button {
-  padding: 8px 17px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  font-size: 12px;
-}
-.sidebar-dialog-actions button:last-child {
-  background: var(--ink);
-  color: white;
-  border-color: var(--ink);
-}
-.sidebar-field-label {
-  color: var(--muted);
-  font-size: 11px;
-}
-.workspace-directory-value {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
 .new-session-workspace {
   min-width: 0;
   height: 100%;
@@ -161,7 +106,8 @@
   flex-direction: column;
   min-height: 0;
   flex: 1;
-  padding: clamp(20px, 4vw, 54px);
+  --new-session-low: clamp(20px, round(4vw, 1px), 54px);
+  padding: var(--new-session-low) clamp(18px, round(4vw, 1px), 52px);
 }
 /* The title and the composer above the ocean (ocean/ocean.css). */
 .new-session-welcome,
@@ -171,8 +117,6 @@
 }
 .new-session-welcome {
   pointer-events: none;
-}
-.new-session-welcome {
   margin: auto;
   text-align: center;
   padding: 32px 0;
@@ -185,15 +129,68 @@
   margin: 14px 0 8px;
 }
 .new-session-composer {
-  width: min(900px, 100%);
-  margin: 20px auto 0;
+  margin: 20px round(down, max(0px, 50% - 450px), 1px) 0;
 }
-/* The first message, while it is sent, where the conversation will show it. */
+/* The first message, while it is sent, where the conversation will show it: its words travel
+   there from the composer (agent-session/first-message.ts) and the bubble draws itself round them,
+   while the title and the sea go and the composer settles where the conversation has it. */
 .new-session-sending {
-  position: relative;
-  z-index: 1;
-  width: min(900px, 100%);
-  margin: auto auto 0;
+  z-index: 2;
+  overflow: hidden;
+  background: none;
+  pointer-events: none;
+}
+.new-session-sending .agent-sending {
+  isolation: isolate;
+  background: none;
+}
+.new-session-sending .agent-sending::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--surface-muted);
+  content: '';
+  transform-origin: 100% 50%;
+  animation: first-message-bubble 480ms 200ms cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
+}
+@keyframes first-message-bubble {
+  from {
+    opacity: 0;
+    transform: scale(0.7, 0.4);
+  }
+}
+.new-session-welcome {
+  transition:
+    opacity 240ms ease,
+    transform 420ms cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.new-session-body[data-sent] .new-session-welcome {
+  opacity: 0;
+  transform: translateY(-26px);
+}
+.new-session-body .ocean-backdrop {
+  transition:
+    opacity 620ms ease,
+    transform 900ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.new-session-body[data-sent] .ocean-backdrop {
+  opacity: 0;
+  transform: scale(1.05);
+}
+.new-session-composer {
+  transition: transform 680ms cubic-bezier(0.5, 0.05, 0.15, 1);
+}
+/* The conversation's dock stands 14px above the window's edge. */
+.new-session-body[data-sent] .new-session-composer {
+  transform: translateY(calc(var(--new-session-low) - 14px));
+}
+@media (prefers-reduced-motion: reduce) {
+  .new-session-body :is(.new-session-welcome, .new-session-composer, .ocean-backdrop) {
+    transition: none;
+  }
+  .new-session-sending .agent-sending::before {
+    animation: none;
+  }
 }
 .draft-inspect {
   border: 1px solid var(--line);
@@ -355,10 +352,10 @@
 .composer .send-button.is-stop::before {
   position: absolute;
   inset: 0;
-  background: currentColor;
+  background: conic-gradient(from var(--pixel-turn), transparent 75%, currentColor);
   content: '';
-  mask: var(--pixel-orbit) 0 0 / 448px 28px no-repeat;
-  animation: pixel-orbit 1.2s steps(16) infinite;
+  mask: var(--pixel-orbit) 0 0 / 28px 28px no-repeat;
+  animation: pixel-turn 1.2s linear infinite;
 }
 .send-stop-square {
   display: block;
@@ -380,9 +377,9 @@
   display: block;
   width: 16px;
   height: 16px;
-  background: currentColor;
-  mask: var(--pixel-spinner) 0 0 / 128px 16px no-repeat;
-  animation: pixel-spin 800ms steps(8) infinite;
+  background: conic-gradient(from var(--pixel-turn), transparent, currentColor);
+  mask: var(--pixel-spinner) 0 0 / 16px 16px no-repeat;
+  animation: pixel-turn 800ms linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .composer .send-button.is-stop::before,
@@ -457,7 +454,7 @@ dialog.modal-backdrop::backdrop {
 }
 @media (max-width: 760px) {
   .new-session-body {
-    padding: 18px;
+    --new-session-low: 18px;
   }
   .runtime-readiness-card {
     width: calc(100% - 24px);

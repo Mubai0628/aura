@@ -1,15 +1,15 @@
 use aura_tool_registry::agent_release::release;
 
 #[test]
-fn eleven_memory_tools_have_fixed_builtin_identities_and_precise_capabilities() {
+fn ten_memory_tools_have_fixed_builtin_identities_and_precise_capabilities() {
     let release = release().expect("existing release is valid");
+    assert!(release.entry("memory.link").is_none());
     for (name, capability, effects) in [
         ("memory.search", "memory_read", false),
         ("memory.read", "memory_read", false),
         ("memory.list_recent", "memory_read", false),
         ("memory.create", "memory_write", true),
         ("memory.update", "memory_write", true),
-        ("memory.link", "memory_write", true),
         ("memory.forget", "memory_write", true),
         ("memory.archive", "memory_write", true),
         ("memory.delete", "memory_delete", true),

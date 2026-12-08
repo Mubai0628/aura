@@ -16,14 +16,10 @@ pub(in crate::agent_application) struct Access {
 
 impl Access {
     pub(in crate::agent_application) fn for_step<'a>(
-        turn: &TurnTask,
-        latest_input: Option<(EventId, &str)>,
         memory: bool,
+        global: bool,
         scoped_fragments: impl IntoIterator<Item = &'a ContextFragment>,
     ) -> Self {
-        let global = latest_input.is_some_and(|(event, text)| {
-            event == turn.root_user_event_id && recall::explicit_global_memory(text)
-        });
         let mut team = None;
         let mut private_activity = Vec::new();
         for fragment in scoped_fragments {

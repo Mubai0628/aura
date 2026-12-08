@@ -9,6 +9,7 @@ pub(super) fn usable_answer(
         aura_context_domain::summary_answer(attempt.logical_request.model_step_id, output)
             .map_err(|reason| CompactionExecutionFailure {
                 code: format!("context.compaction.model_output_invalid.{reason}"),
+                reason: Some("model_output"),
                 retryable: false,
                 side_effect_unknown: false,
             })?;

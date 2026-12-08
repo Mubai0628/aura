@@ -25,7 +25,7 @@ describe('model settings while another change to them is being written', () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole('button', { name: '设置' }));
-    expect(await screen.findByRole('heading', { level: 2, name: '模型配置' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 2, name: '模型' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '返回会话' }));
 
     vi.mocked(window.aura.v1.getModelSettings).mockResolvedValue(factsChanged);
@@ -61,10 +61,9 @@ describe('model settings while another change to them is being written', () => {
     await user.click(screen.getByRole('button', { name: '设置' }));
     await user.click(await screen.findByRole('button', { name: '配置 OpenAI' }));
     const providerDialog = screen.getByRole('dialog', { name: 'OpenAI' });
-    await user.click(within(providerDialog).getByRole('button', { name: /OpenAI 主连接/u }));
-    await user.click(within(providerDialog).getByRole('button', { name: '删除 Endpoint' }));
-    const confirmation = screen.getByRole('dialog', { name: '确认删除配置' });
-    await user.click(within(confirmation).getByRole('button', { name: '删除 Endpoint' }));
+    await user.click(within(providerDialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
+    await user.click(within(providerDialog).getByRole('button', { name: '删除 OpenAI 主连接' }));
+    await user.click(within(providerDialog).getByRole('button', { name: '删除' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('连接未删除');

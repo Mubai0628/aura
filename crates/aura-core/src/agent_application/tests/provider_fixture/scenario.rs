@@ -120,6 +120,7 @@ pub enum Scenario {
     /// request stays parked until `release_window` is notified, so a test can
     /// accept an addition after that request is frozen.
     SearchThenText,
+    AssistRecall,
     /// Discover and read one file the test names in the user message as
     /// `AURA_EXTERNAL_PATH=<absolute path>`, then answer. Used to drive the
     /// authorized-external-target path through the real model loop.

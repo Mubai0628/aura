@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { access, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { EMBEDDING_CRT, findEmbeddingCrt } from './release/vc-runtime.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const profileArgumentIndex = process.argv.indexOf('--profile');
@@ -33,6 +34,7 @@ const launcher = resolve(root, 'target/release/AuraLauncher.exe');
 const core = resolve(root, 'target/release/aura-core.exe');
 const sandboxHost = resolve(root, 'target/release/aura-sandbox-host.exe');
 const egressProxy = resolve(root, 'target/release/aura-egress-proxy.exe');
+const embeddingWorker = resolve(root, 'target/release/aura-memory-embedding-worker.exe');
 const elevatedHelper = resolve(root, 'target/release/aura-elevated-helper.exe');
 const desktopSource = resolve(unpacked, 'Aura.exe');
 const mainPipeBridgeSource = resolve(unpacked, 'resources/native/aura-main-pipe.node');
@@ -41,7 +43,19 @@ const mainPipeBridgeHash = await sha256File(mainPipeBridgeSource);
 const coreHash = await sha256File(core);
 const sandboxHostHash = await sha256File(sandboxHost);
 const egressProxyHash = await sha256File(egressProxy);
+const embeddingWorkerHash = await sha256File(embeddingWorker);
 const elevatedHelperHash = await sha256File(elevatedHelper);
+const vcRuntime = findEmbeddingCrt();
+const crtComponents = await Promise.all(
+  EMBEDDING_CRT.map(async ({ id, kind, path }) => ({
+    component_id: id,
+    kind,
+    version: vcRuntime.version,
+    relative_path: path,
+    content_hash: { algorithm: 'sha256', hex: await sha256File(resolve(vcRuntime.root, path)) },
+    protocol_version: null,
+  })),
+);
 const releaseBytes = createHash('sha256')
   .update(
     Buffer.from(
@@ -50,6 +64,8 @@ const releaseBytes = createHash('sha256')
         coreHash +
         sandboxHostHash +
         egressProxyHash +
+        embeddingWorkerHash +
+        crtComponents.map((component) => component.content_hash.hex).join('') +
         elevatedHelperHash,
       'utf8',
     ),
@@ -64,6 +80,7 @@ const corePath = resolve(versionDirectory, 'aura-core.exe');
 const mainPipeBridgePath = resolve(versionDirectory, 'resources/native/aura-main-pipe.node');
 const sandboxHostPath = resolve(versionDirectory, 'aura-sandbox-host.exe');
 const egressProxyPath = resolve(versionDirectory, 'aura-egress-proxy.exe');
+const embeddingWorkerPath = resolve(versionDirectory, 'aura-memory-embedding-worker.exe');
 const elevatedHelperPath = resolve(versionDirectory, 'aura-elevated-helper.exe');
 let buildCommit = '0000000000000000000000000000000000000000';
 try {
@@ -126,6 +143,15 @@ const manifest = {
       protocol_version: { major: 1, minor: 7 },
     },
     {
+      component_id: 'aura-memory-embedding-worker',
+      kind: 'web_runtime',
+      version: '0.1.0',
+      relative_path: 'aura-memory-embedding-worker.exe',
+      content_hash: { algorithm: 'sha256', hex: embeddingWorkerHash },
+      protocol_version: null,
+    },
+    ...crtComponents,
+    {
       component_id: 'aura-elevated-helper',
       kind: 'elevated_helper',
       version: '0.1.0',
@@ -145,6 +171,11 @@ if (!(await exists(versionDirectory))) {
   await cp(core, corePath);
   await cp(sandboxHost, sandboxHostPath);
   await cp(egressProxy, egressProxyPath);
+  await cp(embeddingWorker, embeddingWorkerPath);
+  for (const component of crtComponents) {
+    const path = component.relative_path;
+    await cp(resolve(vcRuntime.root, path), resolve(versionDirectory, path));
+  }
   await cp(elevatedHelper, elevatedHelperPath);
   await writeFile(resolve(versionDirectory, 'component-manifest.json'), manifestBytes);
 } else {
@@ -154,6 +185,7 @@ if (!(await exists(versionDirectory))) {
     installedMainPipeBridgeHash,
     installedSandboxHostHash,
     installedEgressProxyHash,
+    installedEmbeddingWorkerHash,
     installedElevatedHelperHash,
     installedManifestHash,
   ] = await Promise.all([
@@ -162,6 +194,7 @@ if (!(await exists(versionDirectory))) {
     sha256File(mainPipeBridgePath),
     sha256File(sandboxHostPath),
     sha256File(egressProxyPath),
+    sha256File(embeddingWorkerPath),
     sha256File(elevatedHelperPath),
     sha256File(resolve(versionDirectory, 'component-manifest.json')),
   ]);
@@ -171,6 +204,7 @@ if (!(await exists(versionDirectory))) {
     installedMainPipeBridgeHash !== mainPipeBridgeHash ||
     installedSandboxHostHash !== sandboxHostHash ||
     installedEgressProxyHash !== egressProxyHash ||
+    installedEmbeddingWorkerHash !== embeddingWorkerHash ||
     installedElevatedHelperHash !== elevatedHelperHash ||
     installedManifestHash !== componentManifestHash
   ) {

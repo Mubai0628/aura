@@ -1,11 +1,4 @@
-//! The newest change of one projection in `projection_outbox`. The table has no index on the
-//! projection, and a lookup that sorted every change of it by revision read the whole table:
-//! 35 MB on a long-used store, several times at each start and again during a conversation.
-//!
-//! Every change takes its projection's next revision as it is appended
-//! (`next_projection_revision`), so the newest change is the last one appended, and a projection
-//! without a revision has no change. Read from the end, the table is read back only as far as
-//! that change; the changes of the current runtime, the only ones its keys match, are the newest.
+//! Read the last appended value for one original projection kind and key.
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// The payload of the newest change of the projection `kind` and `key`.

@@ -55,9 +55,9 @@ const dialog = (context: {
   );
 };
 
-const windowField = () => screen.getByLabelText('上下文窗口 Tokens') as HTMLInputElement;
+const windowField = () => screen.getByLabelText('上下文窗口') as HTMLInputElement;
 const save = (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(screen.getByRole('button', { name: '保存 Profile' }));
+  user.click(screen.getByRole('button', { name: '保存模型' }));
 
 test('a model with no own or catalog window shows the window it really gets', () => {
   dialog({ catalog: null, override: null, effective: 256_000 });
@@ -138,7 +138,7 @@ test('a window that could not be saved keeps the dialog open and says the rest w
 test('the migrated default follows the window; explicitly choosing 1024 saves a custom target', async () => {
   const user = userEvent.setup();
   dialog({ effective: 128_000 });
-  const mode = screen.getByRole('combobox', { name: '压缩摘要建议长度' });
+  const mode = screen.getByRole('combobox', { name: '摘要长度' });
   expect((mode as HTMLSelectElement).value).toBe('auto');
   expect(mode.textContent).toMatch(/3,?840/);
   await user.selectOptions(mode, 'custom');

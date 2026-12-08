@@ -100,6 +100,8 @@ const card = async (name: string) => {
   const heading = await screen.findByText(name, { selector: 'strong' });
   return heading.closest('li') as HTMLElement;
 };
+const switchOf = (name: string) =>
+  screen.getByRole<HTMLButtonElement>('switch', { name: `启用 ${name}` });
 /** The plugin's dialog, opened with its row's 配置. */
 const details = async (name: string) => {
   await userEvent.click(within(await card(name)).getByRole('button', { name: `配置 ${name}` }));
@@ -113,17 +115,17 @@ test('an imported plugin is reviewed, then trusted at exactly the shown content'
   api.trustPlugin.mockResolvedValue(registry([view('kit')], 8));
   render(<PluginSettings coreReady />);
   const row = await card('kit');
-  expect(within(row).getByText('未信任，内容都不提供')).toBeTruthy();
-  expect(within(row).queryByRole('button', { name: '停用' })).toBeNull();
+  expect(within(row).getByText('未信任').title).toBe('未信任，内容都不提供');
+  expect(switchOf('kit').disabled).toBe(true);
+  expect(api.previewPlugin).not.toHaveBeenCalled();
   // The row is one line; what the plugin brings is in its dialog.
   expect(within(row).queryByText(/Skill 1 · 命令 2 · MCP 1/u)).toBeNull();
-  await userEvent.click(within(row).getByRole('button', { name: '查看并信任' }));
+  await userEvent.click(within(row).getByRole('button', { name: '查看并信任 kit' }));
   expect(api.previewPlugin).toHaveBeenCalledWith({ name: 'kit', pending: false });
   const dialog = screen.getByRole('dialog', { name: 'kit' });
   expect(within(dialog).getByText(/Skill 1 · 命令 2 · MCP 1/u)).toBeTruthy();
   const shown = await within(dialog).findByRole('region', { name: /的内容$/u });
-  // The card shows a description in three lines at most; the review shows all of it.
-  expect(within(shown).getByText('kit 的说明')).toBeTruthy();
+  expect(within(dialog).getByText('kit 的说明')).toBeTruthy();
   expect(within(shown).getByText('/commit')).toBeTruthy();
   expect(within(shown).getByText(/allowed-tools 不生效/u)).toBeTruthy();
   expect(within(shown).getByText(/需要你在 Aura 里输入：GITHUB_TOKEN/u)).toBeTruthy();
@@ -138,9 +140,10 @@ test('an imported plugin is reviewed, then trusted at exactly the shown content'
   });
   // Said in the dialog, where the button was.
   expect((await within(dialog).findByRole('status')).textContent).toContain('已信任并启用 kit');
+  expect(within(dialog).queryByRole('button', { name: '信任并启用' })).toBeNull();
   await userEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(within(await card('kit')).getByRole('button', { name: '停用' })).toBeTruthy();
+  expect(switchOf('kit').ariaChecked).toBe('true');
 });
 
 test('a waiting update is reviewed and trusted as the update, or discarded', async () => {
@@ -160,12 +163,11 @@ test('a waiting update is reviewed and trusted as the update, or discarded', asy
   render(<PluginSettings coreReady />);
   expect(within(await card('kit')).getByText('有新版本')).toBeTruthy();
   const dialog = await details('kit');
-  expect(within(dialog).getByText(/新版本 2.0.0 已导入/u)).toBeTruthy();
+  expect(within(dialog).getByText('新版本 2.0.0 等你信任，现在用的是 1.0.0')).toBeTruthy();
   expect(within(dialog).getByText('你改过配置、新版本也改了的服务器：files')).toBeTruthy();
   await userEvent.click(within(dialog).getByRole('button', { name: '查看新版本' }));
   expect(api.previewPlugin).toHaveBeenCalledWith({ name: 'kit', pending: true });
-  const shown = await within(dialog).findByRole('region', { name: /的内容$/u });
-  expect(within(shown).getByText(/新版本 2.0.0（当前 1.0.0）/u)).toBeTruthy();
+  const shown = await within(dialog).findByRole('region', { name: 'kit 的新版本的内容' });
   await userEvent.click(within(shown).getByRole('button', { name: '信任并更新' }));
   expect(api.trustPlugin).toHaveBeenCalledWith(
     expect.objectContaining({ pending: true, expected_fingerprint: 'update-fingerprint' }),
@@ -181,19 +183,18 @@ test('switching, untrusting and uninstalling say what happens to what it brings'
   api.uninstallPlugin.mockResolvedValue(registry([], 9));
   render(<PluginSettings coreReady />);
   const row = await card('kit');
-  await userEvent.click(within(row).getByRole('button', { name: '停用' }));
+  expect(within(row).queryByRole('alert')).toBeNull();
+  await userEvent.click(switchOf('kit'));
   expect(api.setPluginEnabled).toHaveBeenCalledWith({
     name: 'kit',
     enabled: false,
     expected_revision: 7,
   });
-  expect((await screen.findByRole('status')).textContent).toContain(
-    '已停用 kit；它带来的内容都已撤下',
-  );
+  expect((await screen.findByRole('status')).textContent).toBe('已停用 kit');
   const dialog = await details('kit');
-  await userEvent.click(within(dialog).getByRole('button', { name: '卸载' }));
-  const confirm = within(dialog).getByRole('alertdialog', { name: '卸载 kit' });
-  expect(within(confirm).getByText(/密钥与登录/u)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole('button', { name: '卸载 kit' }));
+  const confirm = within(dialog).getByRole('group', { name: /^卸载 kit？/u });
+  expect(within(confirm).getByText(/密钥与登录都会删除/u)).toBeTruthy();
   await userEvent.click(within(confirm).getByRole('button', { name: '卸载' }));
   expect(api.uninstallPlugin).toHaveBeenCalledWith({ name: 'kit', expected_revision: 8 });
   await waitFor(() => expect(screen.getByText(/还没有插件/u)).toBeTruthy());
@@ -207,8 +208,8 @@ test('an uninstalled plugin’s dialog stays closed when the list has a plugin o
   api.uninstallPlugin.mockResolvedValue(registry([view('kit')], 8));
   render(<PluginSettings coreReady />);
   const dialog = await details('kit');
-  await userEvent.click(within(dialog).getByRole('button', { name: '卸载' }));
-  const confirm = within(dialog).getByRole('alertdialog', { name: '卸载 kit' });
+  await userEvent.click(within(dialog).getByRole('button', { name: '卸载 kit' }));
+  const confirm = within(dialog).getByRole('group', { name: /^卸载 kit？/u });
   await userEvent.click(within(confirm).getByRole('button', { name: '卸载' }));
   expect(await screen.findByText(/已卸载 kit/u)).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -229,7 +230,7 @@ test('import goes through Main dialogs, and a refusal shows Core’s own sentenc
   });
   render(<PluginSettings coreReady />);
   await screen.findByText(/还没有插件/u);
-  await userEvent.click(screen.getByRole('button', { name: '导入 ZIP…' }));
+  await userEvent.click(screen.getByRole('button', { name: '导入 ZIP' }));
   expect(api.importPlugin).toHaveBeenCalledWith({
     path: 'C:\\Downloads\\kit.zip',
     expected_revision: 7,
@@ -238,7 +239,7 @@ test('import goes through Main dialogs, and a refusal shows Core’s own sentenc
     '不是插件：最外层没有 aura-plugin.toml 或 .claude-plugin/plugin.json',
   );
   api.selectPluginDirectory.mockResolvedValue({ ok: true, value: { path: null } });
-  await userEvent.click(screen.getByRole('button', { name: '导入文件夹…' }));
+  await userEvent.click(screen.getByRole('button', { name: '导入文件夹' }));
   expect(api.importPlugin).toHaveBeenCalledTimes(1);
 });
 
@@ -258,11 +259,12 @@ test('a plugin that cannot be used shows why and offers no trust', async () => {
   render(<PluginSettings coreReady />);
   const row = await card('broken');
   expect(within(row).getByRole('alert').textContent).toContain('只认 1');
-  expect(within(row).queryByRole('button', { name: '查看并信任' })).toBeNull();
+  expect(within(row).queryByRole('button', { name: /信任/u })).toBeNull();
+  expect(switchOf('broken').disabled).toBe(true);
   const dialog = await details('broken');
   expect(within(dialog).getByText(/Aura 不使用：子 Agent/u)).toBeTruthy();
-  expect(within(dialog).queryByRole('button', { name: '查看并信任' })).toBeNull();
-  expect(within(dialog).getByRole('button', { name: '卸载' })).toBeTruthy();
+  expect(within(dialog).queryByRole('button', { name: /信任|查看内容/u })).toBeNull();
+  expect(within(dialog).getByRole('button', { name: '卸载 broken' })).toBeTruthy();
 });
 
 const server = (id: string, extra: Partial<McpServerView>): McpServerView =>
@@ -307,7 +309,7 @@ test('a plugin shows how its servers and Hooks are running, and reads Hook calls
   const open = vi.fn();
   render(<PluginSettings coreReady onOpenSection={open} />);
   const running = await within(await details('kit')).findByRole('region', { name: '运行情况' });
-  expect(within(running).getByText('可用 · 5 个工具')).toBeTruthy();
+  expect(within(running).getByText('5 个工具')).toBeTruthy();
   expect(within(running).getByText('运行中 1')).toBeTruthy();
   expect(within(running).getByRole('alert').textContent).toContain('程序退出（代码 7）');
   expect(within(running).queryByText('mine 服务器')).toBeNull();
@@ -315,10 +317,10 @@ test('a plugin shows how its servers and Hooks are running, and reads Hook calls
   expect(within(running).getByText('工具调用前')).toBeTruthy();
   expect(within(running).queryByText(/tool\.before_call/u)).toBeNull();
   expect(api.listHookInvocations).not.toHaveBeenCalled();
-  await userEvent.click(within(running).getByText('最近调用'));
+  await userEvent.click(within(running).getByRole('button', { name: 'guard 的最近调用' }));
   await waitFor(() => expect(api.listHookInvocations).toHaveBeenCalledTimes(1));
   // Going to the MCP page closes the dialog first.
-  await userEvent.click(within(running).getAllByRole('button', { name: '在 MCP 页查看' })[0]!);
+  await userEvent.click(within(running).getByRole('button', { name: '在 MCP 页查看' }));
   expect(open).toHaveBeenCalledWith('mcp');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -342,7 +344,7 @@ test('a folder a plugin is written in is added where it is and shown as in devel
   );
   render(<PluginSettings coreReady />);
   await screen.findByText(/还没有插件/u);
-  await userEvent.click(screen.getByRole('button', { name: '添加开发中的插件…' }));
+  await userEvent.click(screen.getByRole('button', { name: '添加开发中的插件' }));
   expect(api.addDevelopmentPlugin).toHaveBeenCalledWith({
     path: 'C:\\work\\usage',
     expected_revision: 7,
@@ -350,8 +352,9 @@ test('a folder a plugin is written in is added where it is and shown as in devel
   expect(api.importPlugin).not.toHaveBeenCalled();
   expect(within(await card('usage')).getByText('开发中')).toBeTruthy();
   expect((await screen.findByRole('status')).textContent).toContain('已添加开发中的插件');
+  api.previewPlugin.mockReturnValue(new Promise(() => undefined));
   const dialog = await details('usage');
-  expect(within(dialog).getByText('文件夹 C:\\work\\usage')).toBeTruthy();
+  expect(within(dialog).getByText('C:\\work\\usage', { selector: 'code' })).toBeTruthy();
   expect(within(dialog).getByText('面板 1 · 后台服务 1')).toBeTruthy();
 });
 
@@ -382,7 +385,9 @@ test('the review lists the capabilities, panel, service and settings a plugin de
     } satisfies PluginPreview,
   });
   render(<PluginSettings coreReady />);
-  await userEvent.click(within(await card('usage')).getByRole('button', { name: '查看并信任' }));
+  await userEvent.click(
+    within(await card('usage')).getByRole('button', { name: '查看并信任 usage' }),
+  );
   const dialog = screen.getByRole('dialog', { name: 'usage' });
   const shown = await within(dialog).findByRole('region', { name: /的内容$/u });
   const capabilities = within(shown).getByRole('region', { name: '会话能力' });
@@ -392,12 +397,12 @@ test('the review lists the capabilities, panel, service and settings a plugin de
   expect(within(panel).getByText('本会话用量')).toBeTruthy();
   expect(within(panel).getByText('不联网')).toBeTruthy();
   const service = within(shown).getByRole('region', { name: '后台服务' });
-  expect(within(service).getByText('运行 C:\\work\\usage\\bin\\bot.exe --quiet')).toBeTruthy();
-  expect(within(service).getByText('声明连接：wss://api.example.com')).toBeTruthy();
+  expect(within(service).getByText('C:\\work\\usage\\bin\\bot.exe --quiet')).toBeTruthy();
+  expect(within(service).getByText('声明连接 wss://api.example.com')).toBeTruthy();
   expect(within(service).getByRole('alert').textContent).toContain('bin/bot.exe 不存在');
   const options = within(shown).getByRole('region', { name: '插件设置' });
-  expect(within(options).getAllByText('（必填）')).toHaveLength(2);
-  expect(within(options).getAllByText('（保密）')).toHaveLength(1);
+  expect(within(options).getAllByText('必填')).toHaveLength(2);
+  expect(within(options).getAllByText('保密')).toHaveLength(1);
 });
 
 // The button that showed a plugin's content hides it again; the content has
@@ -411,9 +416,8 @@ test('the content button also hides the content it showed', async () => {
   await userEvent.click(within(dialog).getByRole('button', { name: '查看内容' }));
   const shown = await within(dialog).findByRole('region', { name: /的内容$/u });
   expect(within(shown).queryByRole('button', { name: '关闭' })).toBeNull();
-  await userEvent.click(within(dialog).getByRole('button', { name: '收起' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: '查看内容', expanded: true }));
   expect(within(dialog).queryByRole('region', { name: /的内容$/u })).toBeNull();
-  expect(within(dialog).getByRole('button', { name: '查看内容' })).toBeTruthy();
 });
 
 // A plugin's status entry shows in its own row, and follows what Main sends.
@@ -487,8 +491,6 @@ test("a plugin's Hooks in its content are named by their events in words", async
   await userEvent.click(within(dialog).getByRole('button', { name: '查看内容' }));
   const shown = await within(dialog).findByRole('region', { name: /的内容$/u });
   expect(
-    within(within(shown).getByRole('region', { name: 'Hook' })).getByText(
-      /事件：工具调用前、轮次开始前/u,
-    ),
+    within(within(shown).getByRole('region', { name: 'Hook' })).getByText('工具调用前、轮次开始前'),
   ).toBeTruthy();
 });

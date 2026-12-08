@@ -5,7 +5,7 @@ import { AppIcon } from '../app-icons';
 import { ToolIcon } from '../tool-icon';
 import { APP_ART } from './app-art';
 import { SMALL_ART } from './app-art-small';
-import { art, pixelIconSize, pixelPath, type PixelArt } from './pixel-art';
+import { art, pixelDisc, pixelIconSize, pixelPath, type PixelArt } from './pixel-art';
 import { TOOL_ART } from './tool-art';
 
 // Icons are drawn from pixel pictures, so that every square of the grid lands on whole screen
@@ -43,6 +43,37 @@ test('every picture fits its grid and has something lit', () => {
     // The loading icon is the pixel spinner, drawn by its style.
     if (name !== 'loader-circle') expect(pixelPath(picture), name).not.toBe('');
   }
+});
+
+test('a disc lights the squares whose middles lie inside its circle, row by row', () => {
+  const rows = (path: string) =>
+    [...path.matchAll(/M(-?\d+) (\d+)h(\d+)v1h-\3z/gu)].map(([, x, y, width]) =>
+      [x, y, width].map(Number),
+    );
+  expect(rows(pixelDisc(6))).toEqual([
+    [1, 0, 4],
+    [0, 1, 6],
+    [0, 2, 6],
+    [0, 3, 6],
+    [0, 4, 6],
+    [1, 5, 4],
+  ]);
+  expect(rows(pixelDisc(6, 1))).toEqual([
+    [2, 1, 2],
+    [1, 2, 4],
+    [1, 3, 4],
+    [2, 4, 2],
+  ]);
+  expect(rows(pixelDisc(6, 2))).toEqual([
+    [2, 2, 2],
+    [2, 3, 2],
+  ]);
+  // Every row of a larger disc is centred and inside the grid, widest across the middle.
+  const large = rows(pixelDisc(16));
+  expect(large.map(([, , width]) => width)).toEqual([
+    6, 10, 12, 14, 14, 16, 16, 16, 16, 16, 16, 14, 14, 12, 10, 6,
+  ]);
+  for (const [x, , width] of large) expect(2 * x! + width!).toBe(16);
 });
 
 test('a size asked for is drawn at the nearest whole multiple of the grid', () => {

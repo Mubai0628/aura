@@ -12,6 +12,8 @@ export type PackageCall = <C extends PackageMainCommand>(
   params: PackageMainParams[C],
 ) => Promise<PackageMainResult[C] | undefined>;
 
+export type PackageAct = <T>(action: () => Promise<T | undefined>) => Promise<T | undefined>;
+
 /** One package page state: the list, one busy flag and one message line. */
 export function usePackages() {
   const [list, setList] = useState<PackageListV1>();

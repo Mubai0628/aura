@@ -1,0 +1,150 @@
+.stone {
+  --notch: polygon(
+    2px 0,
+    calc(100% - 2px) 0,
+    calc(100% - 2px) 2px,
+    100% 2px,
+    100% calc(100% - 2px),
+    calc(100% - 2px) calc(100% - 2px),
+    calc(100% - 2px) 100%,
+    2px 100%,
+    2px calc(100% - 2px),
+    0 calc(100% - 2px),
+    0 2px,
+    2px 2px
+  );
+  /* The slab's colours follow the window's own, so a theme's surfaces carry over. */
+  --stone: color-mix(in srgb, var(--surface-selected) 94%, var(--ink));
+  --stone-raised: color-mix(in srgb, var(--surface-selected) 60%, var(--surface));
+  --stone-light: color-mix(in srgb, var(--surface-selected) 12%, var(--surface));
+  --stone-shade: color-mix(in srgb, var(--surface-selected) 86%, var(--ink));
+  --stone-side: color-mix(in srgb, var(--surface-selected) 66%, var(--ink));
+  position: relative;
+  flex: none;
+  width: var(--stone-w, 26px);
+  height: calc(var(--stone-w, 26px) + 1px);
+  padding: 0;
+  background: none;
+  color: var(--muted);
+}
+/* The slab's side, which its face sinks into. */
+.stone::before {
+  position: absolute;
+  inset: 3px 0 0;
+  background: var(--stone-side);
+  clip-path: var(--notch);
+  content: '';
+}
+.stone-face {
+  position: absolute;
+  inset: 0 0 3px;
+  display: grid;
+  place-items: center;
+  background: var(--stone);
+  box-shadow:
+    inset 2px 2px 0 var(--stone-light),
+    inset -2px -2px 0 var(--stone-shade);
+  clip-path: var(--notch);
+  transition:
+    transform 240ms cubic-bezier(0.3, 1.7, 0.5, 1),
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.stone:hover:not(:disabled) .stone-face {
+  background: var(--stone-raised);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+.stone:active:not(:disabled) .stone-face,
+.stone:is([aria-pressed='true'], [aria-expanded='true']) .stone-face {
+  background: var(--stone-shade);
+  box-shadow:
+    inset 2px 2px 0 var(--stone-side),
+    inset -2px -2px 0 var(--stone);
+  transform: translateY(3px);
+  transition-duration: 70ms, 70ms, 70ms;
+  transition-timing-function: ease-out;
+}
+.stone:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.stone:disabled .stone-face {
+  background: var(--stone-raised);
+  color: var(--line-strong);
+  transform: translateY(2px);
+}
+.stone[data-tone='danger']:hover:not(:disabled) .stone-face {
+  color: var(--danger);
+}
+.stone[data-tone='ink'] {
+  --stone: var(--accent-hover);
+  --stone-raised: color-mix(in srgb, var(--accent-hover) 92%, var(--surface));
+  --stone-light: color-mix(in srgb, var(--accent-hover) 84%, var(--surface));
+  --stone-shade: var(--accent-strong);
+  --stone-side: color-mix(in srgb, var(--accent-strong) 70%, #000);
+}
+.stone[data-tone='ink']:not(:disabled) .stone-face,
+.stone[data-tone='ink']:hover:not(:disabled) .stone-face {
+  color: var(--on-accent);
+}
+.stone[data-tone='ink']:disabled {
+  --stone-raised: color-mix(in srgb, var(--surface-selected) 60%, var(--surface));
+  --stone-light: color-mix(in srgb, var(--surface-selected) 12%, var(--surface));
+  --stone-shade: color-mix(in srgb, var(--surface-selected) 86%, var(--ink));
+  --stone-side: color-mix(in srgb, var(--surface-selected) 66%, var(--ink));
+}
+.stone[aria-busy='true'] {
+  pointer-events: none;
+}
+.stone[aria-busy='true'] .stone-face > * {
+  visibility: hidden;
+}
+.stone[aria-busy='true'] .stone-face::after {
+  width: 16px;
+  height: 16px;
+  grid-area: 1 / 1;
+  background: conic-gradient(from var(--pixel-turn), transparent, currentColor);
+  mask: var(--pixel-spinner) 0 0 / 16px 16px no-repeat;
+  animation: pixel-turn 800ms linear infinite;
+  content: '';
+}
+.stone-face > * {
+  grid-area: 1 / 1;
+}
+
+/* Its name. */
+.stone::after {
+  position: absolute;
+  right: var(--tip-at, 50%);
+  bottom: calc(100% + 5px);
+  z-index: 9;
+  padding: 2px 7px;
+  background: var(--ink);
+  color: var(--surface);
+  content: attr(data-tip);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(var(--tip-at, 50%), 4px);
+  transition:
+    opacity 140ms ease,
+    transform 200ms var(--ease-out),
+    visibility 0s 140ms;
+  visibility: hidden;
+  white-space: nowrap;
+}
+.stone[data-side='below']::after {
+  top: calc(100% + 5px);
+  bottom: auto;
+  transform: translate(var(--tip-at, 50%), -4px);
+}
+.stone:is(:hover, :focus-visible):not(:active)::after {
+  opacity: 1;
+  transform: translate(var(--tip-at, 50%), 0);
+  transition-delay: 350ms;
+  visibility: visible;
+}

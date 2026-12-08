@@ -91,7 +91,7 @@ fn reference(id: ToolCallId, name: &str, body: &str, is_error: bool) -> String {
     let mut receipt = format!(
         "{TOOL_RESULT_REFERENCE_PREFIX} {name}, {state}, tool_call_id {id}. \
          Full model-readable result: {} bytes. Available with context.read_tool_result. \
-         Preview: first {end} bytes.]",
+         {TOOL_RESULT_PAGING_HINT} Preview: first {end} bytes.]",
         body.len()
     );
     if let Ok(json) = serde_json::from_str::<serde_json::Value>(body) {
@@ -132,4 +132,23 @@ fn reference(id: ToolCallId, name: &str, body: &str, is_error: bool) -> String {
     receipt.push('\n');
     receipt.push_str(&body[..end]);
     receipt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_tool_result_reference_names_the_byte_paging_arguments() {
+        let id = ToolCallId::new();
+        let body = "東京".repeat(900);
+        let projected = reference(id, "fs.read", &body, false);
+        let (notice, preview) = projected.split_once('\n').expect("preview");
+        assert!(notice.contains(&id.to_string()));
+        assert!(notice.contains(&format!("{} bytes", body.len())), "{notice}");
+        assert!(notice.contains("offset_bytes") && notice.contains("max_bytes"), "{notice}");
+        assert!(is_tool_result_reference(&projected));
+        assert!(preview.len() <= PREVIEW_BYTES);
+        assert!(body.starts_with(preview));
+    }
 }

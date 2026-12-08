@@ -13,7 +13,7 @@ import {
 } from '../shared/notifications.js';
 import { mainSentence } from '../shared/main-sentence.js';
 
-/** 设置 → 通知's switches, the conversation in front, and what a clicked notification opens. */
+/** 设置 → 通用's switches, the conversation in front, and what a clicked notification opens. */
 export function notificationsBridge(): NotificationsApiV1 {
   return {
     async notificationPreferences(command) {

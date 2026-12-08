@@ -23,23 +23,29 @@ describe('P05 prerequisite desktop shell', () => {
 
     await user.click(screen.getByRole('button', { name: '设置' }));
     expect(screen.getByRole('heading', { level: 1, name: '设置' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: '模型配置' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: '模型' })).toBeTruthy();
     expect(container.querySelector('.workspace-shell')).toBeNull();
     expect(container.querySelector('.conversation-workspace')).toBeNull();
-    expect(await screen.findByRole('button', { name: /OpenAI.*47 个目录模型/u })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'OpenAI', pressed: true })).toBeTruthy();
     // No explanatory notice on the page.
     expect(screen.queryByText(/配置与凭据均由 Aura Core 负责/u)).toBeNull();
     expect(screen.queryByRole('button', { name: /Responses Profile/u })).toBeNull();
-    expect(screen.getByRole('button', { name: /OpenAI.*47 个目录模型/u })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Anthropic.*13 个目录模型/u })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Legacy Catalog.*3 个目录模型/u })).toBeTruthy();
+    // The rest of the catalog stands under the models, each with its number of models.
+    const directory = screen.getByRole('region', { name: '目录' });
+    expect(within(directory).getByRole('button', { name: '配置 Anthropic' }).textContent).toContain(
+      '13',
+    );
+    expect(
+      within(directory).getByRole('button', { name: '配置 Legacy Catalog' }).textContent,
+    ).toContain('3');
+    expect(within(directory).queryByRole('button', { name: '配置 OpenAI' })).toBeNull();
     expect(screen.getByRole('button', { name: /添加提供商/u })).toBeTruthy();
-    expect(screen.getAllByText('gpt-5.6-sol')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: '测试可用性' })).toBeTruthy();
+    expect(screen.getAllByText('gpt-5.6-sol')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '测试 gpt-5.6-sol 的可用性' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: '配置 OpenAI' }));
     const dialog = screen.getByRole('dialog', { name: 'OpenAI' });
-    await user.click(within(dialog).getByRole('button', { name: /OpenAI 主连接/u }));
+    await user.click(within(dialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
     expect(within(dialog).getByRole('combobox', { name: 'API 类型' })).toBeTruthy();
     expect(within(dialog).getByRole('option', { name: 'OpenAI Responses' })).toBeTruthy();
     expect(within(dialog).getByRole('option', { name: 'OpenAI Chat Completions' })).toBeTruthy();
@@ -58,11 +64,12 @@ describe('P05 prerequisite desktop shell', () => {
     expect(
       (within(dialog).getByRole('button', { name: '保存连接' }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect((screen.getByRole('button', { name: '当前默认' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(
+      (screen.getByRole('button', { name: 'gpt-5.6-sol 是当前默认' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
 
-    await user.click(within(dialog).getByRole('button', { name: '关闭 Provider 配置' }));
+    await user.click(within(dialog).getByRole('button', { name: '关闭' }));
     await user.click(screen.getByRole('button', { name: '配置 Legacy Catalog' }));
     const informationOnlyDialog = screen.getByRole('dialog', { name: 'Legacy Catalog' });
     expect(
@@ -76,11 +83,9 @@ describe('P05 prerequisite desktop shell', () => {
     // A provider not added yet has no connection; its model list opens to read.
     await user.click(within(informationOnlyDialog).getByRole('button', { name: '浏览模型列表' }));
     const browse = await screen.findByRole('dialog', { name: /模型目录$/u });
-    expect(within(browse).getByRole('note').textContent).toMatch(/当前只浏览目录信息/u);
-    await user.click(within(browse).getByRole('button', { name: '关闭模型目录' }));
-    await user.click(
-      within(informationOnlyDialog).getByRole('button', { name: '关闭 Provider 配置' }),
-    );
+    expect(within(browse).getByRole('note').textContent).toMatch(/只能查看/u);
+    await user.click(within(browse).getByRole('button', { name: '关闭' }));
+    await user.click(within(informationOnlyDialog).getByRole('button', { name: '关闭' }));
     await user.click(screen.getByRole('button', { name: '返回会话' }));
     expect(screen.getByRole('heading', { level: 2, name: '合成桌面会话' })).toBeTruthy();
   });
@@ -93,8 +98,8 @@ describe('P05 prerequisite desktop shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: '设置' }));
-    expect(await screen.findByRole('heading', { level: 2, name: '模型配置' })).toBeTruthy();
-    expect(screen.queryByText('正在读取 Core 模型配置…')).toBeNull();
+    expect(await screen.findByRole('heading', { level: 2, name: '模型' })).toBeTruthy();
+    expect(screen.queryByText('正在读取模型配置…')).toBeNull();
   });
 
   test('scopes model cards, counts, availability, and catalog target to the selected Endpoint', async () => {
@@ -156,21 +161,25 @@ describe('P05 prerequisite desktop shell', () => {
 
     await user.click(screen.getByRole('button', { name: '设置' }));
     const endpointSelector = await screen.findByRole('combobox', {
-      name: 'Model Profile 目标 Endpoint',
+      name: '连接',
     });
     expect(screen.getByText('Responses scoped profile')).toBeTruthy();
     expect(screen.queryByText('Chat scoped profile')).toBeNull();
-    expect(document.querySelector('.model-section-count')?.textContent).toBe('1 个');
+    expect(
+      screen.getByRole('region', { name: 'OpenAI 的模型' }).querySelector('h3 + b')?.textContent,
+    ).toBe('1');
 
     await user.selectOptions(endpointSelector, SECOND_MODEL_ENDPOINT_ID);
     expect(screen.getByText('Chat scoped profile')).toBeTruthy();
     expect(screen.queryByText('Responses scoped profile')).toBeNull();
-    expect(document.querySelector('.model-section-count')?.textContent).toBe('1 个');
+    expect(
+      screen.getByRole('region', { name: 'OpenAI 的模型' }).querySelector('h3 + b')?.textContent,
+    ).toBe('1');
 
     await user.click(screen.getByRole('button', { name: '浏览模型列表' }));
     const catalogDialog = await screen.findByRole('dialog', { name: 'OpenAI 模型目录' });
     expect(
-      (within(catalogDialog).getByRole('combobox', { name: '目标 Endpoint' }) as HTMLSelectElement)
+      (within(catalogDialog).getByRole('combobox', { name: '添加到连接' }) as HTMLSelectElement)
         .value,
     ).toBe(SECOND_MODEL_ENDPOINT_ID);
   });
@@ -183,8 +192,8 @@ describe('P05 prerequisite desktop shell', () => {
     await user.click(await screen.findByRole('button', { name: '浏览模型列表' }));
 
     const catalogDialog = await screen.findByRole('dialog', { name: 'OpenAI 模型目录' });
-    const added = within(catalogDialog).getByRole('button', { name: '已添加' });
-    expect((added as HTMLButtonElement).disabled).toBe(true);
+    const row = (await within(catalogDialog).findByText('已添加')).closest('li')!;
+    expect(within(row).queryByRole('button')).toBeNull();
   });
 
   test('shows a retained dormant Credential only under an auth-none Endpoint', async () => {
@@ -222,7 +231,7 @@ describe('P05 prerequisite desktop shell', () => {
     await user.click(screen.getByRole('button', { name: '设置' }));
     await user.click(await screen.findByRole('button', { name: '配置 OpenAI' }));
     const dialog = screen.getByRole('dialog', { name: 'OpenAI' });
-    await user.click(within(dialog).getByRole('button', { name: /OpenAI 主连接/u }));
+    await user.click(within(dialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
 
     expect(within(dialog).getByText('已保留凭据，当前未使用')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: '清除已保留凭据' })).toBeTruthy();
@@ -234,7 +243,7 @@ describe('P05 prerequisite desktop shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: '设置' }));
-    expect(await screen.findByRole('heading', { level: 2, name: '模型配置' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 2, name: '模型' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '返回会话' }));
 
     vi.mocked(window.aura.v1.getModelSettings).mockResolvedValue({
@@ -251,7 +260,7 @@ describe('P05 prerequisite desktop shell', () => {
     });
     await user.click(screen.getByRole('button', { name: '设置' }));
 
-    const heading = await screen.findByRole('heading', { level: 2, name: '模型配置' });
+    const heading = await screen.findByRole('heading', { level: 2, name: '模型' });
     expect(screen.getByRole('status').textContent).toContain('现有配置仍可查看');
     expect(screen.queryByText('模型配置不可用')).toBeNull();
     // The last configuration read stays; its revision is not shown.

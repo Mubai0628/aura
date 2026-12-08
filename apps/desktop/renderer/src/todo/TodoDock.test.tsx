@@ -47,7 +47,7 @@ test('the card counts what is done and marks the item being worked on, without a
   expect(working?.textContent).toContain('进行中');
   expect(screen.getByText('第 4 项').closest('li')?.className).toContain('is-blocked');
   const bar = container.querySelector<HTMLElement>('.todo-progress > span');
-  expect(bar?.style.width).toBe('25%');
+  expect(bar?.style.transform).toBe('scaleX(0.25)');
   // Nothing to close while work remains.
   expect(screen.queryByRole('button', { name: '关闭清单' })).toBeNull();
 });

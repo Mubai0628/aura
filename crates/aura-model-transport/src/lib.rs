@@ -24,6 +24,7 @@ mod sse;
 mod state_log;
 mod strict_schema;
 
+pub use adapter::build_embedding_request_plan;
 pub use adapter::{
     MODEL_GENERATION_PROBE_MAX_OUTPUT_TOKENS, MODEL_GENERATION_PROBE_PROMPT, ModelAdapterError,
     ModelAvailabilityProbeCompilationInput, ModelDiscoveryCompilationInput,

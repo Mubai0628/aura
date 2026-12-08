@@ -109,6 +109,12 @@ pub struct PromptInspectorSectionView {
     pub privacy_class: ContextPrivacyClass,
     pub is_empty_marker: bool,
     pub placement: PromptInspectorSectionPlacement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_instructions_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing_memory_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub association_tokens: Option<u64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

@@ -130,6 +130,8 @@ pub struct TransportAttemptRecord {
     pub attempt_kind: TransportAttemptKind,
     pub client_request_id: String,
     pub provider_request_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned_model: Option<String>,
     pub endpoint_id: EndpointId,
     pub endpoint_fingerprint: ContentHash,
     pub request_evidence: ProviderRequestEvidence,

@@ -183,5 +183,5 @@ fn a_program_list_with_computer_control_off_says_so_in_words() {
         "computer.apps",
         &serde_json::json!({"apps": [], "notice": "computer.off: 电脑操控没有打开，请用户在设置里打开。"}),
     );
-    assert_eq!(view.summary, "电脑操控没有打开，没有读取程序列表；需要时在 设置 → 电脑操控 打开。");
+    assert_eq!(view.summary, "电脑操控没有打开，没有读取程序列表；需要时在 设置 → 高级功能 打开。");
 }

@@ -1,4 +1,5 @@
 import type { ExecutionApprovalView, ResourceDescriptor } from '@aura/contracts/generated';
+import { plainPath } from '../plain-path';
 
 /** The reach Core froze. A file is one object; a directory states its depth. */
 function ordinaryScope(resource: { recursive: boolean; directory?: boolean }): string {
@@ -27,7 +28,7 @@ export function externalTargets(view: ExecutionApprovalView): ExternalTarget[] {
     switch (resource.scope_kind) {
       case 'external_path':
         targets.push({
-          display: resource.canonical_path.display,
+          display: plainPath(resource.canonical_path.display),
           scope: ordinaryScope({
             recursive: resource.recursive,
             directory: resource.directory === true,
@@ -37,14 +38,14 @@ export function externalTargets(view: ExecutionApprovalView): ExternalTarget[] {
         break;
       case 'system_path':
         targets.push({
-          display: resource.canonical_path.display,
+          display: plainPath(resource.canonical_path.display),
           scope: '系统位置',
           kind: 'system',
         });
         break;
       case 'sensitive_user_path':
         targets.push({
-          display: resource.canonical_path.display,
+          display: plainPath(resource.canonical_path.display),
           scope: '敏感数据位置',
           kind: 'sensitive',
         });
@@ -98,7 +99,7 @@ export function workspaceTargets(view: ExecutionApprovalView): WorkspaceTarget[]
       case 'workspace_path':
         targets.push({
           display: resource.canonical_relative_path,
-          scope: '工作区内该目标',
+          scope: '',
         });
         break;
       case 'workspace_root':
@@ -128,19 +129,4 @@ export function mcpResource(view: ExecutionApprovalView): McpServerResource | un
   for (const resource of view.operation.content.resources)
     if (resource.scope_kind === 'mcp_server') return resource;
   return undefined;
-}
-
-/** The workspace capabilities this operation asks for, in the user's words. */
-export function workspaceCapabilities(view: ExecutionApprovalView): string[] {
-  const names: Record<string, string> = {
-    workspace_file_read: '读取工作区文件',
-    workspace_file_write: '改写工作区文件',
-    workspace_file_create: '新建工作区文件',
-    workspace_file_delete: '删除工作区文件',
-    workspace_file_move: '移动工作区文件',
-  };
-  const asked = (view.requested_capabilities ?? view.operation.content.capabilities)
-    .map((capability) => names[capability])
-    .filter((name): name is string => Boolean(name));
-  return [...new Set(asked)];
 }

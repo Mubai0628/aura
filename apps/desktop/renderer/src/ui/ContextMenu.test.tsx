@@ -97,3 +97,15 @@ test('scrolling the app does by itself leaves the menu open; the wheel elsewhere
   fireEvent.wheel(screen.getByRole('button', { name: '别处' }));
   expect(screen.queryByRole('menu')).toBeNull();
 });
+
+test('a menu inside a settings page does not take on the look of its plain buttons', () => {
+  const { list } = entries();
+  render(
+    <div className="settings-page">
+      <Harness entries={list} />
+    </div>,
+  );
+  fireEvent.contextMenu(screen.getByRole('button', { name: '目标' }));
+  // Those are the buttons without a class of their own.
+  for (const item of screen.getAllByRole('menuitem')) expect(item.className).not.toBe('');
+});

@@ -1,39 +1,47 @@
 .process-panel {
-  padding: 14px;
-  overflow: auto;
   height: 100%;
-}
-.process-toolbar,
-.process-panel li > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.process-toolbar {
-  justify-content: space-between;
+  padding: 8px 14px;
+  overflow: auto;
+  background: var(--canvas);
 }
 .process-panel ul {
-  list-style: none;
+  margin: 0;
   padding: 0;
+  list-style: none;
 }
-.process-panel li {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
+.process-panel > p[role='alert'] {
+  margin: 2px 0 8px;
+  color: var(--danger);
+  font-size: 12.5px;
 }
-.process-panel pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 12px var(--font-mono);
+/* A Shell call's record: its state and buttons, its facts, then what it printed. */
+.shell-record {
+  margin-top: 12px;
+  font-size: 12.5px;
+  line-height: 18px;
 }
-.process-panel p,
-.process-empty {
-  color: var(--muted);
+.shell-record p {
+  margin: 0 0 4px;
+}
+.shell-record p[role='alert'] {
+  color: var(--danger);
+}
+.shell-record h4 {
+  margin: 8px 0 4px;
+  color: var(--quiet);
   font-size: 12px;
+  font-weight: 400;
 }
-.process-panel button {
-  padding: 5px 9px;
-  color: var(--ink);
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+.shell-record pre {
+  max-height: 300px;
+  margin: 4px 0;
+  padding: 6px 8px;
+  overflow: auto;
+  background: var(--surface-muted);
+  font: 12px / 18px var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.shell-record summary {
+  cursor: pointer;
 }

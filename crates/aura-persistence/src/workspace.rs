@@ -3,7 +3,7 @@ mod lifecycle_record;
 mod stale_index;
 use lifecycle_record::load_lifecycle_record;
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::HashSet,
     str::FromStr,
     sync::{Arc, atomic::AtomicBool},
 };
@@ -101,7 +101,6 @@ pub struct CatalogEntryRecord {
     pub generated: bool,
     pub hidden_from_search: bool,
     pub reparse_tag: Option<u32>,
-    pub content: Option<String>,
     /// The volume's change generation for this file at the moment its text was
     /// read, through a handle that excluded writers, and the object identity it
     /// was read from. All three together are the proof a later open needs before
@@ -126,15 +125,6 @@ pub struct CatalogDeltaRecord {
     /// A partition that no longer has any file must leave the stored summary,
     /// otherwise a later read reports a partition the catalog no longer has.
     pub removed_partitions: Vec<WorkspacePath>,
-    /// Paths whose re-derivation mark this delta settles.
-    ///
-    /// A mark is cleared only by the committed conclusion for exactly that path:
-    /// its text row written, or its file removed. A path whose text a repair
-    /// re-read but still could not establish keeps its mark, so the next open
-    /// re-derives it instead of calling an unproven path indexed. Because the
-    /// mark and the conclusion settle in this one transaction, a failed write
-    /// leaves every mark exactly as it was.
-    pub repaired_paths: Vec<WorkspacePath>,
     pub reason: String,
 }
 
@@ -793,11 +783,7 @@ impl PersistenceCoordinator {
         self.publish_workspace_session(committed.clone())?;
         let outbox_id = committed.outbox_id;
         self.dispatch(move |connection| {
-            connection.execute(
-                "UPDATE projection_outbox SET published_at=?1 WHERE outbox_id=?2",
-                params![UtcTimestamp::now().to_string(), outbox_id],
-            )?;
-            Ok(())
+            crate::projection_retention::mark_workspace_published(connection, outbox_id)
         })?;
         Ok(committed)
     }
@@ -1651,58 +1637,6 @@ impl PersistenceCoordinator {
         })
     }
 
-    /// Paths whose indexed text could not be adopted and has to be re-derived.
-    ///
-    /// The migration marks a path when several text rows existed for it and none could
-    /// be proven current; those rows are dropped, so the path is not stale in the
-    /// ordinary sense — it has no text at all. The catalog re-reads exactly these paths
-    /// when it opens, which repairs the derived index from the filesystem instead of
-    /// from a guess about which row was newer.
-    pub fn workspace_content_rebuild_paths(
-        &self,
-        workspace_id: WorkspaceId,
-    ) -> Result<Vec<WorkspacePath>, PersistenceError> {
-        self.with_reader(|connection| {
-            let mut statement = connection.prepare(
-                "SELECT relative_path FROM workspace_content_index
-                 WHERE workspace_id=?1 AND needs_reindex=1
-                 ORDER BY relative_path",
-            )?;
-            let rows = statement
-                .query_map([workspace_id.to_string()], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            rows.into_iter()
-                .map(|path| WorkspacePath::from_str(&path).map_err(invalid_path))
-                .collect()
-        })
-    }
-
-    /// Paths whose text the durable index really holds.
-    ///
-    /// The catalog uses this to tell "every recorded fact matches" from "the text is
-    /// there": a path whose text row was dropped — by an upgrade that could not prove
-    /// which generation was current — has to be written again even though the file did
-    /// not change.
-    pub fn workspace_content_paths(
-        &self,
-        workspace_id: WorkspaceId,
-    ) -> Result<Vec<WorkspacePath>, PersistenceError> {
-        // A whole index's read: its size, not an interactive wait, sets how long it takes.
-        self.read_within(self.index_deadline(), |connection| {
-            let mut statement = connection.prepare(
-                "SELECT relative_path FROM workspace_content_index
-                 WHERE workspace_id=?1 AND fts_rowid IS NOT NULL AND needs_reindex=0
-                 ORDER BY relative_path",
-            )?;
-            let rows = statement
-                .query_map([workspace_id.to_string()], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            rows.into_iter()
-                .map(|path| WorkspacePath::from_str(&path).map_err(invalid_path))
-                .collect()
-        })
-    }
-
     /// Applies one incremental catalog delta inside a single transaction.
     ///
     /// This is the ordinary update path. It never deletes and rewrites the whole
@@ -1813,10 +1747,8 @@ impl PersistenceCoordinator {
                     removed_paths,
                     partitions,
                     removed_partitions,
-                    repaired_paths,
                     reason,
             } = delta;
-            let repaired = repaired_paths.into_iter().collect::<BTreeSet<_>>();
             for path in &removed_partitions {
                 transaction.execute(
                     "DELETE FROM workspace_catalog_partitions
@@ -1825,83 +1757,17 @@ impl PersistenceCoordinator {
                 )?;
             }
             for path in &removed_paths {
-                remove_workspace_text_row(&transaction, workspace_id, path)?;
                 transaction.execute(
                     "DELETE FROM workspace_catalog_entries WHERE workspace_id=?1 AND relative_path=?2",
                     params![workspace_id.to_string(), path.to_string()],
                 )?;
             }
             for entry in upserts {
-                // An upsert replaces exactly one entry. A moved or retyped path
-                // cannot keep a stale kind, partition or text index. The old text row
-                // is dropped first — writing new text must not be able to leave the
-                // previous generation's row behind.
-                remove_workspace_text_row(&transaction, workspace_id, &entry.path)?;
-                // A repaired file whose text this write still cannot establish keeps
-                // its mark: the row above just dropped it, and the recoverable fact
-                // that the index owes the path a text row has to survive the write.
-                // A path that no longer is a file holds no text by conclusion, so
-                // its mark is settled by the same drop.
-                let text_unproven =
-                    repaired.contains(&entry.path) && entry.kind == CatalogEntryKind::File;
                 transaction.execute(
                     "DELETE FROM workspace_catalog_entries WHERE workspace_id=?1 AND relative_path=?2",
                     params![workspace_id.to_string(), entry.path.to_string()],
                 )?;
-                transaction.execute(
-                    "INSERT INTO workspace_catalog_entries(
-                        workspace_id, relative_path, parent_path, file_name, entry_kind,
-                        partition_path, byte_length, modified_at, content_hash, text_encoding,
-                        ignored, generated, hidden_from_search, reparse_tag, change_usn,
-                        volume_serial, file_id
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                               ?16, ?17)",
-                    params![
-                        workspace_id.to_string(),
-                        entry.path.to_string(),
-                        entry.parent_path.to_string(),
-                        entry.file_name,
-                        entry_kind_name(entry.kind),
-                        entry.partition_path.to_string(),
-                        entry.byte_length.map(as_sql_u64).transpose()?,
-                        entry.modified_at,
-                        entry.content_hash.as_ref().map(ToString::to_string),
-                        entry.text_encoding.map(encoding_name),
-                        entry.ignored,
-                        entry.generated,
-                        entry.hidden_from_search,
-                        entry.reparse_tag.map(i64::from),
-                        entry.change_usn.map(as_sql_u64).transpose()?,
-                        entry.volume_serial,
-                        entry.file_id,
-                    ],
-                )?;
-                if let Some(content) = entry.content {
-                    let content_hash = entry.content_hash.as_ref().map(ToString::to_string);
-                    transaction.execute(
-                        "INSERT INTO workspace_content_fts(workspace_id, relative_path, content)
-                         VALUES (?1, ?2, ?3)",
-                        params![workspace_id.to_string(), entry.path.to_string(), content],
-                    )?;
-                    transaction.execute(
-                        "INSERT INTO workspace_content_index(
-                            workspace_id, relative_path, fts_rowid, content_hash, needs_reindex
-                         ) VALUES (?1, ?2, ?3, ?4, 0)",
-                        params![
-                            workspace_id.to_string(),
-                            entry.path.to_string(),
-                            transaction.last_insert_rowid(),
-                            content_hash
-                        ],
-                    )?;
-                } else if text_unproven {
-                    transaction.execute(
-                        "INSERT INTO workspace_content_index(
-                            workspace_id, relative_path, fts_rowid, content_hash, needs_reindex
-                         ) VALUES (?1, ?2, NULL, NULL, 1)",
-                        params![workspace_id.to_string(), entry.path.to_string()],
-                    )?;
-                }
+                catalog_write::insert_entries(&transaction, workspace_id, std::iter::once(entry))?;
             }
             for partition in partitions {
                 transaction.execute(
@@ -2164,7 +2030,6 @@ impl PersistenceCoordinator {
                             })
                         })
                         .transpose()?,
-                    content: None,
                     change_usn: row.13.map(parse_sql_u64).transpose()?,
                     volume_serial: row.14,
                     file_id: row.15,
@@ -2538,39 +2403,6 @@ pub(crate) fn commit_projection(
         ],
     )?;
     Ok(CommittedProjection { outbox_id: transaction.last_insert_rowid(), source_revision, payload })
-}
-
-/// Removes one path's text row through its recorded rowid.
-///
-/// The FTS table declares `workspace_id` and `relative_path` as `UNINDEXED`, so
-/// deleting by those columns scans the whole text index. The rowid map turns the same
-/// removal into a primary-key lookup, which is what keeps one incremental batch linear
-/// in the number of paths it actually changed. A path with no map entry has no text
-/// row: text is only ever written together with its map, and the migration builds the
-/// map for rows that already existed.
-fn remove_workspace_text_row(
-    transaction: &Transaction<'_>,
-    workspace_id: WorkspaceId,
-    path: &WorkspacePath,
-) -> Result<(), PersistenceError> {
-    // A mark row carries no text address, so the rowid is only present for a path
-    // whose text the index actually holds.
-    let rowid = transaction
-        .query_row(
-            "SELECT fts_rowid FROM workspace_content_index
-             WHERE workspace_id=?1 AND relative_path=?2",
-            params![workspace_id.to_string(), path.to_string()],
-            |row| row.get::<_, Option<i64>>(0),
-        )
-        .optional()?;
-    if let Some(Some(rowid)) = rowid {
-        transaction.execute("DELETE FROM workspace_content_fts WHERE rowid=?1", [rowid])?;
-    }
-    transaction.execute(
-        "DELETE FROM workspace_content_index WHERE workspace_id=?1 AND relative_path=?2",
-        params![workspace_id.to_string(), path.to_string()],
-    )?;
-    Ok(())
 }
 
 fn query_blockers(

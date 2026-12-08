@@ -2,8 +2,11 @@
 use super::*;
 use std::collections::BTreeMap;
 
-/// What the previous request showed cleared stays cleared, so the requests keep one prefix.
-pub(super) fn keep_cleared(input: &mut ContextPreparationInput) -> anyhow::Result<()> {
+/// Preserve admitted references, upgrading old paging instructions during the next projection.
+pub(super) async fn keep_cleared(
+    app: &Arc<AgentApplication>,
+    input: &mut ContextPreparationInput,
+) -> anyhow::Result<()> {
     let kept: BTreeMap<_, _> = input
         .previous_snapshot
         .iter()
@@ -17,13 +20,68 @@ pub(super) fn keep_cleared(input: &mut ContextPreparationInput) -> anyhow::Resul
             _ => None,
         })
         .collect();
+    let needs_size = input.recent_history_items.iter().filter_map(|item| {
+        let LogicalConversationItem::ToolResult { tool_call_id, source_event_id, content, .. } = item else {
+            return None;
+        };
+        if is_tool_result_reference(content)
+            && matches!(kept.get(source_event_id), Some(LogicalConversationItem::ToolResult { content, .. })
+                if is_legacy_cleared_tool_result(content))
+        {
+            Some(*tool_call_id)
+        } else {
+            None
+        }
+    }).collect::<std::collections::BTreeSet<_>>();
+    let original_sizes = if needs_size.is_empty() {
+        BTreeMap::new()
+    } else {
+        let session = input.request.session_id;
+        app.store
+            .read(
+                StoreStep::run(input.request.agent_run_id, "agent.context.reference_sizes"),
+                move |db| {
+                    Ok(needs_size
+                        .into_iter()
+                        .filter_map(|call| {
+                            context::read::tool_result_byte_length(db, session, call)
+                                .ok()
+                                .map(|bytes| (call, bytes))
+                        })
+                        .collect::<BTreeMap<_, _>>())
+                },
+            )
+            .await?
+    };
+
     let mut changed = false;
     for item in &mut input.recent_history_items {
-        if let LogicalConversationItem::ToolResult { source_event_id, .. } = item
-            && let Some(prior) = kept.get(source_event_id)
-            && item != *prior
+        let LogicalConversationItem::ToolResult { source_event_id, content, .. } = item else {
+            continue;
+        };
+        let Some(prior) = kept.get(source_event_id) else { continue };
+        let mut updated = (*prior).clone();
+        if let LogicalConversationItem::ToolResult {
+            tool_name,
+            tool_call_id,
+            content: previous,
+            content_hash,
+            ..
+        } = &mut updated
         {
-            *item = (*prior).clone();
+            let bytes = original_sizes
+                .get(tool_call_id)
+                .copied()
+                .or_else(|| (!is_tool_result_reference(content)).then_some(content.len() as u64));
+            if let Some(notice) =
+                refresh_tool_result_reference(previous, tool_name, *tool_call_id, bytes)
+            {
+                *content_hash = ContentHash::sha256(notice.as_bytes());
+                *previous = notice;
+            }
+        }
+        if *item != updated {
+            *item = updated;
             changed = true;
         }
     }

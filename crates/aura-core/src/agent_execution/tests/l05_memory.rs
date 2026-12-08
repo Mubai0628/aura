@@ -1,4 +1,5 @@
 //! Only model responses are scripted; admission, policy, Vault I/O and receipts are real.
+mod batch_effect;
 use super::*;
 
 const TOOLS: &[&str] = &[
@@ -14,7 +15,7 @@ const TOOLS: &[&str] = &[
 async fn readonly_session_answer_is_loaded_for_a_new_call_and_revocation_stops_reuse() {
     use aura_security_contract::{ApprovalState, AuthorizationApproval};
     let mut f = Fixture::with_exposure(PermissionMode::ReadOnly, TOOLS).await;
-    let create = |name: &str| json!({"scope":"global","items":[{"path":format!("rules/{name}.md"),"category":"rules","body":format!("# {name}\n")} ]});
+    let create = |name: &str| json!({"scope":"global","items":[{"body":format!("# {name}\n")} ]});
     let batch = f.admit(&[("memory.create", create("first"))]);
     let call = batch.calls.values().next().expect("real operation");
     let engine = f.service().agent_execution_required();
@@ -91,19 +92,22 @@ async fn readonly_session_answer_is_loaded_for_a_new_call_and_revocation_stops_r
         f.execute_rejecting(refused).await,
         Some(BatchOutcome::AwaitingApproval { .. })
     ));
-    assert!(!f.service().broker.memory().roots().global.join("rules/third.md").exists());
+    assert!(!f.service().broker.memory().roots().global.join("experience/third.md").exists());
 }
 
 #[tokio::test]
 async fn a_model_writes_memory_and_the_next_real_session_finds_it() {
     let first = Fixture::with_exposure(PermissionMode::WorkspaceReadWrite, TOOLS).await;
-    let batch = first.admit(&[("memory.create",json!({"scope":"project","items":[{"path":"commands/build.md","category":"commands","body":"# 构建经验\n项目使用离线测试。\n"}]}))]);
+    let batch = first.admit(&[(
+        "memory.create",
+        json!({"scope":"project","items":[{"body":"# 构建经验\n项目使用离线测试。\n"}]}),
+    )]);
     let call = batch.batch.calls[0].tool_call_id;
     first.execute(batch).await;
     let receipt = first.output(call);
-    let id = receipt["entries"][0]["id"].clone();
-    assert!(id.is_string(), "{receipt}");
-    assert!(first.root.join(".memories/commands/build.md").is_file());
+    assert_eq!(receipt["entries"][0]["reference"], "n1");
+    assert_eq!(receipt["entries"][0]["state"], "applied");
+    assert!(first.root.join(".memories/experience/构建经验.md").is_file());
     {
         let store = first.service().broker.lock().expect("activity");
         let page = aura_persistence_v2::tool::activity::page(
@@ -127,7 +131,10 @@ async fn a_model_writes_memory_and_the_next_real_session_finds_it() {
         assert!(display.details.iter().any(|line| line.contains("构建经验")));
     }
     let next = first.additional_session(PermissionMode::ReadOnly, TOOLS);
-    let batch = next.admit(&[("memory.read", json!({"target":{"kind":"id","id":id}}))]);
+    let batch = next.admit(&[(
+        "memory.read",
+        json!({"target":{"kind":"path","scope":"project","path":"experience/构建经验.md"}}),
+    )]);
     let call = batch.batch.calls[0].tool_call_id;
     next.execute(batch).await;
     let read = next.output(call);
@@ -137,13 +144,18 @@ async fn a_model_writes_memory_and_the_next_real_session_finds_it() {
     let batch = search.admit(&[("memory.search", json!({"scope":"project","query":"经验"}))]);
     let call = batch.batch.calls[0].tool_call_id;
     search.execute(batch).await;
-    assert_eq!(search.output(call)["hits"][0]["metadata"]["id"], id);
+    assert_eq!(read["reference"], "n1");
+    assert_eq!(search.output(call)["hits"][0]["metadata"]["id"], read["note"]["metadata"]["id"]);
+    assert_eq!(search.output(call)["hits"][0]["reference"], "n1");
 }
 
 #[tokio::test]
 async fn readonly_write_and_full_access_delete_wait_for_precise_approval() {
     let readonly = Fixture::with_exposure(PermissionMode::ReadOnly, TOOLS).await;
-    let batch = readonly.admit(&[("memory.create",json!({"scope":"global","items":[{"path":"rules/safe.md","category":"rules","body":"# 临时测试记忆\n"}]}))]);
+    let batch = readonly.admit(&[(
+        "memory.create",
+        json!({"scope":"global","items":[{"body":"# 临时测试记忆\n"}]}),
+    )]);
     assert!(matches!(
         readonly.execute_rejecting(batch).await,
         Some(BatchOutcome::AwaitingApproval { .. })
@@ -152,121 +164,111 @@ async fn readonly_write_and_full_access_delete_wait_for_precise_approval() {
         !readonly.service().broker.memory().roots().global.exists(),
         "approval must precede the first Vault write"
     );
-    let writer = readonly.additional_session(PermissionMode::FullAccess, TOOLS);
-    let batch=writer.admit(&[("memory.create",json!({"scope":"global","items":[{"path":"rules/safe.md","category":"rules","body":"# 临时测试记忆\n"}]}))]);
+    let mut writer = readonly.additional_session(PermissionMode::FullAccess, TOOLS);
+    let batch = writer.admit(&[(
+        "memory.create",
+        json!({"scope":"global","items":[{"body":"# 临时测试记忆\n"}]}),
+    )]);
     let call = batch.batch.calls[0].tool_call_id;
-    writer.execute(batch).await;
+    let id = batch.batch.tool_batch_id;
+    let group = writer.execute(batch).await;
+    writer.continue_after_tools(id, &group);
     let receipt = writer.output(call);
-    let delete = writer.additional_session(PermissionMode::FullAccess, TOOLS);
-    let batch=delete.admit(&[("memory.delete",json!({"scope":"global","items":[{"target":{"kind":"id","id":receipt["entries"][0]["id"]},"expected_hash":receipt["entries"][0]["hash"]}]}))]);
+    let batch = writer.admit(&[(
+        "memory.delete",
+        json!({"scope":"global","targets":[receipt["entries"][0]["reference"]]}),
+    )]);
     assert!(matches!(
-        delete.execute_rejecting(batch).await,
+        writer.execute_rejecting(batch).await,
         Some(BatchOutcome::AwaitingApproval { .. })
     ));
-    let vault = delete.service().broker.memory().roots().global.clone();
-    assert!(vault.join("rules/safe.md").is_file());
+    let vault = writer.service().broker.memory().roots().global.clone();
+    assert!(vault.join("experience/临时测试记忆.md").is_file());
 }
 
-/// DeepSeek once wrote `confidence: 1.0` and an `importance` outside 1–5.
-/// The `1.0` made admission refuse the call as an identity conflict and interrupted the whole
-/// turn; the wrong importance then came back as "check the arguments". Now the call is
-/// admitted, the model reads which rule it broke, and the corrected call writes the note.
 #[tokio::test]
-async fn an_integral_decimal_is_admitted_and_a_wrong_importance_says_what_to_fix() {
+async fn ordinary_decimal_confidence_survives_admission_and_bad_values_only_affect_one_field() {
     let f = Fixture::with_exposure(PermissionMode::WorkspaceReadWrite, TOOLS).await;
-    let note = |importance: u32| json!({"scope":"project","items":[{"path":"conventions/test-command.md","category":"convention","body":"# 测试命令\n\n`pnpm test`\n","importance":importance,"confidence":1.0,"recall_weight":1.0}]});
-    let batch = f
-        .admit_contending(&[("memory.create", note(128))])
-        .expect("admitted, not refused as an identity conflict");
-    let call = batch.batch.calls[0].tool_call_id;
+    let args = json!({"scope":"unknown","items":[
+        {"body":"# Test instructions","confidence":1.0},
+        {"body":"# Log instructions","confidence":"unreadable"},
+        {"body":"# Build instructions","confidence":128}
+    ]});
+    let batch = f.admit_contending(&[("memory.create", args)]).expect("admitted model call");
+    let id = batch.batch.calls[0].tool_call_id;
     f.execute(batch).await;
-    // The schema states the range, so the call is refused before it runs, naming the field.
-    let refused = failure_message(&f, call);
-    assert!(refused.contains("/items/0/importance") && refused.contains("<= 5"), "{refused}");
-    assert!(!f.root.join(".memories/conventions/test-command.md").exists());
-    let again = f.additional_session(PermissionMode::WorkspaceReadWrite, TOOLS);
-    let batch = again.admit(&[("memory.create", note(4))]);
-    let call = batch.batch.calls[0].tool_call_id;
-    again.execute(batch).await;
-    assert!(again.output(call)["entries"][0]["id"].is_string());
-    assert!(f.root.join(".memories/conventions/test-command.md").is_file());
+    let output = f.output(id);
+    assert_eq!(output["scope"], "project");
+    assert_eq!(output["entries"].as_array().expect("entries").len(), 3);
+    assert!(
+        output["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .all(|entry| entry["state"] == "applied")
+    );
+    let notices = output["notices"].to_string();
+    assert!(
+        notices.contains("Unrecognized scope")
+            && notices.contains("ignored invalid confidence")
+            && notices.contains("confidence clipped")
+    );
+    let note = std::fs::read_to_string(f.root.join(".memories/experience/Build instructions.md"))
+        .expect("saved note");
+    assert!(note.contains("confidence: 1"));
+    assert!(!note.contains("importance:") && !note.contains("recall_weight:"));
 }
 
-/// The model-visible message of a call that failed, or was refused before or as it ran.
-fn failure_message(f: &Fixture, id: ToolCallId) -> String {
-    let store = f.service().broker.lock().expect("journal");
-    let call = aura_persistence_v2::tool::execution::call(store.database.connection(), id)
-        .expect("the call");
-    match call.result.expect("a terminal result").outcome {
-        ToolResultOutcomeV1::Failed { error }
-        | ToolResultOutcomeV1::OperationRejected { error }
-        | ToolResultOutcomeV1::NotExecuted { error: Some(error), .. } => error.message.to_string(),
-        other => panic!("the call did not fail: {other:?}"),
-    }
-}
-
-/// A note changed since the model read it is a conflict to read again: the call wrote nothing,
-/// and it is recorded as that kind of refusal, not as a tool that is unavailable.
 #[tokio::test]
-async fn a_stale_expected_hash_is_a_conflict_that_wrote_nothing() {
-    let f = Fixture::with_exposure(PermissionMode::WorkspaceReadWrite, TOOLS).await;
-    let batch = f.admit(&[(
+async fn a_stale_conversation_number_displays_current_version_and_does_not_write() {
+    let mut f = Fixture::with_exposure(PermissionMode::WorkspaceReadWrite, TOOLS).await;
+    let create = f.admit(&[(
         "memory.create",
-        json!({"scope":"project","items":[{"path":"rules/a.md","category":"rules","body":"# 第一版
-"}]}),
+        json!({"scope":"project","items":[{"body":"# First edition"}]}),
     )]);
-    let call = batch.batch.calls[0].tool_call_id;
-    f.execute(batch).await;
-    let read = f.output(call)["entries"][0].clone();
-    let update = |body: &str| json!({"scope":"project","items":[{"target":{"kind":"id","id":read["id"]},"expected_hash":read["hash"],"body":body}]});
-    let first = f.additional_session(PermissionMode::WorkspaceReadWrite, TOOLS);
-    let batch = first.admit(&[(
+    let id = create.batch.calls[0].tool_call_id;
+    let batch = create.batch.tool_batch_id;
+    let group = f.execute(create).await;
+    f.continue_after_tools(batch, &group);
+    let reference = f.output(id)["entries"][0]["reference"].clone();
+    assert_eq!(reference, "n1");
+    let path = f.root.join(".memories/experience/First edition.md");
+    let original = std::fs::read_to_string(&path).expect("original Markdown");
+    std::fs::write(&path, original.replace("First edition", "Second edition"))
+        .expect("external rewrite");
+    let update = f.admit(&[(
         "memory.update",
-        update(
-            "# 第二版
-",
-        ),
+        json!({"scope":"project","items":[{"reference":reference,"body":"# Third edition"}]}),
     )]);
-    first.execute(batch).await;
-    let stale = f.additional_session(PermissionMode::WorkspaceReadWrite, TOOLS);
-    let batch = stale.admit(&[(
-        "memory.update",
-        update(
-            "# 第三版
-",
-        ),
-    )]);
-    let call = batch.batch.calls[0].tool_call_id;
-    stale.execute(batch).await;
-    let result = {
-        let store = stale.service().broker.lock().expect("journal");
-        aura_persistence_v2::tool::execution::call(store.database.connection(), call)
-            .expect("the call")
+    let id = update.batch.calls[0].tool_call_id;
+    let batch = update.batch.tool_batch_id;
+    let group = f.execute(update).await;
+    let receipt = f.output(id);
+    let entry = &receipt["entries"][0];
+    assert_eq!(entry["state"], "conflict", "{receipt}");
+    assert_eq!(entry["note"]["reference"], "n1");
+    assert!(
+        entry["note"]["note"]["body"]
+            .as_str()
+            .expect("replacement body")
+            .contains("Second edition")
+    );
+    {
+        let store = f.service().broker.lock().expect("journal");
+        let result = aura_persistence_v2::tool::execution::call(store.database.connection(), id)
+            .expect("call")
             .result
-            .expect("a terminal result")
-    };
-    let ToolResultOutcomeV1::OperationRejected { error } = &result.outcome else {
-        panic!("a refusal of its own kind: {:?}", result.outcome)
-    };
-    assert_eq!(error.code.as_str(), "memory.hash_conflict");
-    assert_eq!(error.category, aura_domain_common::ErrorCategory::Conflict);
-    assert_eq!(result.side_effect_state, SideEffectStateV1::NoEffect);
-    let note = std::fs::read_to_string(f.root.join(".memories/rules/a.md")).expect("the note");
-    assert!(note.contains("第二版") && !note.contains("第三版"), "{note}");
-}
-
-/// A category in another form comes back from the Vault itself, its rule named for the model
-/// instead of "check the arguments"; the schema only describes the form.
-#[tokio::test]
-async fn a_category_in_another_form_is_refused_with_its_rule_named() {
-    let f = Fixture::with_exposure(PermissionMode::WorkspaceReadWrite, TOOLS).await;
-    let batch = f.admit(&[(
-        "memory.create",
-        json!({"scope":"project","items":[{"path":"rules/a.md","category":"Rules With Spaces","body":"# 规则\n"}]}),
+            .expect("terminal result");
+        assert_eq!(result.side_effect_state, SideEffectStateV1::NoEffect);
+    }
+    let body = std::fs::read_to_string(&path).expect("unchanged note");
+    assert!(body.contains("Second edition") && !body.contains("Third edition"));
+    f.continue_after_tools(batch, &group);
+    let retry = f.admit(&[(
+        "memory.update",
+        json!({"scope":"project","items":[{"reference":reference,"body":"# Third edition"}]}),
     )]);
-    let call = batch.batch.calls[0].tool_call_id;
-    f.execute(batch).await;
-    let refused = failure_message(&f, call);
-    assert!(refused.contains("category must be 1 to 64 lowercase"), "{refused}");
-    assert!(!refused.contains('\\') && !refused.contains("C:"), "no local path: {refused}");
+    let id = retry.batch.calls[0].tool_call_id;
+    f.execute(retry).await;
+    assert_eq!(f.output(id)["entries"][0]["state"], "applied");
 }

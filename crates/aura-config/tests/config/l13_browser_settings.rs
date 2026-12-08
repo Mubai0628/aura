@@ -1,4 +1,4 @@
-//! 设置 → 网络与浏览器. The browser switch (default on), the sites a ReadOnly session opens
+//! 设置 → 高级功能. The browser switch (default on), the sites a ReadOnly session opens
 //! without asking, the sites never loaded, and the debugging switch (default off). Rules are
 //! saved in their canonical form; a file Aura cannot trust never reads as the defaults, whose
 //! empty block list would unblock what the user blocked.

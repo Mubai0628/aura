@@ -1,7 +1,15 @@
 import type { ShellExecutionView } from '@aura/contracts/generated';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { failedAction } from './agent-session/failure-text';
+import { AppIcon } from './app-icons';
+import { plainPath } from './plain-path';
+import { PaneBar } from './right-workspace/Pane';
 import { processStopFailure } from './terminal/failure-words';
+import { ToolIcon } from './tool-icon';
+import { dayTime } from './ui/dates';
+import { Facts } from './ui/Mark';
+import { Stone } from './ui/Stone';
+import './terminal/process-panel.css';
 
 const labels: Record<ShellExecutionView['state'], string> = {
   waiting: '未完成 · 等待执行',
@@ -21,16 +29,31 @@ const backgroundLabels = {
 export function ShellExecutionDetails({
   sessionId,
   callId,
+  onClose,
 }: {
   sessionId: string;
   callId: string;
+  onClose?: (() => void) | undefined;
 }) {
   return (
-    <ShellExecutionRecord key={`${sessionId}:${callId}`} sessionId={sessionId} callId={callId} />
+    <ShellExecutionRecord
+      callId={callId}
+      key={`${sessionId}:${callId}`}
+      sessionId={sessionId}
+      onClose={onClose}
+    />
   );
 }
 
-function ShellExecutionRecord({ sessionId, callId }: { sessionId: string; callId: string }) {
+function ShellExecutionRecord({
+  sessionId,
+  callId,
+  onClose,
+}: {
+  sessionId: string;
+  callId: string;
+  onClose: (() => void) | undefined;
+}) {
   const [view, setView] = useState<ShellExecutionView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -112,41 +135,63 @@ function ShellExecutionRecord({ sessionId, callId }: { sessionId: string; callId
   }
   const decode = (bytes: number[]) => new TextDecoder().decode(new Uint8Array(bytes));
   return (
-    <section className="shell-execution-details" aria-label="Shell 执行记录">
+    <section className="shell-record" aria-label="Shell 执行记录">
+      <PaneBar
+        name={
+          view
+            ? `${labels[view.state]}${
+                view.exit_code !== null && view.exit_code !== undefined
+                  ? ` · 退出码 ${view.exit_code}`
+                  : ''
+              }`
+            : '正在读取执行记录…'
+        }
+      >
+        <Stone busy={busy} disabled={busy} label="刷新状态" onClick={() => void query()}>
+          <AppIcon name="refresh" />
+        </Stone>
+        {view?.state === 'running' || view?.background === 'running' ? (
+          <Stone
+            disabled={busy}
+            label="停止本次托管进程"
+            tip="停止"
+            tone="danger"
+            onClick={() => void stop()}
+          >
+            <ToolIcon name="circle-slash" size={16} />
+          </Stone>
+        ) : null}
+        {onClose ? (
+          <Stone label="关闭输出记录" tip="关闭" onClick={onClose}>
+            <AppIcon name="close" />
+          </Stone>
+        ) : null}
+      </PaneBar>
+      {error ? <p role="alert">{error}</p> : null}
       {view ? (
         <>
-          <p>
-            {labels[view.state]}
-            {view.exit_code !== null && view.exit_code !== undefined
-              ? ` · 退出码 ${view.exit_code}`
-              : ''}
-          </p>
-          {view.background ? (
-            <p>
-              托管后台进程：{backgroundLabels[view.background]}。任务结束后可继续运行，退出 Aura
-              时停止。
-            </p>
-          ) : null}
           {view.diagnostic ? <p>{view.diagnostic}</p> : null}
-          <dl>
-            <dt>工作目录</dt>
-            <dd>{view.command.working_directory}</dd>
-            <dt>执行环境</dt>
-            <dd>
-              {view.command.shell} · {view.environment_version}
-            </dd>
-            <dt>开始时间</dt>
-            <dd>{view.started_at ?? '尚未取得启动记录'}</dd>
-            <dt>直接执行结束</dt>
-            <dd>{view.finished_at ?? '尚未取得结束记录'}</dd>
-          </dl>
+          <Facts
+            facts={[
+              [
+                '后台进程',
+                view.background
+                  ? `${backgroundLabels[view.background]}，任务结束后可继续运行，退出 Aura 时停止`
+                  : undefined,
+              ],
+              ['工作目录', <code key="folder">{plainPath(view.command.working_directory)}</code>],
+              ['环境', `${view.command.shell} · ${view.environment_version}`],
+              ['开始', view.started_at ? dayTime(view.started_at) : '没有启动记录'],
+              ['结束', view.finished_at ? dayTime(view.finished_at) : '没有结束记录'],
+            ]}
+          />
           <details>
             <summary>原始命令与输入</summary>
             <pre>{JSON.stringify(view.original_input, null, 2)}</pre>
           </details>
           {view.submitted_script ? (
             <details>
-              <summary>实际提交的脚本快照</summary>
+              <summary>实际提交的脚本</summary>
               <pre>{view.submitted_script}</pre>
             </details>
           ) : null}
@@ -154,25 +199,19 @@ function ShellExecutionRecord({ sessionId, callId }: { sessionId: string; callId
           <pre>{decode(view.stdout) || '（无输出）'}</pre>
           <h4>标准错误</h4>
           <pre>{decode(view.stderr) || '（无输出）'}</pre>
-          {view.output_truncated ? <p>输出达到保留上限，超出部分未保存。</p> : null}
+          {view.output_truncated ? <p>输出达到保留上限，超出部分未保存</p> : null}
           {view.stdout_next || view.stderr_next ? (
-            <button type="button" disabled={busy} onClick={() => void query()}>
-              读取更多已保存输出
-            </button>
-          ) : null}
-          {view.state === 'running' || view.background === 'running' ? (
-            <button type="button" disabled={busy} onClick={() => void stop()}>
-              停止本次托管进程
+            <button
+              className="button is-small"
+              disabled={busy}
+              type="button"
+              onClick={() => void query()}
+            >
+              读取更多输出
             </button>
           ) : null}
         </>
-      ) : (
-        <p>正在读取执行记录…</p>
-      )}
-      <button type="button" disabled={busy} onClick={() => void query()}>
-        {busy ? '读取中…' : '刷新状态'}
-      </button>
-      {error ? <p role="alert">{error}</p> : null}
+      ) : null}
     </section>
   );
 }

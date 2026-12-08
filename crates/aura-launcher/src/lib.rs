@@ -273,12 +273,22 @@ fn back_up_data(
 
 /// Clears what older versions wrote into the execution store and nothing reads, before the desktop
 /// opens it (`data_slimming`). The outcome is logged; a failed run never keeps Aura from starting.
-fn slim_data(data_root: &Path, version_directory: &Path, log: &Path) -> Result<()> {
+fn slim_data(
+    data_root: &Path,
+    version_directory: &Path,
+    first_start: bool,
+    log: &Path,
+) -> Result<()> {
     let started = std::time::Instant::now();
     let outcome = aura_pixel_window::with_progress_window(
         |progress| recovery::progress_page("正在整理数据", progress),
         |progress| {
-            data_slimming::run(&version_directory.join("aura-core.exe"), data_root, progress)
+            data_slimming::run(
+                &version_directory.join("aura-core.exe"),
+                data_root,
+                first_start,
+                progress,
+            )
         },
     );
     let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -414,7 +424,8 @@ pub fn run_launcher() -> Result<()> {
         // Slimmed before the copy, so the copy kept until the next version is the slimmed store.
         // The slimming changes no structure; the version's Core migrates the store after the copy.
         if data_slimming::owed(&data_root, version, launch.trial) {
-            slim_data(&data_root, &selection.version_directory, &launcher_log)?;
+            let first_start = launch.trial && newer(version, &state.active);
+            slim_data(&data_root, &selection.version_directory, first_start, &launcher_log)?;
         }
         if launch.trial
             && !back_up_data(

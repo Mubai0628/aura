@@ -1,7 +1,7 @@
 //! Memory has no process/network/credential access. Its roots are process-owned;
 //! the file layer checks final paths, identities, links and expected hashes.
 use super::*;
-use aura_memory::{MemoryScope, MemoryWorkspace};
+use aura_memory::{MemoryDocument, MemoryMetadata, MemoryScope, MemoryWorkspace};
 use serde_json::{Value, json};
 pub(super) const BACKEND_ID: &str = "memory-vault-broker-v1";
 
@@ -62,7 +62,7 @@ fn resolved(
 ) -> anyhow::Result<(ResourceDescriptor, Value)> {
     let workspace = workspace(service, snapshot)?;
     let memory = service.journal.memory();
-    let scope = memory.tool_scope(kind, input, &workspace)?;
+    let scope = memory.tool_scope_for_session(kind, input, &workspace, snapshot.session_id)?;
     let vault = memory.vault(scope, &workspace)?;
     let resource = ResourceDescriptor::MemoryVault {
         scope: match scope {
@@ -73,23 +73,27 @@ fn resolved(
         },
         vault_identity: ContentHash::new(ContentHashAlgorithm::Blake3, vault.identity())?,
     };
-    let titles = titles(&vault, kind, input);
+    let titles = titles(memory, &vault, snapshot.session_id, kind, input);
     Ok((resource, json!({"scope":scope,"input":input,"titles":titles})))
 }
-fn titles(vault: &aura_memory::Vault, kind: &str, input: &Value) -> Vec<String> {
+fn titles(
+    memory: &aura_memory::MemoryService,
+    vault: &aura_memory::Vault,
+    session: SessionId,
+    kind: &str,
+    input: &Value,
+) -> Vec<String> {
     if kind == "memory.create" {
         return input["items"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|i| i["body"].as_str())
-            .map(|s| {
-                s.lines()
-                    .find_map(|l| l.trim().strip_prefix("# "))
-                    .unwrap_or("未命名记忆")
-                    .chars()
-                    .take(200)
-                    .collect()
+            .map(|body| {
+                aura_memory::shown_title(&MemoryDocument {
+                    metadata: MemoryMetadata::new(MemoryScope::Project, String::new()),
+                    body: body.into(),
+                })
             })
             .filter(|title: &String| {
                 aura_network_control::SecretScanner.scan_text("memory.title", title).is_ok()
@@ -101,13 +105,21 @@ fn titles(vault: &aura_memory::Vault, kind: &str, input: &Value) -> Vec<String> 
         targets.push(input["target"].clone());
     }
     for item in input["items"].as_array().into_iter().flatten() {
-        targets.push(item["target"].clone());
+        targets.push(item.clone());
     }
     for item in input["targets"].as_array().into_iter().flatten() {
         targets.push(item.clone());
     }
     let mut result = vec![];
     for target in targets {
+        if let Some(reference) = target.as_str().or_else(|| target["reference"].as_str()) {
+            if let Ok(title) = memory.memory_number_title(vault, session, reference)
+                && aura_network_control::SecretScanner.scan_text("memory.title", &title).is_ok()
+            {
+                result.push(title);
+            }
+            continue;
+        }
         let read = if let Some(id) = target["id"].as_str().and_then(|id| id.parse().ok()) {
             vault.read_id(id)
         } else if let Some(path) =
@@ -118,7 +130,7 @@ fn titles(vault: &aura_memory::Vault, kind: &str, input: &Value) -> Vec<String> 
             continue;
         };
         if let Ok(read) = read {
-            let title = read.note.title();
+            let title = aura_memory::shown_title(&read.note);
             if aura_network_control::SecretScanner.scan_text("memory.title", &title).is_ok() {
                 result.push(title);
             }
@@ -192,7 +204,7 @@ pub(super) async fn invoke(
                     )?.map(|session| session.title),
                 };
                 entered_write = write;
-                let value = service.journal.memory().invoke(
+                let value = service.journal.memory().invoke_native(
                     &call.operation.content.action_kind, &call.operation.content.action["input"],
                     &workspace(&service, &call.snapshot)?, &actor,
                 )?;
@@ -208,7 +220,7 @@ pub(super) async fn invoke(
             ))
         });
         let side_effect = if uncertain { SideEffectStateV1::Unknown }
-            else if write && result.is_ok() { SideEffectStateV1::FullyApplied }
+            else if let Ok(value) = &result && write { applied_effect(value) }
             else { SideEffectStateV1::NoEffect };
         let (kind, input) = (call.operation.content.action_kind.as_str(), &call.operation.content.action["input"]);
         let evidence = BrokerEvidence {
@@ -226,6 +238,18 @@ pub(super) async fn invoke(
             else { crate::broker::CompletionVerdict::Failed };
         service.journal.complete(&request, evidence, verdict)
     }).await?
+}
+
+fn applied_effect(value: &Value) -> SideEffectStateV1 {
+    let Some(entries) = value.get("entries").and_then(Value::as_array) else {
+        // Repair/apply returns a single receipt after the operation has committed.
+        return SideEffectStateV1::FullyApplied;
+    };
+    match entries.iter().filter(|row| row["state"] == "applied").count() {
+        0 => SideEffectStateV1::NoEffect,
+        n if n == entries.len() => SideEffectStateV1::FullyApplied,
+        _ => SideEffectStateV1::PartiallyApplied,
+    }
 }
 
 /// What the model reads when a memory call fails: the rule the call broke, so it can correct
@@ -369,13 +393,14 @@ fn input_problem(tool: &str, input: &Value) -> Option<String> {
     }
     let problem = match tool {
         "memory.search" => misfit::<MemorySearchInput>(input),
-        "memory.read" => misfit::<MemoryReadInput>(input),
+        "memory.read" => misfit::<NativeMemoryReadInput>(input),
         "memory.list_recent" => misfit::<MemoryRecentInput>(input),
-        "memory.create" => misfit::<MemoryCreateInput>(input),
-        "memory.update" => misfit::<MemoryUpdateInput>(input),
+        "memory.create" => misfit::<NativeMemoryCreateInput>(input),
+        "memory.update" => misfit::<NativeMemoryUpdateInput>(input),
         "memory.link" => misfit::<MemoryLinkInput>(input),
-        "memory.forget" | "memory.archive" => misfit::<MemoryStateInput>(input),
-        "memory.delete" => misfit::<MemoryDeleteInput>(input),
+        "memory.forget" | "memory.archive" | "memory.delete" => {
+            misfit::<NativeMemoryTargets>(input)
+        }
         "memory.validate" => misfit::<MemoryScopeInput>(input),
         "memory.repair" => misfit::<MemoryRepairInput>(input),
         _ => None,
@@ -411,7 +436,7 @@ mod tests {
 
     #[test]
     fn arguments_that_do_not_fit_name_what_did_not_fit() {
-        let input = json!({"scope": "project", "items": [{"path": "rules/a.md"}]});
+        let input = json!({"scope": "project", "items": [{}]});
         let text = said(E::Invalid("memory tool input"), "memory.create", &input, false);
         assert!(
             text.starts_with("memory.invalid_input: the arguments for memory.create do not fit"),
@@ -440,5 +465,41 @@ mod tests {
         assert!(!text.contains('\\') && !text.contains("C:"), "{text}");
         let own = anyhow::anyhow!(VAULT_CHANGED);
         assert_eq!(model_message(&own, "memory.read", &Value::Null, false), VAULT_CHANGED);
+    }
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::*;
+    use aura_memory::{MemoryService, MemoryWrite, VaultRoots, WriteActor};
+
+    /// A call's row and its approval name a note as the memory page does.
+    #[test]
+    fn a_note_without_a_heading_is_named_by_its_first_sentence() {
+        let temp = tempfile::tempdir().expect("isolated Vault");
+        let memory = MemoryService::new(VaultRoots::new(
+            temp.path().join("notes"),
+            temp.path().join("index"),
+        ));
+        let vault = memory.global_vault().expect("fixture Vault");
+        let session = SessionId::new();
+        let body = "灯罩统一用布面。每季度换一次。";
+        let create = json!({"items":[{"body": body}, {"body": "# 灯带\n正文"}]});
+        assert_eq!(
+            titles(&memory, &vault, session, "memory.create", &create),
+            ["灯罩统一用布面", "灯带"]
+        );
+        let metadata = MemoryMetadata::new(MemoryScope::Global, "experience".into());
+        let id = metadata.id;
+        let note = MemoryWrite {
+            path: WorkspacePath::parse("lamp.md").expect("relative path"),
+            note: MemoryDocument { metadata, body: body.into() },
+            expected_hash: None,
+        };
+        vault.write(&[note], &WriteActor::default()).expect("seed");
+        for target in [json!({"id": id}), json!({"path": "lamp.md"})] {
+            let read = json!({ "target": target });
+            assert_eq!(titles(&memory, &vault, session, "memory.read", &read), ["灯罩统一用布面"]);
+        }
     }
 }

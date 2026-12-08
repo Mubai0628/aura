@@ -13,7 +13,7 @@ use aura_domain_common::{MutationJournalId, UtcTimestamp};
 use aura_tool_domain::{
     ConformanceDraftRevisionRefV1, ToolLongOperationRefV1, ToolLongOperationStateV1,
 };
-use rusqlite::{Connection, OptionalExtension, Transaction, backup::Backup, params};
+use rusqlite::{Connection, Transaction, backup::Backup};
 
 use crate::{
     MigrationRecoveryRequired, PersistenceError,
@@ -101,20 +101,7 @@ ALTER TABLE workspace_catalog_entries ADD COLUMN volume_serial TEXT;
 ALTER TABLE workspace_catalog_entries ADD COLUMN file_id TEXT;
 "#;
 
-/// Indexable `(workspace, path) → FTS rowid` map for the workspace text index.
-///
-/// `workspace_content_fts` declares `workspace_id` and `relative_path` as FTS5
-/// `UNINDEXED` columns, so `DELETE ... WHERE workspace_id=?1 AND relative_path=?2`
-/// has no index to use: the real plan is `SCAN workspace_content_fts VIRTUAL TABLE
-/// INDEX 0:`, and one incremental batch that touches N paths scans the whole index N
-/// times. This table gives every indexed path exactly one rowid, so the same delete
-/// becomes a primary-key lookup. It is derived state: the maps can always be rebuilt
-/// from `workspace_catalog_entries` plus the text each entry stores in FTS.
-///
-/// `needs_reindex` marks a path whose text could not be adopted during the migration —
-/// because several rows existed for it and the text index carries no digest that could
-/// say which was current. The text rows are dropped for such a path and `PathCatalog`
-/// re-reads it from the file, so a repair is a re-derivation rather than a guess.
+/// Legacy rowid map. Its shape remains available for downgrade and offline cleanup.
 const WORKSPACE_CONTENT_INDEX_SCHEMA: &str = r#"
 CREATE TABLE workspace_content_index (
     workspace_id TEXT NOT NULL,
@@ -3949,6 +3936,7 @@ pub(crate) fn open_and_migrate(
     }
     crate::connection_settings::configure_writer(&connection)?;
     if current == LATEST_SCHEMA_VERSION {
+        crate::projection_retention::ensure_key_index(&connection)?;
         return Ok(MigrationResult::Ready(connection));
     }
 
@@ -3968,6 +3956,7 @@ pub(crate) fn open_and_migrate(
         drop(connection);
         return recovery_after_failure(database_path, backup_path, error.to_string());
     }
+    crate::projection_retention::ensure_key_index(&connection)?;
     Ok(MigrationResult::Ready(connection))
 }
 
@@ -4771,7 +4760,6 @@ fn apply_migrations_through(
     }
     if current < 45 && target >= 45 {
         transaction.execute_batch(WORKSPACE_CONTENT_INDEX_SCHEMA)?;
-        backfill_workspace_content_index(&transaction)?;
         if fault == Some(MigrationFaultPoint::DuringMigration) && current >= 44 {
             transaction
                 .execute_batch("THIS IS AN INJECTED INVALID WORKSPACE CONTENT INDEX MIGRATION")?;
@@ -4839,87 +4827,6 @@ fn apply_migrations_through(
     }
     final_migrations::apply(&transaction, current, target, fault)?;
     transaction.commit()?;
-    Ok(())
-}
-
-/// Fills the `(workspace, path) → FTS rowid` map from the text index an older database
-/// already holds.
-///
-/// The map turns a per-path text delete from a full index scan into one primary-key
-/// lookup, so every text row that is still correct has to end up in it. The hard part is
-/// deciding which row *is* correct when a path has more than one: an older database can
-/// hold both an old and a current generation of the same file, because the delete path
-/// that was supposed to remove the old one scanned the whole index and could miss it.
-/// Picking the lowest rowid — or the highest — would delete real text on a coin flip,
-/// and the text index carries no digest of the file's bytes that could settle it.
-///
-/// So no row is chosen by position:
-///
-/// * **one row for the path**: the old delete-then-insert path kept at most one row per
-///   path at a time, so a lone row is the current one and is adopted as-is;
-/// * **more than one row**: the current one cannot be identified from the rowid or from
-///   the text alone. Every row is dropped and the path is recorded as needing a rebuild,
-///   so the text is re-derived from the file rather than guessed. A wrong guess here
-///   would be invisible — the map would carry the catalog's digest over someone else's
-///   text and report the path as indexed;
-/// * **a path the entry table no longer holds**: the text is unreachable, so it goes.
-///
-/// The rebuild is not this migration's job: it re-reads files, and a migration may not
-/// touch the filesystem. [`crate::workspace::PersistenceCoordinator::workspace_content_rebuild_paths`]
-/// reports the marked paths, and `PathCatalog::open` re-reads exactly those.
-fn backfill_workspace_content_index(transaction: &Transaction<'_>) -> Result<(), PersistenceError> {
-    let rows = {
-        let mut statement = transaction
-            .prepare("SELECT rowid, workspace_id, relative_path FROM workspace_content_fts")?;
-        statement
-            .query_map([], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    let mut by_path = std::collections::BTreeMap::<(String, String), Vec<i64>>::new();
-    let mut unaddressable = Vec::new();
-    for (rowid, workspace_id, relative_path) in rows {
-        if relative_path.is_empty() || workspace_id.is_empty() {
-            unaddressable.push(rowid);
-            continue;
-        }
-        by_path.entry((workspace_id, relative_path)).or_default().push(rowid);
-    }
-    for rowid in unaddressable {
-        transaction.execute("DELETE FROM workspace_content_fts WHERE rowid=?1", [rowid])?;
-    }
-
-    let mut catalog = transaction.prepare(
-        "SELECT 1 FROM workspace_catalog_entries WHERE workspace_id=?1 AND relative_path=?2",
-    )?;
-    let mut store = transaction.prepare(
-        "INSERT INTO workspace_content_index(
-            workspace_id, relative_path, fts_rowid, content_hash, needs_reindex
-         ) VALUES (?1, ?2, ?3, NULL, ?4)",
-    )?;
-    for ((workspace_id, relative_path), rowids) in by_path {
-        let known = catalog
-            .query_row(params![workspace_id, relative_path], |_| Ok(()))
-            .optional()?
-            .is_some();
-        if !known {
-            for rowid in rowids {
-                transaction.execute("DELETE FROM workspace_content_fts WHERE rowid=?1", [rowid])?;
-            }
-            continue;
-        }
-        if let [rowid] = rowids.as_slice() {
-            store.execute(params![workspace_id, relative_path, rowid, 0])?;
-            continue;
-        }
-        for rowid in rowids {
-            transaction.execute("DELETE FROM workspace_content_fts WHERE rowid=?1", [rowid])?;
-        }
-        store.execute(params![workspace_id, relative_path, None::<i64>, 1])?;
-    }
-    drop(store);
-    drop(catalog);
     Ok(())
 }
 
@@ -5836,7 +5743,6 @@ mod tests {
                 ],
             )
             .expect("seed legacy discovery");
-
         let operation_context = TransportOperationContext::ModelDiscovery { discovery_run_id };
         let attempt = TransportAttemptRecord {
             id: attempt_id,
@@ -5844,6 +5750,7 @@ mod tests {
             attempt_kind: TransportAttemptKind::Initial,
             client_request_id: NetworkRequestId::new().to_string(),
             provider_request_id: None,
+            returned_model: None,
             endpoint_id,
             endpoint_fingerprint,
             request_evidence: ProviderRequestEvidence {
@@ -6549,17 +6456,10 @@ mod tests {
         }
     }
 
-    /// An older database whose text index exists but has no rowid map.
-    ///
-    /// The map is what makes a per-path text delete a lookup instead of a scan, so an
-    /// upgraded database has to have one for every text row it already holds. What it
-    /// must *not* do is decide which of several rows for one path is the current text:
-    /// the text index stores no digest of the file's bytes, so neither the rowid nor the
-    /// text itself can settle it. This test pins the honest answer — a lone row is
-    /// adopted, an ambiguous path is marked for a rebuild — and pins that no digest is
-    /// ever written for text that was not verified.
+    /// An older database whose text index exists but has no rowid map: the upgrade keeps the
+    /// catalog and file facts and adds no map rows, because nothing reads the text any more.
     #[test]
-    fn a_version_forty_four_database_gains_a_complete_text_rowid_map() {
+    fn a_version_forty_four_database_keeps_catalog_facts_without_backfilling_workspace_text() {
         let directory = tempdir().expect("temp directory");
         let path = directory.path().join("aura.db");
         seed_database_at_version(&path, 44);
@@ -6653,84 +6553,20 @@ mod tests {
             LATEST_SCHEMA_VERSION
         );
 
-        let rows = {
-            let mut statement = connection
-                .prepare(
-                    "SELECT relative_path, content_hash, fts_rowid, needs_reindex
-                     FROM workspace_content_index
-                     WHERE workspace_id=?1 ORDER BY relative_path",
-                )
-                .expect("statement");
-            statement
-                .query_map([&workspace_id], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, Option<i64>>(2)?,
-                        row.get::<_, i64>(3)?,
-                    ))
-                })
-                .expect("rows")
-                .collect::<Result<Vec<_>, _>>()
-                .expect("rows")
-        };
-        // A path with one text row keeps it. A path with two cannot be settled from the
-        // rowid or the text alone, so its text is dropped and the path is marked for a
-        // rebuild — the digest column stays empty rather than borrowing the catalog's.
-        assert_eq!(
-            rows.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
-            vec!["duplicated.txt", "kept.txt"],
-            "the map must hold every path whose entry still exists, and only those"
-        );
-        let duplicate = rows.iter().find(|row| row.0 == "duplicated.txt").expect("marked path");
-        assert_eq!(
-            duplicate.1, None,
-            "a digest may only be recorded for text that was verified, and these rows were \
-             never verified"
-        );
-        assert_eq!(duplicate.2, None, "the dropped rows must not be addressed");
-        assert_eq!(duplicate.3, 1, "and the path must be marked for a rebuild");
-        let kept = rows.iter().find(|row| row.0 == "kept.txt").expect("kept path");
-        assert!(kept.2.is_some(), "a lone text row for a known path is adopted as-is");
-        assert_eq!(kept.3, 0);
-
-        let orphaned = connection
-            .query_row(
-                "SELECT COUNT(*) FROM workspace_content_fts AS text
-                 WHERE NOT EXISTS (
-                    SELECT 1 FROM workspace_content_index AS map WHERE map.fts_rowid = text.rowid
-                 )",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .expect("orphan count");
-        assert_eq!(
-            orphaned, 0,
-            "no text row may be left unreachable: a duplicate, or a row whose entry is gone, \
-             must be removed rather than orphaned"
-        );
-        let remaining = connection
-            .query_row(
-                "SELECT COUNT(*) FROM workspace_content_fts WHERE relative_path='duplicated.txt'",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .expect("duplicate count");
-        assert_eq!(
-            remaining, 0,
-            "neither generation of an unprovable path may survive: keeping either one would \
-             index bytes nobody checked"
-        );
-        // The marked path is what the catalog re-reads; the loader must be able to see it.
-        let rebuild = connection
-            .query_row(
-                "SELECT relative_path FROM workspace_content_index
-                 WHERE workspace_id=?1 AND needs_reindex=1",
-                [&workspace_id],
-                |row| row.get::<_, String>(0),
-            )
-            .expect("rebuild path");
-        assert_eq!(rebuild, "duplicated.txt");
+        let count = |sql| connection.query_row(sql, [], |row| row.get::<_, i64>(0));
+        assert_eq!(count("SELECT COUNT(*) FROM workspace_content_index").expect("rowids"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM workspace_catalog_entries").expect("catalog"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM workspace_content_fts").expect("old text"), 4);
+        drop(connection);
+        crate::slimming::slim(&path, directory.path(), &|_| Ok(u64::MAX / 4), &mut |_| {
+            std::ops::ControlFlow::Continue(())
+        })
+        .expect("retire old text");
+        let connection = Connection::open(&path).expect("open after maintenance");
+        let remaining: i64 = connection
+            .query_row("SELECT COUNT(*) FROM workspace_content_fts", [], |row| row.get(0))
+            .expect("old text");
+        assert_eq!(remaining, 0);
     }
 
     #[test]

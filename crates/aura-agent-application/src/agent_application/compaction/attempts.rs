@@ -55,6 +55,7 @@ impl CompactionAttemptFactory for Execution {
             .await;
             built.map_err(|error| CompactionExecutionFailure {
                 code: error.to_string(),
+                reason: None,
                 retryable: false,
                 side_effect_unknown: false,
             })

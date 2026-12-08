@@ -1,7 +1,7 @@
 .aura-switch {
   flex-shrink: 0;
-  width: 34px;
-  height: 18px;
+  width: var(--switch-w, 34px);
+  height: var(--switch-h, 18px);
   padding: 2px;
   border: 1px solid var(--control-line);
   border-radius: var(--radius-pill);
@@ -21,15 +21,15 @@
 }
 .aura-switch-thumb {
   display: block;
-  width: 12px;
-  height: 12px;
+  width: calc(var(--switch-h, 18px) - 6px);
+  height: calc(var(--switch-h, 18px) - 6px);
   border-radius: var(--radius-round);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--control-line);
 }
 .aura-switch-thumb[data-state='checked'] {
   box-shadow: none;
-  transform: translateX(16px);
+  transform: translateX(calc(var(--switch-w, 34px) - var(--switch-h, 18px)));
 }
 /* A value still being read: an empty track, so the thumb first appears where the value puts it. */
 .aura-switch:not([data-state]) .aura-switch-thumb {

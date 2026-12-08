@@ -1,13 +1,10 @@
 import type { ExecutionApprovalView } from '@aura/contracts/generated';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import {
-  externalCapabilities,
-  externalTargets,
-  workspaceCapabilities,
-  workspaceTargets,
-} from './approval-facts';
+import { externalCapabilities, externalTargets, workspaceTargets } from './approval-facts';
 import { ApprovalPanel } from './ApprovalPanel';
+import { approvalDetails } from './approval-test';
 
 /**
  * The approval the panel reads, exactly as Core freezes it: the external object it
@@ -55,12 +52,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-/** The deadline reads as the user's local time; the exact instant stays on the element. */
+/** The deadline reads as the user's local time beside the answers; the exact instant stays on the
+ * element. */
 function deadlineShown() {
-  const time = document.querySelector('.agent-approval time');
+  const time = document.querySelector('.dock-card-answers time');
   expect(time?.getAttribute('datetime')).toBe('2026-09-25T00:05:00Z');
   expect(time?.textContent).not.toContain('T00:05');
-  expect(time?.parentElement?.textContent).toMatch(/^请在 .+ 前确认/u);
+  expect(time?.parentElement?.textContent).toMatch(/ 前有效$/u);
 }
 
 const directory = {
@@ -104,6 +102,12 @@ test('a protected location is named as such, not as an ordinary file', () => {
   expect(targets).toEqual([
     { display: 'C:\\Users\\review\\.ssh', scope: '敏感数据位置', kind: 'sensitive' },
   ]);
+});
+
+test('a target reads as Windows writes it, without the long-path prefix', () => {
+  const long = { ...file, canonical_path: { display: String.raw`\\?\C:\outside\a.txt` } };
+  const targets = externalTargets(view([long], ['external_file_read']) as never);
+  expect(targets[0]?.display).toBe(String.raw`C:\outside\a.txt`);
 });
 
 test('only the external capabilities the operation asked for are named', () => {
@@ -155,15 +159,11 @@ const workspaceFile = {
  * The counter-example this guards is the one the change could have introduced: an approval
  * that offers `allow_session` while naming only an internal spelling the user cannot judge.
  */
-test('a workspace approval names its target and capability in the user words', () => {
+test('a workspace approval names its target in the user words', () => {
   expect(workspaceTargets(view([workspaceFile], ['workspace_file_write']) as never)).toEqual([
-    { display: 'notes/denied.txt', scope: '工作区内该目标' },
+    { display: 'notes/denied.txt', scope: '' },
   ]);
-  expect(workspaceCapabilities(view([workspaceFile], ['workspace_file_write']) as never)).toEqual([
-    '改写工作区文件',
-  ]);
-  // An external capability is not reported as a workspace one, and the root is the workspace.
-  expect(workspaceCapabilities(view([directory], ['external_file_write']) as never)).toEqual([]);
+  // The root is the workspace.
   expect(
     workspaceTargets(
       view(
@@ -188,75 +188,85 @@ test('the panel renders a workspace approval as a real request, not a JSON blob'
     },
   });
   render(<ApprovalPanel sessionId="session" approvalId="apr_1" onChanged={() => {}} />);
-  expect(await screen.findByText(/notes\/denied\.txt/)).toBeTruthy();
-  expect(screen.getByText(/工作区内该目标/)).toBeTruthy();
-  expect(screen.getByText('改写工作区文件')).toBeTruthy();
+  expect((await screen.findByText('notes/denied.txt')).tagName).toBe('CODE');
   deadlineShown();
-  expect(screen.getByText(/工作区目标/)).toBeTruthy();
-  expect(screen.getByText('默认权限模式')).toBeTruthy();
+  const facts = await approvalDetails();
+  expect(facts.目标).toBe('notes/denied.txt');
+  expect(facts.能力).toBe('修改工作区文件');
+  expect(facts.本会话允许).toBeUndefined();
 });
 
 test('S06 F1 file Session consent describes persistence and the full write scope', async () => {
-  Object.assign(window.aura.v1, {
-    getAgentApproval: async () => ({
-      ok: true,
-      value: view([workspaceFile], ['workspace_file_write']),
-    }),
-  });
+  const value = view([workspaceFile], ['workspace_file_write']);
+  value.approval.allowed_decisions = ['allow_once', 'allow_session', 'deny'];
+  Object.assign(window.aura.v1, { getAgentApproval: async () => ({ ok: true, value }) });
   render(<ApprovalPanel sessionId="session" approvalId="apr_1" onChanged={() => {}} />);
-  expect(await screen.findByText(/模式变化和 Core 重启后仍有效/)).toBeTruthy();
-  expect(screen.getByText(/覆盖、删除和重命名/)).toBeTruthy();
-  expect(screen.getByText(/目标对象被替换须重新批准/)).toBeTruthy();
-  expect(
-    screen.getByText(/在 Aura 编辑器中保存不会使批准失效；被其他程序替换时须重新批准/),
-  ).toBeTruthy();
+  const { 本会话允许: covers } = await approvalDetails();
+  expect(covers).toContain('重启和换权限后仍有效');
+  expect(covers).toContain('新建、覆盖、删除和改名');
+  expect(covers).toContain('被其他程序替换后要重新批准');
+  expect(covers).toContain('在 Aura 编辑器里保存不影响');
+  expect(covers).toContain('不含联网');
 });
 
 test('S07 a download asking only for network does not promise a file session answer', async () => {
   const value = view([workspaceFile], ['ordinary_network', 'workspace_file_create']);
   Object.assign(value, { requested_capabilities: ['ordinary_network'] });
+  value.approval.allowed_decisions = ['allow_once', 'allow_session', 'deny'];
   Object.assign(value.operation.content, {
     action_kind: 'http.download',
     action: { url: 'http://127.0.0.1:8080/file', path: 'notes/denied.txt' },
   });
   Object.assign(window.aura.v1, { getAgentApproval: async () => ({ ok: true, value }) });
   render(<ApprovalPanel sessionId="session" approvalId="apr_1" onChanged={() => {}} />);
-  expect(await screen.findByText(/覆盖本会话普通网络工具的全部目标/)).toBeTruthy();
-  expect(screen.queryByText(/模式变化和 Core 重启后仍有效/)).toBeNull();
-  expect(screen.queryByText(/只覆盖这一类操作/)).toBeNull();
+  const facts = await approvalDetails();
+  expect(facts.本会话允许).toContain('普通网络工具的所有网站');
+  expect(facts.本会话允许).not.toContain('改名');
 });
 
-test('the model explains first; technical facts wait under 查看详情; the answers stay in view', async () => {
-  const explained = view([], []) as unknown as {
-    operation: { content: Record<string, unknown> };
-  };
+test('one line says what, on what and why; the rest waits behind 详情', async () => {
+  const explained = view(
+    [workspaceFile, { ...workspaceFile, canonical_relative_path: 'b.txt' }],
+    ['workspace_file_write'],
+  ) as unknown as { operation: { content: Record<string, unknown> } };
   explained.operation.content.purpose = '写入项目说明';
-  Object.defineProperty(window, 'aura', {
-    configurable: true,
-    value: {
-      v1: {
-        getAgentApproval: async () => ({ ok: true, value: explained }),
-        resolveAgentApproval: async () => ({ ok: true, value: {} }),
-      },
-    },
+  explained.operation.content.action_kind = 'fs.write';
+  Object.assign(window.aura.v1, {
+    getAgentApproval: async () => ({ ok: true, value: explained }),
   });
   render(<ApprovalPanel sessionId="session" approvalId="apr_1" onChanged={() => {}} />);
   const purpose = await screen.findByText('写入项目说明');
-  expect(purpose.closest('.agent-approval-purpose')).toBeTruthy();
-  const details = screen.getByText('默认权限模式').closest('details');
-  expect(details?.querySelector('summary')?.textContent).toBe('查看详情');
-  expect(details?.open).toBe(false);
-  // The call's arguments are on its fact panels, never as a JSON dump.
-  expect(details?.textContent).not.toContain('"path"');
-  // Only the model's explanation is in view; the lifetime and what an answer covers are
-  // under 查看详情 too, and the header names the action in words, not by its code.
-  const body = document.querySelector('.agent-approval-body');
-  expect([...(body?.children ?? [])].map((child) => child.tagName)).toEqual(['P', 'DETAILS']);
-  expect(details?.contains(document.querySelector('.agent-approval time'))).toBe(true);
-  expect(details?.contains(screen.getByText(/这类操作每次都会询问/u))).toBe(true);
-  expect(document.querySelector('.agent-approval-kind')?.textContent).toBe('列出目录');
-  const actions = document.querySelector('.agent-approval-actions');
-  expect(actions?.contains(screen.getByRole('button', { name: '仅此一次' }))).toBe(true);
+  const line = within(purpose.closest('header')!);
+  expect(line.getByText('写入文件')).toBeTruthy();
+  expect(line.getByText('notes/denied.txt')).toBeTruthy();
+  expect(line.getByText('等 2 个')).toBeTruthy();
+  expect(screen.queryByLabelText('审批详情')).toBeNull();
+  // The call's arguments are named facts, never a JSON dump.
+  const facts = await approvalDetails();
+  expect(Object.keys(facts)).toEqual(['目标', '能力', '执行', '隔离']);
+  await userEvent.click(screen.getByRole('button', { name: '详情', expanded: true }));
+  expect(screen.queryByLabelText('审批详情')).toBeNull();
   expect(screen.getByRole('button', { name: '仅此一次' }).className).toContain('is-primary');
   expect(screen.getByRole('button', { name: '拒绝' }).className).toContain('is-danger');
+});
+
+test('the line beside the answers says what the answer under the pointer covers', async () => {
+  const user = userEvent.setup();
+  const value = view([workspaceFile], ['workspace_file_write']);
+  value.approval.allowed_decisions = ['allow_once', 'allow_session', 'allow_workspace', 'deny'];
+  Object.assign(window.aura.v1, { getAgentApproval: async () => ({ ok: true, value }) });
+  render(<ApprovalPanel sessionId="session" approvalId="apr_1" onChanged={() => {}} />);
+  const says = async (name: string) => {
+    const answer = await screen.findByRole('button', { name });
+    await user.hover(answer);
+    const shown = document.querySelector('.approval-says .is-other')?.textContent;
+    expect(answer.getAttribute('aria-description')).toBe(shown);
+    return shown;
+  };
+  expect(await says('仅此一次')).toBe('只放行这一次');
+  expect(await says('本会话允许')).toBe('可新建、覆盖、删除、改名它，会话删除时失效');
+  expect(await says('本工作区允许')).toBe('同样的范围，本工作区的会话都适用');
+  expect(await says('拒绝')).toBe('不执行，模型会知道你拒绝了');
+  await user.unhover(screen.getByRole('button', { name: '拒绝' }));
+  expect(document.querySelector('.approval-says .is-other')).toBeNull();
 });

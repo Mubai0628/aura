@@ -1,14 +1,22 @@
 import { useState } from 'react';
 import type { HookEntryView, McpServerView } from '@aura/contracts/generated';
-import { HookInvocations } from '../hook-settings/HookInvocations';
-import { hookEventLabel, hookStateLabel, hookStateTone } from '../hook-settings/hook-labels';
-import { mcpStateLabel, mcpStateTone } from '../mcp-settings/mcp-labels';
+import { AppIcon } from '../app-icons';
 import type { SettingsSection } from '../app-shell-types';
+import { HookInvocations } from '../hook-settings/HookInvocations';
+import { hookEventLabel, hookMark } from '../hook-settings/hook-labels';
+import { mcpMark } from '../mcp-settings/mcp-labels';
+import { ToolIcon } from '../tool-icon';
+import { Item, Items } from '../ui/Items';
+import { Mark, type StateMark } from '../ui/Mark';
+import { GroupName } from '../ui/SettingsPage';
+import { Stone } from '../ui/Stone';
+
+// Nothing here is switched, so a stopped one says so in words.
+const OFF: StateMark = { label: '已停用' };
 
 /**
- * How what a plugin brings is running: each of its MCP servers with
- * its state, running instances and latest error, and each of its Hooks with its state and its
- * recent calls. The same facts the MCP and Hook pages show, gathered under the plugin.
+ * How what a plugin brings is running: each of its MCP servers with its state, running instances
+ * and latest error, and each of its Hooks with its state and its recent calls.
  */
 export function PluginRuntime({
   servers,
@@ -19,85 +27,67 @@ export function PluginRuntime({
   hooks: HookEntryView[];
   onOpenSection?: ((section: SettingsSection) => void) | undefined;
 }) {
-  // A Hook's calls are read only once its list is opened, as on the Hook page.
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  // The Hook whose calls are shown; they are read only then.
+  const [opened, setOpened] = useState<string>();
   if (!servers.length && !hooks.length) return null;
   return (
-    <section className="plugin-runtime" aria-label="运行情况">
-      <h4>运行情况</h4>
-      {servers.length ? (
-        <ul className="plugin-runtime-list" aria-label="它的 MCP 服务器">
-          {servers.map((server) => (
-            <li key={server.config.id}>
-              <div className="plugin-runtime-row">
-                <span className="status-pill" data-tone={mcpStateTone(server.state)}>
-                  {mcpStateLabel(server)}
-                </span>
-                <strong>{server.config.display_name}</strong>
-                <code>{server.config.id}</code>
+    <section aria-label="运行情况">
+      <GroupName name="运行情况">
+        {servers.length && onOpenSection ? (
+          <Stone label="在 MCP 页查看" onClick={() => onOpenSection('mcp')}>
+            <ToolIcon name="external-link" size={16} />
+          </Stone>
+        ) : null}
+      </GroupName>
+      <Items>
+        {servers.map((server) => (
+          <Item
+            code
+            key={server.config.id}
+            name={server.config.display_name}
+            tags={
+              <>
                 {server.running_instances ? (
-                  <span className="plugin-runtime-count">运行中 {server.running_instances}</span>
+                  <span className="tag">运行中 {server.running_instances}</span>
                 ) : null}
-                {onOpenSection ? (
-                  <button
-                    type="button"
-                    className="button is-ghost is-small"
-                    onClick={() => onOpenSection('mcp')}
-                  >
-                    在 MCP 页查看
-                  </button>
-                ) : null}
-              </div>
-              {server.last_error ? (
-                <p className="plugin-runtime-error" role="alert">
-                  最近的错误：{server.last_error}
-                </p>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {hooks.length ? (
-        <ul className="plugin-runtime-list" aria-label="它的 Hook">
-          {hooks.map((hook) => {
-            const name = hook.definition?.name ?? hook.path;
-            return (
-              <li key={hook.path}>
-                <div className="plugin-runtime-row">
-                  <span className="status-pill" data-tone={hookStateTone(hook.state)}>
-                    {hookStateLabel(hook.state)}
-                  </span>
-                  <strong>{name}</strong>
-                  {hook.definition ? (
-                    <span className="plugin-runtime-count">
-                      {hook.definition.events.map(hookEventLabel).join('、')}
-                    </span>
-                  ) : null}
-                </div>
-                {hook.problems.length ? (
-                  <p className="plugin-runtime-error" role="alert">
-                    {hook.problems.join('；')}
-                  </p>
-                ) : null}
-                <details
-                  onToggle={(event) => {
-                    const open = event.currentTarget.open;
-                    setOpened((current) => {
-                      const next = new Set(current);
-                      if (open) next.add(hook.path);
-                      else next.delete(hook.path);
-                      return next;
-                    });
-                  }}
+                <Mark mark={server.state === 'disabled' ? OFF : mcpMark(server)} />
+              </>
+            }
+            value={server.config.id}
+          >
+            {server.last_error ? <p role="alert">最近的错误：{server.last_error}</p> : null}
+          </Item>
+        ))}
+        {hooks.map((hook) => {
+          const name = hook.definition?.name ?? hook.path;
+          const open = opened === hook.path;
+          return (
+            <Item
+              key={hook.path}
+              name={name}
+              tags={<Mark mark={hook.state === 'disabled' ? OFF : hookMark(hook.state)} />}
+              value={hook.definition?.events.map(hookEventLabel).join('、') ?? ''}
+              actions={
+                <Stone
+                  aria-expanded={open}
+                  label={`${name} 的最近调用`}
+                  tip="最近调用"
+                  onClick={() => setOpened(open ? undefined : hook.path)}
                 >
-                  <summary>最近调用</summary>
-                  {opened.has(hook.path) ? <HookInvocations path={hook.path} name={name} /> : null}
-                </details>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+                  <AppIcon name="activity" />
+                </Stone>
+              }
+            >
+              {hook.problems.length || open ? (
+                <>
+                  {hook.problems.length ? <p role="alert">{hook.problems.join('；')}</p> : null}
+                  {open ? <HookInvocations path={hook.path} name={name} /> : null}
+                </>
+              ) : null}
+            </Item>
+          );
+        })}
+      </Items>
     </section>
   );
 }

@@ -42,6 +42,11 @@ pub(crate) const TEST_BUILD: [&str; 2] = ["--workspace", "--all-features"];
 /// `cargo xtask test [-p <package>]... [--lib] [--bins] [--tests] [--test <name>]... [-- <test
 /// arguments>]`.
 pub(crate) fn test(root: &Path, arguments: Vec<String>) -> Result<()> {
+    if let [flag, name] = arguments.as_slice()
+        && flag == "--release-probe"
+    {
+        return alone::run_release_probe(root, name);
+    }
     let options = Options::parse(arguments)?;
     let mut session = Session::start(root)?;
     session.run_options(&options, &[])?;

@@ -1,0 +1,236 @@
+/* Zooming, then the gear that opens and closes the drawer. Its round face is drawn on the pixel
+   grid like the canvas's balls, so the box itself keeps square corners. */
+.memory-corner {
+  position: absolute;
+  right: var(--memory-gap);
+  bottom: var(--memory-gap);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.memory-zoom {
+  display: flex;
+  padding: 1px;
+}
+
+.memory-gear {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 200ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.memory-gear > * {
+  grid-area: 1 / 1;
+}
+
+/* An unblurred drop shadow follows the disc's steps, where a box shadow would be square. */
+.memory-gear-disc {
+  filter: drop-shadow(3px 3px 0 var(--pixel-shadow));
+  transition: filter 200ms ease;
+}
+
+/* The filter puts the disc on its own layer, painted after plain content; the picture is lifted
+   onto a layer after it so it stays on top. */
+.memory-gear-icon {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+
+.memory-gear-rim {
+  fill: var(--ink);
+}
+
+.memory-gear-face {
+  fill: var(--surface);
+  transition: fill 200ms ease;
+}
+
+.memory-gear[aria-expanded='true'] {
+  transform: translate(2px, 2px);
+}
+
+.memory-gear[aria-expanded='true'] .memory-gear-disc {
+  filter: drop-shadow(0 0 0 var(--pixel-shadow));
+}
+
+.memory-gear[aria-expanded='true'] .memory-gear-face {
+  fill: var(--surface-selected);
+}
+
+.memory-gear:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The drawer opens out of the gear as a circle, and closes into it. */
+.memory-drawer {
+  --gear: calc(100% - 16px) calc(100% + 28px);
+  position: absolute;
+  right: var(--memory-gap);
+  bottom: 54px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: 344px;
+  height: 388px;
+  max-height: calc(100% - 54px - var(--memory-gap));
+  border: 1px solid var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  clip-path: circle(0 at var(--gear));
+  opacity: 0;
+  transform: scale(0.92);
+  transform-origin: var(--gear);
+  visibility: hidden;
+  transition:
+    clip-path 300ms cubic-bezier(0.5, 0, 0.75, 0.4),
+    transform 300ms cubic-bezier(0.5, 0, 0.75, 0.4),
+    opacity 120ms 180ms ease,
+    visibility 0s 300ms;
+  will-change: transform, clip-path;
+}
+
+.memory-drawer[data-open] {
+  clip-path: circle(580px at var(--gear));
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition:
+    clip-path 460ms cubic-bezier(0.2, 0.75, 0.3, 1),
+    transform 460ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 100ms ease,
+    visibility 0s;
+}
+
+@starting-style {
+  .memory-drawer[data-open]:not([data-left]) {
+    clip-path: circle(0 at var(--gear));
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.memory-drawer-tabs {
+  position: relative;
+  display: flex;
+  flex: none;
+  padding: 0 7px;
+  border-bottom: 1px solid var(--line);
+}
+
+.memory-drawer-tab {
+  /* Whole pixels, so the words of every tab stay sharp. */
+  flex: none;
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--quiet);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.memory-drawer-tab:is(:hover, [aria-selected='true']) {
+  color: var(--ink);
+}
+
+.memory-drawer-tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -4px;
+}
+
+.memory-drawer-mark {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 100px;
+  height: 2px;
+  background: var(--ink);
+  transform-origin: 0 0;
+  transition: transform 340ms cubic-bezier(0.3, 1.1, 0.35, 1);
+  will-change: transform;
+}
+
+.memory-drawer-page {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 12px;
+  overflow: hidden auto;
+  animation: memory-page-in 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes memory-page-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--way, 0));
+  }
+}
+
+.memory-drawer-page .setting-row {
+  min-height: 28px;
+}
+
+.memory-drawer-page :is([role='alert'], .memory-hint) {
+  margin: 2px 0 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.memory-drawer-page [role='alert'] {
+  color: var(--danger);
+}
+
+.memory-drawer-page [role='alert'] > .button {
+  margin-left: 8px;
+}
+
+.memory-keys {
+  margin: 0;
+}
+
+.memory-keys div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 27px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
+
+.memory-keys dt {
+  display: flex;
+  gap: 4px;
+}
+
+.memory-keys dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+.memory-keys kbd {
+  min-width: 18px;
+  padding: 1px 5px 3px;
+  border: 0;
+  background: var(--surface-selected);
+  box-shadow: 0 2px 0 var(--idle-dot);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  line-height: 14px;
+  text-align: center;
+}

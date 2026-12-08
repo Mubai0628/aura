@@ -1,0 +1,40 @@
+.context-card > header > svg {
+  color: var(--warning);
+}
+.context-card > header > time {
+  margin: 4px 0;
+  color: var(--quiet);
+  font-size: 12px;
+}
+.context-card-body {
+  min-height: 0;
+  padding: 0 14px 4px 38px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.context-card p {
+  margin: 0 0 4px;
+}
+.context-card p.is-quiet {
+  color: var(--quiet);
+}
+.context-card > p {
+  flex: none;
+  padding: 0 14px 4px 38px;
+  color: var(--muted);
+}
+.context-card p[role='alert'] {
+  color: var(--danger);
+}
+.context-card ul {
+  margin: 0 0 4px;
+  padding-left: 14px;
+  color: var(--muted);
+}
+.context-card label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  min-height: 30px;
+}

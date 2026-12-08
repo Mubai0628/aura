@@ -20,6 +20,8 @@ mod agents;
 pub(in crate::agent_application) mod prior_materials;
 #[path = "recall.rs"]
 pub(in crate::agent_application) mod recall;
+#[path = "stable_layers.rs"]
+mod stable_layers;
 #[path = "team_downloads.rs"]
 mod team_downloads;
 
@@ -159,10 +161,19 @@ impl AgentApplication {
             .catalog_entries
             .iter()
             .any(|entry| entry.canonical_name.as_str() == "memory.read");
+        let settings_service = Arc::clone(&self.settings);
+        let memory_settings =
+            tokio::task::spawn_blocking(move || settings_service.memory_settings().settings)
+                .await
+                .ok();
+        let recall_access = recall::RecallAccess {
+            notes: memory_available
+                && memory_settings.as_ref().is_some_and(|settings| settings.assist_recall),
+            global: memory_settings.is_some_and(|settings| settings.global_auto_recall),
+        };
         let source_access = super::compaction::dependencies::Access::for_step(
-            &turn,
-            latest_input.as_ref().map(|(id, text)| (*id, text.as_str())),
             memory_available,
+            recall_access.global && !state["current_user_root_event_id"].is_null(),
             activity_fragments.iter().chain(downloads.iter()),
         );
         let (history, authorized_checkpoint) =
@@ -339,9 +350,10 @@ impl AgentApplication {
             Vec::new()
         };
         instructions.extend(agents.root);
+        let stable = self.stable_layers(turn.workspace_id, turn.revision).await;
         sections.push(section(
             ContextSectionKind::WorkspaceAgentsInstructions,
-            instructions,
+            stable.around(instructions),
             ContextCompressibility::NeverCompress,
         ));
         if !hooks.injections.is_empty() {
@@ -400,7 +412,7 @@ impl AgentApplication {
                 source_kind: ModelEgressSourceKind::AuraCore,
                 data_class: NetworkDataClass::PublicContent,
                 authorization_basis: ModelEgressAuthorizationBasis::ModelChannelPolicy,
-                content: sources::CHECKPOINT_RULES.to_owned(),
+                content: format!("{}\n{}", sources::CHECKPOINT_RULES, stable_layers::PRIORITY),
             });
         }
         let estimators = super::super::estimators::for_model(profile);
@@ -521,12 +533,11 @@ impl AgentApplication {
         let background =
             Box::pin(super::compaction::apply(self, &mut input, authorized_checkpoint)).await?;
         // The tool results the previous request showed cleared stay cleared.
-        clearing::keep_cleared(&mut input)?;
+        clearing::keep_cleared(self, &mut input).await?;
         clearing::shorten_arguments(&mut input)?;
         let screenshots = self
             .screenshots(
-                run_id,
-                turn.session_id,
+                &turn,
                 &input.recent_history_items,
                 &screenshots::current_messages(&input.trigger),
                 snapshot.request_options.image_input,
@@ -567,7 +578,7 @@ impl AgentApplication {
                 fixed_tool_ids: &fixed_tool_ids,
                 native_prefixes: &history.native_prefixes,
                 screenshots: &screenshots,
-                memory_available,
+                recall_access,
                 source_access,
                 background,
             }))
@@ -695,7 +706,7 @@ impl AgentApplication {
                                     context::read::index_tool_result(tx, *call, original, at)?;
                                 }
                                 for value in &artifacts {
-                                    artifact::put(
+                                    aura_persistence_v2::model::manifest::put_context_artifact(
                                         tx,
                                         value.artifact_id,
                                         &step.model_step_id.to_string(),

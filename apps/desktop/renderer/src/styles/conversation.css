@@ -20,7 +20,7 @@
 .conversation-header h2 {
   margin: 0;
   font-size: 15px;
-  font-weight: 680;
+  font-weight: 600;
   letter-spacing: -0.015em;
 }
 
@@ -62,7 +62,8 @@
   position: absolute;
   inset: 0;
   min-height: 0;
-  padding: 20px clamp(24px, 4vw, 56px) calc(var(--conversation-dock-clearance, 190px) + 28px);
+  padding: 20px clamp(24px, round(4vw, 1px), 56px)
+    calc(var(--conversation-dock-clearance, 190px) + 28px);
   overflow-y: auto;
   background: var(--canvas);
 }
@@ -105,9 +106,9 @@
   color: var(--danger);
 }
 
+/* Centred on a whole pixel: words in the pixel face blur between two. */
 .conversation-column {
-  width: min(900px, 100%);
-  margin: 0 auto;
+  margin: 0 round(down, max(0px, 50% - 450px), 1px);
 }
 
 .message {
@@ -147,7 +148,7 @@
   color: var(--muted);
   background: var(--surface-hover);
   font-size: 11px;
-  font-weight: 680;
+  font-weight: 600;
 }
 
 .message-avatar.aura-avatar {
@@ -246,11 +247,6 @@
   overflow-wrap: anywhere;
 }
 
-.activity-stack[data-mode='plan'] .activity-mode-actions,
-.activity-stack[data-mode='goal'] .activity-mode-actions {
-  flex-wrap: wrap;
-}
-
 /* A narrow window keeps a compact entry that still states the current mode; the
    card it opens stays inside the window and scrolls its own content. The entry is
    a labelled pill, not an icon-only button: it must size to the icon plus the
@@ -270,7 +266,7 @@
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.97);
+  background: var(--surface);
   box-shadow: var(--shadow-xs);
   color: var(--ink);
   white-space: nowrap;
@@ -300,10 +296,6 @@
   max-height: calc(100vh - 36px);
   overflow: auto;
 }
-.activity-collapse {
-  color: var(--muted);
-}
-
 .activity-stack {
   position: absolute;
   top: 18px;
@@ -314,7 +306,7 @@
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.97);
+  background: var(--surface);
   box-shadow: var(--shadow-md);
   transform-origin: right 30px;
   animation: activity-bubble-detach 280ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -323,14 +315,14 @@
 @keyframes activity-bubble-detach {
   from {
     opacity: 0.35;
-    clip-path: inset(0 0 0 22% round 20px);
+    clip-path: inset(0 -8px -8px 22%);
     box-shadow: var(--shadow-xs);
     transform: translateX(32px) scale(0.84);
   }
 
   to {
     opacity: 1;
-    clip-path: inset(0 round 11px);
+    clip-path: inset(0 -8px -8px 0);
     box-shadow: var(--shadow-md);
     transform: translateX(0) scale(1);
   }
@@ -341,7 +333,7 @@
   align-items: center;
   justify-content: space-between;
   font-size: 12px;
-  font-weight: 680;
+  font-weight: 600;
 }
 
 .activity-mode {
@@ -350,62 +342,55 @@
   font-size: 12px;
 }
 
-/* The mode is one of the card's rows (activity-summary.css). */
+/* The mode is one of the card's rows (activity-summary.css), with its buttons at the end. */
 .activity-mode-name {
+  align-items: center;
   margin: 0;
 }
 
 .activity-mode-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   gap: 6px;
-  margin-top: 10px;
 }
 
-.activity-stack button {
-  min-height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.activity-stack button:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--surface-muted);
-}
-
-/* The card's own buttons are padded for words; its close icon is a square
-   with the icon in its middle, not a 13 px icon pushed out of an 8 px box. */
-.activity-stack .activity-collapse {
-  display: inline-grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  min-height: 26px;
-  padding: 0;
-}
-
+/* The limits beside their names, the button that saves them beside the last. */
 .activity-mode-edit {
   display: grid;
-  gap: 8px;
-  margin-top: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
 }
 
 .activity-mode-edit label {
-  display: grid;
-  gap: 4px;
-  font-size: 11px;
+  display: flex;
+  grid-column: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
 }
 
 .activity-mode-edit input {
-  min-height: 28px;
+  width: 9em;
+  height: 27px;
   padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+
+/* Buttons at the card's edge name themselves inwards. */
+.activity-stack
+  :is(
+    .activity-heading,
+    .activity-row,
+    .activity-mode-actions,
+    .activity-mode-edit,
+    .goal-head,
+    .todo-head
+  )
+  > .stone:last-child {
+  --tip-at: 0%;
 }
 
 /* The collapsed card's entry also says how far the task list has got. */

@@ -2,7 +2,7 @@ import type { AppUpdateState } from '../../shared/app-updates.js';
 import { UPDATES_IN_FRONT } from '../../shared/notifications.js';
 
 export interface UpdateNoticeDeps {
-  /** Whether 设置 → 通知 lets a new version be announced. */
+  /** Whether 设置 → 通用 lets a new version be announced. */
   allowed(): Promise<boolean>;
   /** The version announced last, so each version is announced once. */
   announced(): string | null;

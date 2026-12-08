@@ -1,7 +1,6 @@
-import { stat } from 'node:fs/promises';
 import { CORE_NOT_READY_MESSAGE } from './core-unavailable.js';
 import { dialog, shell, type IpcMainInvokeEvent, type BrowserWindow } from 'electron';
-import type { MemoryVaultRequest } from '@aura/contracts/generated';
+import type { MemoryImportPick, MemoryVaultRequest } from '@aura/contracts/generated';
 import type {
   MemoryMainCommand,
   MemoryMainParams,
@@ -10,35 +9,9 @@ import type {
 } from '../shared/generated/routes.js';
 import type { CoreSupervisor } from './core-supervisor.js';
 import { ordinaryPath } from './folder-dialog.js';
+import { bindMemoryDirectory, type HeldMemoryDirectory } from './main-pipe-bridge.js';
 import { writeVaultZip } from './memory-zip.js';
-
-/**
- * Opens the plain text log of a Vault's finished maintenance runs in the user's editor. Core
- * names the file; the renderer never supplies a path, and only a regular `.log` file reaches the
- * shell, which would run a program put in its place.
- */
-async function openMaintenanceLog(
-  core: CoreSupervisor,
-  params: MemoryMainParams[MemoryMainCommand],
-): Promise<{ completed: boolean; message: string }> {
-  const input = params as MemoryVaultRequest;
-  const status = await core.domains.memory('memory.vaults.get', {
-    workspace_id: input.workspace_id ?? null,
-  });
-  const named = status.vaults.find((v) => v.scope === input.scope)?.maintenance_log;
-  if (!named) return { completed: false, message: '还没有整理日志；第一次整理完成后才会写入。' };
-  const log = ordinaryPath(named);
-  const file = await stat(log).then(
-    (info) => info.isFile(),
-    () => false,
-  );
-  if (!file || !log.toLowerCase().endsWith('.log'))
-    return { completed: false, message: '整理日志已不存在，请刷新后再试。' };
-  const failure = await shell.openPath(log);
-  return failure
-    ? { completed: false, message: '无法打开整理日志，请检查文件是否仍存在。' }
-    : { completed: true, message: '已打开整理日志' };
-}
+import { chooseMemoryImportSources } from './memory-import-dialog.js';
 
 /** Why the ZIP could not be written, by the file system's code; on Windows a locked target is EPERM too. */
 const EXPORT_NOT_WRITTEN: Readonly<Record<string, string>> = {
@@ -57,15 +30,79 @@ const exportNotWritten = (error: unknown): unknown => {
   return words === undefined ? error : new Error(words);
 };
 
+type DirectoryIdentity = { volume_serial_number: string; file_id: string };
+type HoldDirectory = (
+  path: string,
+  identity: DirectoryIdentity,
+) => Pick<HeldMemoryDirectory, 'path' | 'release'>;
+
+export const memoryCommandHandler =
+  (
+    core: CoreSupervisor | undefined,
+    owner: (event: IpcMainInvokeEvent, purpose: string) => BrowserWindow,
+    addonPath: string | undefined,
+  ) =>
+  (
+    event: IpcMainInvokeEvent,
+    command: MemoryMainCommand,
+    params: MemoryMainParams[MemoryMainCommand],
+  ) =>
+    dispatchMemoryCommand(event, command, params, core, owner, (path, identity) =>
+      bindMemoryDirectory(addonPath, path, identity),
+    );
+
+async function openVerifiedDirectory(
+  path: string,
+  identity: DirectoryIdentity | null | undefined,
+  holdDirectory: HoldDirectory | undefined,
+  description: string,
+) {
+  let held: ReturnType<HoldDirectory> | undefined;
+  try {
+    if (identity && holdDirectory) held = holdDirectory(ordinaryPath(path), identity);
+  } catch {
+    // An absent, replaced or busy directory requires a fresh Core snapshot.
+  }
+  if (!held)
+    return {
+      completed: false,
+      message: `${description}的路径或目录身份无法核对。请检查目录是否仍然存在，刷新后重试。`,
+    };
+  try {
+    const failure = await shell.openPath(ordinaryPath(held.path));
+    return failure
+      ? { completed: false, message: `无法打开${description}。请检查目录权限后重试。` }
+      : { completed: true, message: `已打开${description}。` };
+  } finally {
+    held.release();
+  }
+}
+
 export async function dispatchMemoryCommand(
   event: IpcMainInvokeEvent,
   command: MemoryMainCommand,
   params: MemoryMainParams[MemoryMainCommand],
   core: CoreSupervisor | undefined,
   owner: (event: IpcMainInvokeEvent, purpose: string) => BrowserWindow,
+  holdDirectory?: HoldDirectory,
 ): Promise<unknown> {
   if (core === undefined) throw new Error(CORE_NOT_READY_MESSAGE);
-  if (command === 'memory.maintenance.open_log') return openMaintenanceLog(core, params);
+  if (command === 'memory.import.choose') {
+    const input = params as MemoryImportPick;
+    const paths = await chooseMemoryImportSources(owner(event, 'Memory import'), input.kind);
+    return paths === null
+      ? { task: null }
+      : core.domains.memory('memory.import.prepare', { ...input, paths });
+  }
+  if (command === 'memory.instructions.open_directory') {
+    const view = await core.domains.memory('memory.instructions.get', {});
+    return openVerifiedDirectory(
+      view.directory,
+      view.directory_identity,
+      holdDirectory,
+      '数据文件夹',
+    );
+  }
   if (command === 'memory.vault.open_directory' || command === 'memory.vault.export') {
     const input = params as MemoryVaultRequest;
     const status = await core.domains.memory('memory.vaults.get', {
@@ -75,9 +112,12 @@ export async function dispatchMemoryCommand(
     if (!vault || !vault.exists)
       return { completed: false, message: 'Vault 尚未创建；第一次写入记忆时才会创建目录。' };
     if (command === 'memory.vault.open_directory') {
-      const failure = await shell.openPath(ordinaryPath(vault.directory));
-      if (failure) throw new Error('无法打开 Vault 目录，请检查目录是否仍存在与文件权限。');
-      return { completed: true, message: '已打开 Vault 目录' };
+      return openVerifiedDirectory(
+        vault.directory,
+        vault.directory_identity,
+        holdDirectory,
+        'Vault 目录',
+      );
     }
     const selected = await dialog.showSaveDialog(owner(event, 'Memory Vault export'), {
       title: '导出记忆 Vault',

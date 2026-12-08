@@ -6,6 +6,7 @@ import type {
 } from '@aura/contracts/generated';
 import { PERMISSION_MODE_NAMES } from '../security/permission-mode-names';
 import { CAPABILITY_TEXT } from '../tool-packages/package-text';
+import { Fact } from './ApprovalFact';
 
 /** The environments a call can run in, by the names the runtime card uses. */
 const BACKENDS: Record<string, string> = {
@@ -93,32 +94,21 @@ export function ApprovalTechnicalFacts({ view }: { view: ExecutionApprovalView }
     .filter((reason): reason is string => Boolean(reason));
   return (
     <>
-      <dl className="agent-approval-technical">
-        <dt>默认权限模式</dt>
-        <dd>{PERMISSION_MODE_NAMES[view.mode]}</dd>
-        <dt>本次执行方式</dt>
-        <dd>{BACKENDS[view.backend.id] ?? CLASSES[view.backend.class] ?? '其他执行环境'}</dd>
-        <dt>隔离保障</dt>
-        <dd>{joined(view.backend.guarantees.map((guarantee) => GUARANTEES[guarantee]))}</dd>
-        <dt>本次请求批准的能力</dt>
-        <dd>
-          {joined(
-            (view.requested_capabilities ?? view.operation.content.capabilities).map(
-              (capability) => CAPABILITIES[capability as ResolvedCapability],
-            ),
-          )}
-        </dd>
-      </dl>
-      {reasons.length ? (
-        <div className="agent-approval-reasons">
-          <strong>需要确认的原因</strong>
-          <ul>
-            {reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <Fact name="能力">
+        {joined(
+          (view.requested_capabilities ?? view.operation.content.capabilities).map(
+            (capability) => CAPABILITIES[capability as ResolvedCapability],
+          ),
+        )}
+      </Fact>
+      <Fact name="权限">{PERMISSION_MODE_NAMES[view.mode]}</Fact>
+      <Fact name="执行">
+        {BACKENDS[view.backend.id] ?? CLASSES[view.backend.class] ?? '其他执行环境'}
+      </Fact>
+      <Fact name="隔离">
+        {joined(view.backend.guarantees.map((guarantee) => GUARANTEES[guarantee]))}
+      </Fact>
+      <Fact name="原因">{reasons.join('；')}</Fact>
     </>
   );
 }

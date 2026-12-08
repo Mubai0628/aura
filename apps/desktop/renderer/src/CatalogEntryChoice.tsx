@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 
 import type { NotificationInput } from './notification-center-store';
 import { modelFailureText } from './provider-connection/model-failure-words';
+import { FormRow } from './ui/FormRow';
 
 const entryKey = (entry: ProviderCatalogMatchCandidate) =>
   `${entry.catalog_provider_id}/${entry.catalog_model_id}`;
@@ -92,9 +93,10 @@ export function CatalogEntryChoice({
     }
   };
   return (
-    <label>
-      <span>目录条目</span>
+    <FormRow name="目录条目">
       <select
+        aria-label="目录条目"
+        className="small-field"
         disabled={disabled || busy}
         onChange={(event) => void choose(event.target.value)}
         value={view.chosen ? entryKey(view.chosen) : ''}
@@ -110,6 +112,6 @@ export function CatalogEntryChoice({
           </option>
         ))}
       </select>
-    </label>
+    </FormRow>
   );
 }

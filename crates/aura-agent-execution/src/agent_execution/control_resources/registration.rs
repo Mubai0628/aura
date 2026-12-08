@@ -2,6 +2,17 @@ use super::classification::ControlResources;
 use aura_core_base::release::CoreReleaseContext;
 use std::path::PathBuf;
 
+impl super::super::AgentExecution {
+    pub fn register_runtime(&self, paths: &aura_config::AuraPaths, release: &CoreReleaseContext) {
+        self.control_resources.register_runtime(paths, release);
+        let _ = self.release.set(release.clone());
+    }
+
+    pub fn release_context(&self) -> Option<&CoreReleaseContext> {
+        self.release.get()
+    }
+}
+
 impl ControlResources {
     pub(in crate::agent_execution) fn for_databases(
         persistence: &aura_persistence::PersistenceCoordinator,
@@ -39,6 +50,9 @@ impl ControlResources {
         ] {
             self.register(path.clone());
         }
+        self.register(
+            release.egress_proxy.executable.with_file_name("aura-memory-embedding-worker.exe"),
+        );
         // This Core's data wherever it is, the files that say where it is, and Aura's data of
         // every namespace ask each time a model reaches into them. The global Memory Vault is not
         // among them: it stays an ordinary external folder.

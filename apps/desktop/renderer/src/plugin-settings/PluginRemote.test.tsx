@@ -188,7 +188,7 @@ test("a channel's allowlist adds and removes people; someone unlisted is added i
   });
 
   const unknown = within(await remote()).getByRole('group', { name: '不在名单里的用户' });
-  expect(unknown.textContent).toContain('QQ 机器人 · 陌生人 · 群聊');
+  expect(unknown.textContent).toContain('陌生人QQ 机器人 · 群聊');
   await userEvent.click(within(unknown).getByRole('button', { name: '把 陌生人 加入白名单' }));
   expect(api.configurePlugin).toHaveBeenLastCalledWith({
     name: 'chat-bot',

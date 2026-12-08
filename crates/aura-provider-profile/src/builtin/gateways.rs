@@ -96,25 +96,32 @@ fn by_model_route(
 /// OpenCode's gateway refuses a request without `x-opencode-session`, the stable id of a
 /// conversation it routes and caches by, and asks each client to name itself in User-Agent
 /// instead of as an HTTP library. Both plans share its host, so each profile carries the same
-/// rule.
+/// rule. Its Chat Completions path serves DeepSeek's protocol, which needs a reasoning model's
+/// reasoning back with its earlier tool calls.
 fn opencode_requests() -> Vec<RequestRule> {
-    vec![RequestRule {
-        target: RequestTarget {
-            scheme: None,
-            host: HostPattern::Domain("opencode.ai".to_owned()),
-            api_formats: Vec::new(),
+    let target = |host, api_formats| RequestTarget { scheme: None, host, api_formats };
+    let rules = RequestRules {
+        routing_key: Some(RoutingKey::ConversationHeader { name: "x-opencode-session".to_owned() }),
+        aura_user_agent: true,
+        state_before_conversation: false,
+        cache_breakpoints: false,
+        store_off: false,
+        encrypted_reasoning: false,
+        reasoning_replay_required: false,
+    };
+    vec![
+        RequestRule {
+            target: target(
+                HostPattern::Exact("opencode.ai".to_owned()),
+                vec![ModelApiFormat::OpenAiChatCompletions],
+            ),
+            rules: RequestRules { reasoning_replay_required: true, ..rules.clone() },
         },
-        rules: RequestRules {
-            routing_key: Some(RoutingKey::ConversationHeader {
-                name: "x-opencode-session".to_owned(),
-            }),
-            aura_user_agent: true,
-            state_before_conversation: false,
-            cache_breakpoints: false,
-            store_off: false,
-            encrypted_reasoning: false,
+        RequestRule {
+            target: target(HostPattern::Domain("opencode.ai".to_owned()), Vec::new()),
+            rules,
         },
-    }]
+    ]
 }
 
 pub(super) fn openrouter() -> ProviderProfile {

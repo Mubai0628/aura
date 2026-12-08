@@ -1,6 +1,6 @@
 //! A session transaction's receipt outlives an individual caller's wait.
 //! Admission stays bounded; waiting for an admitted job consumes no writer or Core worker.
-use aura_domain_common::{CommandInvocationId, UtcTimestamp};
+use aura_domain_common::CommandInvocationId;
 use aura_permission_domain::SessionPermissionProjection;
 use aura_workspace_domain::{SessionSummary, WorkspaceSessionProjection};
 
@@ -58,10 +58,7 @@ impl PersistenceCoordinator {
             self.dispatch_receipt(format!("session-publication:{command}"), move |connection| {
                 let transaction = connection.transaction()?;
                 for outbox_id in outbox_ids {
-                    transaction.execute(
-                        "UPDATE projection_outbox SET published_at=?1 WHERE outbox_id=?2",
-                        rusqlite::params![UtcTimestamp::now().to_string(), outbox_id],
-                    )?;
+                    crate::projection_retention::mark_published(&transaction, outbox_id)?;
                 }
                 transaction.commit()?;
                 Ok(completion.session)

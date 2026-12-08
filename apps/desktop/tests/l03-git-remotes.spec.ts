@@ -72,8 +72,11 @@ test('Git push session consent and exact leases cross the real desktop approval 
     const proposal = await pending(page, session);
     expect(proposal.backend.class).toBe('native');
     expect(proposal.operation.content.capabilities).toEqual(['git_remote_write']);
-    // The card shows the model's explanation; the facts are under 查看详情.
-    await page.locator('.agent-approval').getByText('查看详情').click();
+    // The card shows the model's explanation; the facts are behind 详情.
+    await page
+      .locator('.agent-approval')
+      .getByRole('button', { name: '详情', exact: true })
+      .click();
     await expect(page.locator('.agent-approval').getByText('main → review')).toBeVisible();
     await expect(page.locator('.agent-approval').getByText(/只覆盖这个物理仓库/)).toBeVisible();
     expect((await git(bare, ['for-each-ref'])).stdout).toBe('');
@@ -115,7 +118,10 @@ test('Git push session consent and exact leases cross the real desktop approval 
     await submit(page, session, '使用明确的期望提交号推送，等待一次批准。');
     const force = await pending(page, session);
     expect(force.approval.allowed_decisions).toEqual(['allow_once', 'deny']);
-    await page.locator('.agent-approval').getByText('查看详情').click();
+    await page
+      .locator('.agent-approval')
+      .getByRole('button', { name: '详情', exact: true })
+      .click();
     await expect(page.locator('.agent-approval').getByText(head, { exact: true })).toBeVisible();
     await answer(page, session, 'allow_once');
     await finished(page, session);

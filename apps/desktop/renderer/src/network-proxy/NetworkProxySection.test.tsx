@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NetworkProxySection } from './NetworkProxySection';
 
@@ -36,16 +36,23 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test('the section is a region named 网络代理 under its own heading', async () => {
+/** The saved settings are read and the line can be used. */
+const ready = () =>
+  waitFor(() =>
+    expect((screen.getByLabelText('代理地址') as HTMLInputElement).disabled).toBe(false),
+  );
+
+test('the proxy is one line in a region named 网络代理', async () => {
   render(<NetworkProxySection />);
   expect(await screen.findByRole('region', { name: '网络代理' })).toBeTruthy();
-  expect(screen.getByRole('heading', { level: 3, name: '网络代理' })).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 3, name: '网络' })).toBeTruthy();
 });
 
 test('the section saves only the proxy field', async () => {
   render(<NetworkProxySection />);
   // Switching the proxy on is a switch, not a bare checkbox; no explanations.
-  const enable = await screen.findByRole('switch', { name: '启用网络代理' });
+  await ready();
+  const enable = screen.getByRole('switch', { name: '启用网络代理' });
   expect(screen.queryByText(/只用于 http|适用于工具调用的全局限制/u)).toBeNull();
   expect(enable.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(enable);
@@ -74,7 +81,7 @@ test('the section saves only the proxy field', async () => {
 
 test('a remote address stays in the form and is not saved', async () => {
   render(<NetworkProxySection />);
-  await screen.findByLabelText('代理地址');
+  await ready();
   fireEvent.change(screen.getByLabelText('代理地址'), { target: { value: 'example.com' } });
   fireEvent.change(screen.getByLabelText('代理端口'), { target: { value: '10808' } });
   expect((screen.getByRole('button', { name: '保存网络代理' }) as HTMLButtonElement).disabled).toBe(
@@ -86,7 +93,7 @@ test('a remote address stays in the form and is not saved', async () => {
 
 test('a localhost alias in any letter case is sent in the form the contract accepts', async () => {
   render(<NetworkProxySection />);
-  await screen.findByLabelText('代理地址');
+  await ready();
   fireEvent.click(screen.getByLabelText('启用网络代理'));
   fireEvent.change(screen.getByLabelText('代理地址'), { target: { value: 'LocalHost' } });
   fireEvent.change(screen.getByLabelText('代理端口'), { target: { value: '10809' } });
@@ -106,7 +113,7 @@ test('a localhost alias in any letter case is sent in the form the contract acce
 test('a refused probe is shown in plain language', async () => {
   probe.mockResolvedValue({ ok: true, value: { ok: false, message: '拒绝连接' } });
   render(<NetworkProxySection />);
-  await screen.findByLabelText('代理地址');
+  await ready();
   fireEvent.change(screen.getByLabelText('代理地址'), { target: { value: '127.0.0.1' } });
   fireEvent.change(screen.getByLabelText('代理端口'), { target: { value: '1' } });
   fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
@@ -123,13 +130,13 @@ test('proxy recovery previews its field and applies the preview revision before 
     },
   });
   render(<NetworkProxySection />);
-  const preview = await screen.findByRole('button', { name: '恢复上一版有效代理' });
-  fireEvent.click(preview);
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: '恢复上一版有效代理' }));
   expect(configure).not.toHaveBeenCalled();
-  expect(screen.getByText(/只恢复网络代理/u)).toBeTruthy();
+  expect(screen.getByTitle(/只恢复网络代理/u)).toBeTruthy();
   expect(screen.queryByText(/来源修订|修订/u)).toBeNull();
   expect(screen.getByText(/127\.0\.0\.1:10808/u)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '应用代理恢复' }));
+  fireEvent.click(screen.getByRole('button', { name: '恢复' }));
   await waitFor(() =>
     expect(configure).toHaveBeenCalledWith(
       expect.objectContaining({ expected_revision: '7', network_proxy: typedProxy }),
@@ -138,7 +145,7 @@ test('proxy recovery previews its field and applies the preview revision before 
   await screen.findByText('网络代理已恢复。');
 });
 
-test('a rejected recovery keeps the preview and reports the revision conflict', async () => {
+test('a rejected recovery changes nothing and reports the revision conflict', async () => {
   readSettings.mockResolvedValue({
     ok: true,
     value: {
@@ -148,9 +155,10 @@ test('a rejected recovery keeps the preview and reports the revision conflict', 
   });
   configure.mockResolvedValue({ ok: false, error: { code: 'conflict', message: '配置修订冲突' } });
   render(<NetworkProxySection />);
-  fireEvent.click(await screen.findByRole('button', { name: '恢复上一版有效代理' }));
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: '恢复上一版有效代理' }));
   expect(screen.getByText(/关闭网络代理/u)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '应用代理恢复' }));
+  fireEvent.click(screen.getByRole('button', { name: '恢复' }));
   await screen.findByText('代理设置没有恢复：配置修订冲突');
   expect(configure).toHaveBeenCalledTimes(1);
 });
@@ -166,7 +174,8 @@ test('while no proxy is switched on, the system proxy is shown and there is no s
     },
   });
   render(<NetworkProxySection />);
-  const enable = await screen.findByRole('switch', { name: '启用网络代理' });
+  await ready();
+  const enable = screen.getByRole('switch', { name: '启用网络代理' });
   expect(enable.getAttribute('aria-checked')).toBe('false');
   expect(screen.queryByRole('switch', { name: '跟随系统代理' })).toBeNull();
   expect(screen.getByText('HTTP 127.0.0.1:7890')).toBeTruthy();
@@ -191,7 +200,8 @@ test('with nothing typed in, the test button tries the proxy the system names', 
     value: { ...view, system_network_proxy: { proxy: systemProxy } },
   });
   render(<NetworkProxySection />);
-  fireEvent.click(await screen.findByRole('button', { name: '测试连接' }));
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
   await screen.findByText('连接成功');
   expect(probe).toHaveBeenCalledWith({ protocol: 'http', host: '127.0.0.1', port: 7890 });
 });
@@ -218,7 +228,7 @@ test('a proxy test Core refused or Aura could not send says the setting is uncha
     error: { code: 'ipc.request_timeout', message: 'Core request timed out' },
   });
   render(<NetworkProxySection />);
-  await screen.findByLabelText('代理地址');
+  await ready();
   fireEvent.change(screen.getByLabelText('代理地址'), { target: { value: '127.0.0.1' } });
   fireEvent.change(screen.getByLabelText('代理端口'), { target: { value: '7890' } });
   fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
@@ -238,9 +248,11 @@ test('settings that were not read say why and that the proxy cannot be changed n
     error: { code: 'ipc.request_timeout', message: 'Core request timed out' },
   });
   render(<NetworkProxySection />);
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    '代理设置没有读到（Aura Core 没有及时回复），现在不能修改代理；请稍后点“重新读取网络代理”。',
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain(
+    '代理设置没有读到（Aura Core 没有及时回复），现在不能修改代理。',
   );
+  expect(within(alert).getByRole('button', { name: '重新读取' })).toBeTruthy();
 });
 
 test('a proxy that was not saved says the old setting is still in force', async () => {
@@ -249,11 +261,11 @@ test('a proxy that was not saved says the old setting is still in force', async 
     error: { code: 'agent.command_failed', message: 'tools.configuration_revision_conflict' },
   });
   render(<NetworkProxySection />);
-  await screen.findByLabelText('代理地址');
+  await ready();
   fireEvent.change(screen.getByLabelText('代理地址'), { target: { value: '127.0.0.1' } });
   fireEvent.change(screen.getByLabelText('代理端口'), { target: { value: '7890' } });
   fireEvent.click(screen.getByRole('button', { name: '保存网络代理' }));
   expect((await screen.findByRole('alert')).textContent).toBe(
-    '代理设置没有保存（设置刚在别处被改过），仍按原来的设置联网。请重新打开这一页，核对后再改。',
+    '代理设置没有保存（设置刚在别处被改过），仍按原来的设置联网。请核对后再改。',
   );
 });

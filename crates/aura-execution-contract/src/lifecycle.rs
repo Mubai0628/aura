@@ -61,14 +61,12 @@ impl ExecutionResult {
         if self.side_effect == SideEffectStateV1::NotStarted
             || matches!(self.outcome, ExecutionOutcome::Cancelled | ExecutionOutcome::TimedOut)
                 && !matches!(self.termination, TerminationEvidence::Confirmed { .. })
+            || self.outcome == ExecutionOutcome::Succeeded && !self.side_effect.allowed_on_success()
             || self.outcome == ExecutionOutcome::Succeeded
-                && !matches!(
-                    self.side_effect,
-                    SideEffectStateV1::NoEffect
-                        | SideEffectStateV1::FullyApplied
-                        | SideEffectStateV1::Unknown
-                        | SideEffectStateV1::Unassessed
-                )
+                && self.side_effect == SideEffectStateV1::PartiallyApplied
+                && (self.receipt.postcondition_fingerprint.is_none()
+                    || !matches!(self.termination, TerminationEvidence::Confirmed { evidence_ref }
+                        if evidence_ref == self.receipt.evidence_ref))
             || self.outcome == ExecutionOutcome::Succeeded
                 && self.side_effect == SideEffectStateV1::Unknown
                 && !self.warnings.iter().any(|w| w == "tool.side_effect.unverified")
@@ -156,5 +154,41 @@ impl ExecutionAttempt {
             }
             _ => Err(Error::AttemptMismatch),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_domain_common::SecurityOperationId;
+    use std::num::NonZeroU32;
+
+    #[test]
+    fn partial_success_requires_a_confirmed_receipt_and_a_postcondition() {
+        let evidence = ArtifactId::new();
+        let mut result = ExecutionResult {
+            outcome: ExecutionOutcome::Succeeded,
+            side_effect: SideEffectStateV1::PartiallyApplied,
+            receipt: ExecutionReceipt {
+                attempt: AttemptRef {
+                    operation_id: SecurityOperationId::new(),
+                    ordinal: NonZeroU32::MIN,
+                },
+                evidence_ref: evidence,
+                postcondition_fingerprint: None,
+                rollback: RollbackEvidence::Unavailable,
+            },
+            termination: TerminationEvidence::Confirmed { evidence_ref: evidence },
+            completed_at: UtcTimestamp::now(),
+            warnings: Vec::new(),
+        };
+        assert!(result.validate().is_err());
+        result.receipt.postcondition_fingerprint =
+            Some(CanonicalSha256HashV1::sha256(b"per-item receipts"));
+        result.validate().expect("proven partial completion");
+        result.termination = TerminationEvidence::Confirmed { evidence_ref: ArtifactId::new() };
+        assert!(result.validate().is_err());
+        result.termination = TerminationEvidence::Unknown;
+        assert!(result.validate().is_err());
     }
 }

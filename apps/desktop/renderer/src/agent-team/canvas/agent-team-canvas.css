@@ -229,16 +229,13 @@
   background: none;
   color: var(--ink);
 }
-.agent-canvas-zoom > * + * {
-  border-left: 1px solid var(--line);
-}
 .agent-canvas-zoom button {
   cursor: pointer;
 }
 .agent-canvas-zoom button:hover {
   background: var(--surface-hover);
 }
-.agent-canvas-zoom span {
+.agent-canvas-zoom :is(span, output) {
   min-width: 46px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;

@@ -1,3 +1,7 @@
+pub mod baseline;
+pub(super) mod sample_files;
+pub mod synthetic_vault;
+
 use aura_domain_common::{WorkspaceId, WorkspacePath};
 use aura_memory::{
     MemoryDocument, MemoryMetadata, MemoryScope, MemoryWrite, Vault, VaultScope, WriteActor,

@@ -5,6 +5,7 @@ use aura_agent_collaboration::{
 mod generation;
 mod graph;
 mod peers;
+mod profile_transport;
 pub(super) use peers::directions;
 pub(in crate::agent_application) use peers::unseen_results;
 pub(super) use peers::working_set as peer_working_set;

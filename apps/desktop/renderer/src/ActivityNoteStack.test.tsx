@@ -129,9 +129,8 @@ describe('ActivityNoteStack', () => {
     expect(activity?.dataset.expanded).toBe('true');
     // One control at a time: the entry is gone and the card owns the close button.
     expect(screen.queryByRole('button', { name: /展开近期活动/u })).toBeNull();
-    expect(screen.getByRole('button', { name: '收起卡片' }).getAttribute('aria-expanded')).toBe(
-      'true',
-    );
+    // It stands out like every other button: a slab that says it is open looks pressed.
+    expect(screen.getByRole('button', { name: '收起卡片' }).ariaExpanded).toBeNull();
     // The expanded card stays reachable and scrolls its own content.
     expect(activity?.querySelector('.activity-mode-actions')).not.toBeNull();
 

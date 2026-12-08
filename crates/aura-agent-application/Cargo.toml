@@ -11,13 +11,19 @@ default = []
 acceptance-barrier = ["aura-core-broker/acceptance-barrier"]
 # Memory maintenance's model in an E2E build reads the test profile. aura-core's own
 # `memory-test-profile` feature enables it; no product build does.
-memory-test-profile = []
+memory-test-profile = [
+    "aura-memory-embedding/test-fixtures",
+    "aura-core-base/memory-test-profile",
+    "aura-memory/memory-test-profile",
+    "aura-model-service/memory-test-profile",
+]
 # Hooks aura-core's tests rely on, as they had them while this code was compiled into Core's own
 # test build. Only aura-core's dev-dependencies enable it; check-architecture fails a product
 # build that carries it.
 test-hooks = ["aura-core-base/test-hooks", "aura-agent-collaboration/test-hooks"]
 
 [dependencies]
+aura-personal-instructions = { path = "../aura-personal-instructions" }
 anyhow.workspace = true
 aura-activity-domain = { path = "../aura-activity-domain" }
 aura-activity-runtime = { path = "../aura-activity-runtime" }
@@ -38,6 +44,7 @@ aura-extension-service = { path = "../aura-extension-service" }
 aura-git-service = { path = "../aura-git-service" }
 aura-hooks = { path = "../aura-hooks" }
 aura-memory = { path = "../aura-memory" }
+aura-memory-embedding = { path = "../aura-memory-embedding" }
 aura-message-references = { path = "../aura-message-references" }
 aura-model-adapter-anthropic = { path = "../aura-model-adapter-anthropic" }
 aura-model-adapter-openai-chat = { path = "../aura-model-adapter-openai-chat" }

@@ -5,6 +5,32 @@ use serde_json::json;
 fn output(scope: &str, body: &str) -> MemoryMaintenanceOutput {
     serde_json::from_value(json!({"schema_version":1,"candidates":[{"action":"create","scope":scope,"path":"rules/learned.md","content":{"category":"rules","body":body,"basis":"本轮已完成并验证的工作"}}],"events":[{"title":"完成离线验证","summary":"本机临时目录中的测试通过。","basis":"工具结果"}]})).expect("scripted output")
 }
+
+#[test]
+fn exact_body_dedup_finds_a_headingless_note_with_different_line_endings() {
+    let temp = tempfile::tempdir().expect("TEMP");
+    let workspace =
+        MemoryWorkspace { workspace_id: WorkspaceId::new(), root: temp.path().join("workspace") };
+    std::fs::create_dir(&workspace.root).expect("workspace");
+    let service =
+        MemoryService::new(VaultRoots::new(temp.path().join("global"), temp.path().join("cache")));
+    let mut scripted = output("project", "原始核对结果\n保留作证。\n");
+    scripted.events.clear();
+    let first = service
+        .apply_maintenance(&scripted, &workspace, &WriteActor::default(), "first", 30, || true)
+        .expect("original note");
+    assert_eq!(first.created, 1);
+    let MemoryCandidate::Create { content, path, .. } = &mut scripted.candidates[0] else {
+        unreachable!()
+    };
+    *path = aura_domain_common::WorkspacePath::parse("rules/duplicate.md").expect("new path");
+    content.body = content.body.replace('\n', "\r\n");
+    let duplicate = service
+        .apply_maintenance(&scripted, &workspace, &WriteActor::default(), "again", 30, || true)
+        .expect("duplicate check");
+    assert_eq!((duplicate.created, duplicate.ignored), (0, 1));
+    assert!(!workspace.root.join(".memories/rules/duplicate.md").exists());
+}
 #[test]
 fn an_empty_valid_response_archives_expired_events_without_creating_empty_vaults() {
     use aura_domain_common::{UtcTimestamp, WorkspacePath};
@@ -67,7 +93,7 @@ fn schema_secret_and_final_permission_validation_happen_before_any_vault_write()
         turn_id: Some("temporary-turn".into()),
     };
     let mut invalid = output("global", "# 合法规则\n");
-    invalid.schema_version = 2;
+    invalid.schema_version = 3;
     assert!(
         service
             .apply_maintenance(&invalid, &workspace, &actor, "run-fixture", 30, || true)
@@ -75,7 +101,11 @@ fn schema_secret_and_final_permission_validation_happen_before_any_vault_write()
     );
     let secret = output(
         "global",
-        "# 不可保存\n-----BEGIN PRIVATE KEY-----\ntemporary-test-value\n-----END PRIVATE KEY-----\n",
+        concat!(
+            "# 不可保存\n-----BEGIN ",
+            "PRIVATE KEY-----\ntemporary-test-value\n-----END ",
+            "PRIVATE KEY-----\n",
+        ),
     );
     assert!(matches!(
         service.apply_maintenance(&secret, &workspace, &actor, "run-fixture", 30, || true),

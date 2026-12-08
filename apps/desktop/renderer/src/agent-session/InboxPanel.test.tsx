@@ -76,6 +76,7 @@ test('a message with a chosen Skill waits for the next turn: it cannot be append
   );
   const append = within(item('按笔记格式回答')).getByRole('button', { name: '立即追加' });
   expect(append).toHaveProperty('disabled', true);
+  expect(append.dataset.tip).toBe('带 Skill 的消息下一轮才用');
 });
 
 // One line per message, read
@@ -162,7 +163,7 @@ test('a queue action refused for another reason, or whose answer did not come, s
   );
 });
 
-test('queued messages keep visible action labels and open in place to read', async () => {
+test('queued messages name their buttons and open in place to read', async () => {
   const user = userEvent.setup();
   render(
     <InboxPanel
@@ -180,15 +181,14 @@ test('queued messages keep visible action labels and open in place to read', asy
   // The queue's pause, and three for each message.
   expect(actions).toHaveLength(7);
   for (const action of actions) {
-    expect(action.textContent).toBe(action.getAttribute('aria-label'));
+    expect(action.dataset.tip).toBe(action.ariaLabel);
     expect(action.querySelector('svg')?.getAttribute('width')).toBe('16');
-    expect(action.getAttribute('title')).toBeTruthy();
   }
   // 删除 is a bin, no longer the × of closing.
   for (const remove of within(tray).getAllByRole('button', { name: '删除' }))
     expect(remove.querySelector('svg')?.getAttribute('data-icon')).toBe('trash');
   expect(first.closest('li')?.textContent).toContain('下一轮');
-  expect(first.closest('li')?.textContent).not.toContain('Normal');
+  expect(first.closest('li')?.textContent).not.toContain('常规');
   await user.click(first);
   expect(first.getAttribute('aria-expanded')).toBe('true');
   expect(first.closest('li')?.querySelector('.agent-inbox-full')?.textContent).toContain(

@@ -2,6 +2,7 @@ import { localTime } from '../../../../shared/local-time';
 import { grantsNotRead, revokeFailure } from '../grant-words';
 import { useEffect, useState } from 'react';
 import type { MemorySessionConsentView } from '@aura/contracts/generated';
+import { GrantList, GrantRow } from '../GrantList';
 
 interface Loaded {
   key: string;
@@ -64,37 +65,28 @@ export function SessionMemoryGrants({ sessionId, open }: { sessionId: string; op
     }
   }
   return (
-    <section aria-label="会话记忆批准">
-      <h3>会话记忆批准</h3>
-      {error || loadError ? (
-        <p role="alert">
-          {error ?? loadError}{' '}
-          <button type="button" onClick={() => setReload((value) => value + 1)}>
-            重试
-          </button>
-        </p>
-      ) : null}
-      {!grants && !loadError ? <p role="status">正在读取记忆批准…</p> : null}
-      {grants?.length === 0 ? <p>当前会话没有记忆批准。</p> : null}
-      <ul className="compact-list">
-        {grants?.map((grant) => (
-          <li key={grant.grant_id}>
-            <span>
-              {vaultLabel(grant)} · 写入记忆 · {grant.in_force ? '生效中' : '已撤销'} · 批准于{' '}
-              {localTime(grant.issued_at)}
-            </span>
-            {grant.in_force ? (
-              <button
-                type="button"
-                disabled={pending !== undefined}
-                onClick={() => void revoke(grant)}
-              >
-                {pending === grant.grant_id ? '正在撤销…' : '撤销记忆批准'}
-              </button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <GrantList
+      label="记忆批准"
+      name="记忆"
+      problem={error ?? loadError}
+      reading={!grants && !loadError}
+      onRetry={() => {
+        setError(undefined);
+        setReload((value) => value + 1);
+      }}
+    >
+      {grants?.map((grant) => (
+        <GrantRow
+          busy={pending === grant.grant_id}
+          disabled={pending !== undefined}
+          facts={['写入记忆', `批准于 ${localTime(grant.issued_at)}`]}
+          key={grant.grant_id}
+          name={vaultLabel(grant)}
+          over={grant.in_force ? undefined : '已撤销'}
+          revoke="撤销记忆批准"
+          onRevoke={grant.in_force ? () => void revoke(grant) : undefined}
+        />
+      ))}
+    </GrantList>
   );
 }

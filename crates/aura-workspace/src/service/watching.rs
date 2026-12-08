@@ -273,8 +273,6 @@ fn apply_watch_changes(
             .apply_changes(
                 resolver,
                 crate::catalog::CatalogUpdate {
-                    writes_missing_text: false,
-                    repaired_paths: Vec::new(),
                     changes,
                     reason: format!("watcher:{}", events.len()),
                     inputs: events.len(),
@@ -356,8 +354,6 @@ fn sync_watch_registrations(
         catalog.apply_changes(
             resolver,
             crate::catalog::CatalogUpdate {
-                writes_missing_text: false,
-                repaired_paths: Vec::new(),
                 changes,
                 reason: "watcher:registration-window".into(),
                 inputs: added.len(),

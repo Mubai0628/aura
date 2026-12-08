@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "revision": 1,
+  "models": [
+    {
+      "providers": ["openai"],
+      "model": "text-embedding-3-small",
+      "catalog_fallback": false,
+      "capability": {
+        "protocol": "openai_embeddings",
+        "path": "embeddings",
+        "authentication": "bearer",
+        "max_batch_items": 2048,
+        "max_input_tokens": 8192,
+        "max_batch_tokens": 300000,
+        "dimensions": {
+          "default": 1536,
+          "parameter": "dimensions",
+          "allowed": {
+            "kind": "range",
+            "min": 1,
+            "max": 1536
+          }
+        }
+      }
+    },
+    {
+      "providers": ["openai"],
+      "model": "text-embedding-3-large",
+      "catalog_fallback": false,
+      "capability": {
+        "protocol": "openai_embeddings",
+        "path": "embeddings",
+        "authentication": "bearer",
+        "max_batch_items": 2048,
+        "max_input_tokens": 8192,
+        "max_batch_tokens": 300000,
+        "dimensions": {
+          "default": 3072,
+          "parameter": "dimensions",
+          "allowed": {
+            "kind": "range",
+            "min": 1,
+            "max": 3072
+          }
+        }
+      }
+    },
+    {
+      "providers": ["alibaba", "alibaba-cn"],
+      "model": "qwen3.7-text-embedding",
+      "catalog_fallback": true,
+      "capability": {
+        "protocol": "openai_embeddings",
+        "path": "embeddings",
+        "authentication": "bearer",
+        "max_batch_items": 20,
+        "max_input_tokens": 131072,
+        "max_batch_tokens": 131072,
+        "dimensions": {
+          "default": 1024,
+          "parameter": "dimensions",
+          "allowed": {
+            "kind": "values",
+            "values": [2560, 2048, 1536, 1024, 768, 512, 256]
+          }
+        }
+      }
+    },
+    {
+      "providers": ["alibaba", "alibaba-cn"],
+      "model": "qwen3.7-text-embedding-flash",
+      "catalog_fallback": true,
+      "capability": {
+        "protocol": "openai_embeddings",
+        "path": "embeddings",
+        "authentication": "bearer",
+        "max_batch_items": 20,
+        "max_input_tokens": 131072,
+        "max_batch_tokens": 131072,
+        "dimensions": {
+          "default": 1024
+        }
+      }
+    },
+    {
+      "providers": ["alibaba", "alibaba-cn"],
+      "model": "text-embedding-v4",
+      "catalog_fallback": true,
+      "capability": {
+        "protocol": "openai_embeddings",
+        "path": "embeddings",
+        "authentication": "bearer",
+        "max_batch_items": 10,
+        "max_input_tokens": 8192,
+        "max_batch_tokens": 81920,
+        "dimensions": {
+          "default": 1024,
+          "parameter": "dimensions",
+          "allowed": {
+            "kind": "values",
+            "values": [2048, 1536, 1024, 768, 512, 256, 128, 64]
+          }
+        }
+      }
+    }
+  ]
+}

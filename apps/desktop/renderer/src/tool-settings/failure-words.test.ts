@@ -47,9 +47,7 @@ test('a settings save that failed says why, what is in force, and what to do', (
       '仍按原来的选择运行',
       '请稍后再保存',
     ),
-  ).toBe(
-    '工具选择没有保存（设置刚在别处被改过），仍按原来的选择运行。请重新打开这一页，核对后再改。',
-  );
+  ).toBe('工具选择没有保存（设置刚在别处被改过），仍按原来的选择运行。请核对后再改。');
   expect(
     settingsNotSaved(
       'tools.invalid_setting:max_retries',

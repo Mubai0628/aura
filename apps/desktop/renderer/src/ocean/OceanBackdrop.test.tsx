@@ -50,7 +50,7 @@ function prefersLessMotion(less: boolean) {
   };
 }
 
-/** 设置 → 环境 → 背景动画, as Core keeps it. */
+/** 设置 → 通用 → 背景动画, as Core keeps it. */
 function chooseMotion(background_motion: BackgroundMotion) {
   Object.defineProperty(window, 'aura', {
     configurable: true,

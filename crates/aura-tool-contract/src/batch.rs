@@ -620,13 +620,7 @@ impl ToolExecutionAttemptRecordV1 {
             }
             if self.side_effect_state == SideEffectStateV1::NotStarted
                 || self.status == ToolExecutionAttemptStatusV1::Succeeded
-                    && !matches!(
-                        self.side_effect_state,
-                        SideEffectStateV1::NoEffect
-                            | SideEffectStateV1::FullyApplied
-                            | SideEffectStateV1::Unassessed
-                            | SideEffectStateV1::Unknown
-                    )
+                    && !self.side_effect_state.allowed_on_success()
             {
                 return Err(ToolExecutionAttemptContractError::InvalidSideEffectState);
             }

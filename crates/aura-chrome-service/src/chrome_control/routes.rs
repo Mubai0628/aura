@@ -1,4 +1,4 @@
-//! What Aura's own pages ask of Chrome control: 设置 → 网络与浏览器 → Chrome (the switch, a pairing
+//! What Aura's own pages ask of Chrome control: 设置 → 高级功能 → Chrome (the switch, a pairing
 //! code, forgetting the paired extension), a conversation's shared tabs with the user's 完成 and
 //! Stop, and the user's tabs for the @ menu with the one handed to a conversation there. A model
 //! never reaches them.

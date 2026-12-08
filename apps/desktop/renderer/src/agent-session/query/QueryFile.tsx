@@ -1,5 +1,8 @@
 import type { UserQuery } from '@aura/contracts/generated';
 import { useState } from 'react';
+import { AppIcon } from '../../app-icons';
+import { Stone } from '../../ui/Stone';
+import '../../ui/setting-row.css';
 import { failedAction } from '../failure-text';
 
 /** What a file that was not taken as the answer says; the answer has not gone. */
@@ -50,27 +53,26 @@ export function QueryFile({
   };
   return (
     <div className="agent-query-file">
-      <label className="agent-query-field">
-        <span>工作区内路径</span>
-        <input
-          value={path}
-          disabled={busy}
-          onChange={(event) => {
-            setPath(event.target.value);
-            onSelected(undefined);
-            setStatus('');
-          }}
-          placeholder="相对工作区的文件或目录"
-        />
-      </label>
-      <button
-        className="button is-small"
-        type="button"
+      <input
+        aria-label="工作区内路径"
+        className="line-field"
+        disabled={busy}
+        placeholder="相对工作区的文件或目录"
+        value={path}
+        onChange={(event) => {
+          setPath(event.target.value);
+          onSelected(undefined);
+          setStatus('');
+        }}
+      />
+      <Stone
+        busy={busy}
         disabled={busy || !path.trim()}
+        label="确认文件或目录"
         onClick={() => void select()}
       >
-        确认文件或目录
-      </button>
+        <AppIcon name="check" />
+      </Stone>
       <p className="agent-query-file-status" role="status">
         {status}
       </p>

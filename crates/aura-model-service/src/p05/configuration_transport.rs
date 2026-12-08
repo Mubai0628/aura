@@ -16,9 +16,9 @@ use aura_network_control::{
     ConfigurationResponseMediaPolicyV1, ConfigurationTransportPolicyV1, CoreHttpClientGateway,
     NetworkControlError, ProviderTransportGatewayRequest, ProviderTransportImmutableRequest,
     ProviderTransportRequestAuthority, SecretScanner, UserConfigurationOperationIdentity,
-    canonical_non_secret_headers_hash, issue_configuration_provider_transport_grant,
+    canonical_non_secret_headers_hash, configuration_redirect_policy,
+    issue_configuration_provider_transport_grant,
 };
-use aura_permission_domain::RedirectPolicy;
 use aura_persistence::{PersistenceCoordinator, PersistenceError};
 use thiserror::Error;
 use url::Url;
@@ -32,6 +32,7 @@ pub struct ConfigurationTransportResponse {
     pub body: Vec<u8>,
     pub raw_response_artifact_id: Option<ArtifactId>,
     pub elapsed_ms: u64,
+    pub retry_after_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -184,6 +185,7 @@ impl ConfigurationTransport {
         };
         let non_secret_headers_hash = canonical_non_secret_headers_hash(&request_plan.headers)
             .map_err(|error| ConfigurationTransportError::Contract(error.to_string()))?;
+        let is_embedding = purpose.is_embedding();
         let manifest = ConfigurationOperationRequestManifestV1 {
             schema_version: aura_network_control::CONFIGURATION_MANIFEST_SCHEMA_VERSION,
             command_invocation_id: identity.command_invocation_id(),
@@ -204,11 +206,13 @@ impl ConfigurationTransport {
             max_request_bytes: limits.max_request_body_bytes,
             max_response_bytes: limits.max_response_wire_bytes,
             max_decompressed_response_bytes: limits.max_response_decompressed_bytes,
-            redirect_policy: RedirectPolicy::SameOrigin {
-                max_hops: aura_network_control::CONFIGURATION_REDIRECT_MAX_HOPS,
-            },
+            redirect_policy: configuration_redirect_policy(identity.operation_kind()),
             response_media_policy,
-            data_class: ConfigurationRequestDataClass::ProtocolMetadata,
+            data_class: if is_embedding {
+                ConfigurationRequestDataClass::SelectedMemoryText
+            } else {
+                ConfigurationRequestDataClass::ProtocolMetadata
+            },
         };
         manifest
             .validate(&identity, &operation_context)
@@ -224,6 +228,7 @@ impl ConfigurationTransport {
             attempt_kind,
             client_request_id: network_request_id.to_string(),
             provider_request_id: None,
+            returned_model: None,
             endpoint_id,
             endpoint_fingerprint: endpoint_security_fingerprint,
             request_evidence: evidence,
@@ -387,7 +392,12 @@ impl ConfigurationTransport {
         }
         let media_type = response_media_type(&headers);
         let media_type_accepted = media_type.as_deref() == Some("application/json");
-        let artifact_id = if media_type_accepted {
+        let artifact_id = if media_type_accepted
+            && !matches!(
+                attempt.request_evidence.operation_context,
+                TransportOperationContext::MemoryEmbedding { .. }
+                    | TransportOperationContext::MemoryEmbeddingTarget { .. }
+            ) {
             match std::str::from_utf8(&artifact_body) {
                 Ok(text) => match SecretScanner.scan_text("provider.response", text) {
                     Ok(()) => match self
@@ -439,6 +449,7 @@ impl ConfigurationTransport {
             body,
             raw_response_artifact_id: artifact_id,
             elapsed_ms,
+            retry_after_ms: aura_model_transport::retry_after_milliseconds(&headers),
         })))
     }
 
@@ -542,6 +553,18 @@ fn validate_operation_binding(
         ) => {
             model_availability_test_id == context_test_id && model_profile_id == context_profile_id
         }
+        (
+            ConfigurationRequestPurpose::MemoryEmbedding { model_profile_id },
+            TransportOperationContext::MemoryEmbedding { model_profile_id: selected, .. },
+        ) => model_profile_id == selected,
+        (
+            ConfigurationRequestPurpose::MemoryEmbeddingTarget { model },
+            TransportOperationContext::MemoryEmbeddingTarget {
+                endpoint_id: selected_endpoint,
+                model: selected,
+                ..
+            },
+        ) => model == selected && *selected_endpoint == endpoint_id,
         _ => false,
     };
     if identity.target_endpoint_id() != endpoint_id
@@ -572,6 +595,8 @@ const fn operation_context_name(context: &TransportOperationContext) -> &'static
         TransportOperationContext::AgentModelAttempt { .. } => "agent_model_attempt",
         TransportOperationContext::ModelDiscovery { .. } => "model_discovery",
         TransportOperationContext::ModelAvailabilityTest { .. } => "model_availability_test",
+        TransportOperationContext::MemoryEmbedding { .. }
+        | TransportOperationContext::MemoryEmbeddingTarget { .. } => "memory_embedding",
     }
 }
 

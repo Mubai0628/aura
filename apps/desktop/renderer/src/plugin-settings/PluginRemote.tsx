@@ -6,10 +6,15 @@ import type {
   PluginView,
 } from '@aura/contracts/generated';
 import { restartTime } from '../agent-session/turn-continuation';
-import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { AppIcon } from '../app-icons';
+import { ToolIcon } from '../tool-icon';
+import { Item, Items } from '../ui/Items';
+import { SwitchRow } from '../ui/SettingRow';
+import { GroupName } from '../ui/SettingsPage';
+import { Stone } from '../ui/Stone';
 import { useWorkspaceSessions } from '../workspace-session-store';
 import { listedWorkspaces, worktreeParents } from '../worktree-links';
-import type { PluginChange } from './PluginDetails';
+import type { PluginChange } from './PluginDialog';
 import { PLATFORM_LABELS } from './plugin-labels';
 
 const toggled = <T,>(list: readonly T[] | undefined, value: T, on: boolean): T[] => {
@@ -65,8 +70,17 @@ function RemoteSettings({
     onConfigure({ allowed: next }, `已更新 ${plugin.name} 的白名单`);
   const channelTitle = (id: string) => channels.find((item) => item.id === id)?.title ?? id;
   return (
-    <section className="plugin-remote" aria-label="远程">
-      <strong>会话范围</strong>
+    <section aria-label="远程">
+      <GroupName name="会话范围">
+        <Stone
+          disabled={busy || !scope || sameScope(scope, remote.scope)}
+          label="保存会话范围"
+          tip="保存"
+          onClick={() => onConfigure({ scope: shown }, `已保存 ${plugin.name} 的会话范围`)}
+        >
+          <AppIcon name="check" />
+        </Stone>
+      </GroupName>
       <ul className="plugin-scope">
         {workspaces.map((workspace) => {
           const whole = (shown.workspaces ?? []).includes(workspace.workspace_id);
@@ -115,135 +129,129 @@ function RemoteSettings({
           );
         })}
       </ul>
-      <div className="settings-card-actions">
-        <button
-          type="button"
-          className="button is-small"
-          disabled={busy || !scope || sameScope(scope, remote.scope)}
-          onClick={() => onConfigure({ scope: shown }, `已保存 ${plugin.name} 的会话范围`)}
-        >
-          保存会话范围
-        </button>
-      </div>
       {channels.map((channel) => {
         const draft = adding[channel.id] ?? { id: '', name: '' };
         const id = draft.id.trim();
         const setDraft = (next: { id: string; name: string }) =>
           setAdding((known) => ({ ...known, [channel.id]: next }));
         return (
-          <div
-            key={channel.id}
-            role="group"
-            className="plugin-allowed"
-            aria-label={`${channel.title} 的白名单`}
-          >
-            <strong>
-              {channel.title} · {PLATFORM_LABELS[channel.platform]}
-            </strong>
-            <ul>
+          <div key={channel.id} role="group" aria-label={`${channel.title} 的白名单`}>
+            <GroupName
+              count={allowed.filter((user) => user.channel === channel.id).length}
+              name={`${channel.title} · ${PLATFORM_LABELS[channel.platform]}`}
+            />
+            <Items>
               {allowed
                 .filter((user) => user.channel === channel.id)
                 .map((user) => (
-                  <li key={user.id}>
-                    <span>{user.name || user.id}</span>
-                    {user.name ? <span className="plugin-allowed-id">{user.id}</span> : null}
-                    <button
-                      type="button"
-                      className="button is-ghost is-small"
-                      aria-label={`移除 ${user.name || user.id}`}
-                      disabled={busy}
-                      onClick={() =>
-                        saveAllowed(
-                          allowed.filter(
-                            (item) => item.channel !== channel.id || item.id !== user.id,
-                          ),
-                        )
-                      }
-                    >
-                      移除
-                    </button>
-                  </li>
+                  <Item
+                    code
+                    key={user.id}
+                    name={user.name || user.id}
+                    value={user.name ? user.id : ''}
+                    actions={
+                      <Stone
+                        disabled={busy}
+                        label={`移除 ${user.name || user.id}`}
+                        tip="移除"
+                        onClick={() =>
+                          saveAllowed(
+                            allowed.filter(
+                              (item) => item.channel !== channel.id || item.id !== user.id,
+                            ),
+                          )
+                        }
+                      >
+                        <ToolIcon name="trash" size={16} />
+                      </Stone>
+                    }
+                  />
                 ))}
-            </ul>
-            <div className="plugin-allowed-add">
-              <label className="plugin-option">
-                用户编号
-                <input
-                  type="text"
-                  value={draft.id}
-                  maxLength={128}
-                  disabled={busy}
-                  onChange={(event) => setDraft({ ...draft, id: event.currentTarget.value })}
-                />
-              </label>
-              <label className="plugin-option">
-                名字
-                <input
-                  type="text"
-                  value={draft.name}
-                  maxLength={64}
-                  disabled={busy}
-                  onChange={(event) => setDraft({ ...draft, name: event.currentTarget.value })}
-                />
-              </label>
-              <button
-                type="button"
-                className="button is-small"
-                disabled={busy || !id || listed(allowed, channel.id, id)}
-                onClick={() => {
-                  saveAllowed([...allowed, { channel: channel.id, id, name: draft.name.trim() }]);
-                  setDraft({ id: '', name: '' });
-                }}
-              >
-                添加
-              </button>
-            </div>
+              <li>
+                <div className="item">
+                  <input
+                    aria-label="用户编号"
+                    className="line-field"
+                    disabled={busy}
+                    maxLength={128}
+                    placeholder="用户编号"
+                    type="text"
+                    value={draft.id}
+                    onChange={(event) => setDraft({ ...draft, id: event.currentTarget.value })}
+                  />
+                  <input
+                    aria-label="名字"
+                    className="line-field"
+                    disabled={busy}
+                    maxLength={64}
+                    placeholder="名字"
+                    type="text"
+                    value={draft.name}
+                    onChange={(event) => setDraft({ ...draft, name: event.currentTarget.value })}
+                  />
+                  <Stone
+                    disabled={busy || !id || listed(allowed, channel.id, id)}
+                    label="添加"
+                    onClick={() => {
+                      saveAllowed([
+                        ...allowed,
+                        { channel: channel.id, id, name: draft.name.trim() },
+                      ]);
+                      setDraft({ id: '', name: '' });
+                    }}
+                  >
+                    <AppIcon name="plus" />
+                  </Stone>
+                </div>
+              </li>
+            </Items>
           </div>
         );
       })}
       {remote.unknown?.length ? (
-        <div role="group" className="plugin-unknown" aria-label="不在名单里的用户">
-          <strong>不在名单里的用户</strong>
-          <ul>
+        <div role="group" aria-label="不在名单里的用户">
+          <GroupName count={remote.unknown.length} name="不在名单里的用户" />
+          <Items>
             {remote.unknown.map((user) => (
-              <li key={`${user.channel}:${user.id}`}>
-                <span>
-                  {channelTitle(user.channel)} · {user.name || user.id} ·{' '}
-                  {user.chat === 'group' ? '群聊' : '私聊'} · {restartTime(user.at)}
-                </span>
-                <button
-                  type="button"
-                  className="button is-small"
-                  aria-label={`把 ${user.name || user.id} 加入白名单`}
-                  disabled={busy || listed(allowed, user.channel, user.id)}
-                  onClick={() =>
-                    saveAllowed([
-                      ...allowed,
-                      { channel: user.channel, id: user.id, name: user.name ?? '' },
-                    ])
-                  }
-                >
-                  加入白名单
-                </button>
-              </li>
+              <Item
+                key={`${user.channel}:${user.id}`}
+                name={user.name || user.id}
+                value={`${channelTitle(user.channel)} · ${
+                  user.chat === 'group' ? '群聊' : '私聊'
+                } · ${restartTime(user.at)}`}
+                actions={
+                  <Stone
+                    disabled={busy || listed(allowed, user.channel, user.id)}
+                    label={`把 ${user.name || user.id} 加入白名单`}
+                    tip="加入白名单"
+                    onClick={() =>
+                      saveAllowed([
+                        ...allowed,
+                        { channel: user.channel, id: user.id, name: user.name ?? '' },
+                      ])
+                    }
+                  >
+                    <AppIcon name="plus" />
+                  </Stone>
+                }
+              />
             ))}
-          </ul>
+          </Items>
         </div>
       ) : null}
-      <div className="plugin-service-heading">
-        <strong>远程批准</strong>
-        <ToggleSwitch
-          checked={remote.remote_approval}
-          disabled={busy}
-          label={`${plugin.name} 的远程批准`}
-          onCheckedChange={(on) =>
-            onConfigure(
-              { remote_approval: on },
-              on ? `已开启 ${plugin.name} 的远程批准` : `已关闭 ${plugin.name} 的远程批准`,
-            )
-          }
-        />
-      </div>
+      <SwitchRow
+        checked={remote.remote_approval}
+        disabled={busy}
+        hint="白名单里的人可以在私聊里替你批准"
+        label={`${plugin.name} 的远程批准`}
+        name="远程批准"
+        onChange={(on) =>
+          onConfigure(
+            { remote_approval: on },
+            on ? `已开启 ${plugin.name} 的远程批准` : `已关闭 ${plugin.name} 的远程批准`,
+          )
+        }
+      />
     </section>
   );
 }

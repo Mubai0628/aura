@@ -29,6 +29,7 @@ impl WorkspaceRuntime {
         workspace: WorkspaceSummary,
         correlation_id: CorrelationId,
     ) -> Result<InstallMs, WorkspaceError> {
+        let workspace_id = workspace.workspace_id;
         let resolver = match SecurePathResolver::from_workspace(&workspace) {
             Ok(resolver) => Arc::new(resolver),
             Err(_error) => {
@@ -42,6 +43,7 @@ impl WorkspaceRuntime {
                     correlation_id,
                     false,
                 )?;
+                self.notify_online(workspace_id, false);
                 return Ok(InstallMs::default());
             }
         };
@@ -78,6 +80,7 @@ impl WorkspaceRuntime {
             .lock()
             .map_err(|_| WorkspaceError::LockPoisoned("workspace watchers"))?
             .insert(workspace.workspace_id, watcher);
+        self.notify_online(workspace.workspace_id, true);
         Ok(InstallMs {
             catalog: report,
             rebuild_ms: 0,
@@ -121,6 +124,15 @@ impl WorkspaceRuntime {
             .write()
             .map_err(|_| WorkspaceError::LockPoisoned("workspace resolvers"))?
             .remove(&workspace_id);
+        self.notify_online(workspace_id, false);
         Ok(())
+    }
+
+    fn notify_online(&self, workspace: WorkspaceId, online: bool) {
+        let observer =
+            self.online_observer.read().unwrap_or_else(|error| error.into_inner()).clone();
+        if let Some(observer) = observer {
+            observer(workspace, online);
+        }
     }
 }

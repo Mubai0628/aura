@@ -24,14 +24,34 @@ describe('development renderer', () => {
     });
   });
 
-  it('checks response ownership before Electron loads a document or an asset at that origin', () => {
+  it('drops what an earlier development server left in the cache, and only in development', async () => {
+    const clearCache = vi.fn(() => Promise.resolve());
+    const session = { clearCache, webRequest: { onHeadersReceived: vi.fn() } };
+    await guardDevelopmentRenderer(session as unknown as Session, undefined);
+    expect(clearCache).not.toHaveBeenCalled();
+    await guardDevelopmentRenderer(
+      session as unknown as Session,
+      developmentRenderer(environment, false),
+    );
+    expect(clearCache).toHaveBeenCalledOnce();
+    clearCache.mockRejectedValueOnce(new Error('busy'));
+    await guardDevelopmentRenderer(
+      session as unknown as Session,
+      developmentRenderer(environment, false),
+    );
+  });
+
+  it('checks response ownership before Electron loads a document or an asset at that origin', async () => {
     type Listener = (
       details: { responseHeaders?: Record<string, string[]> },
       answer: (result: { cancel: boolean }) => void,
     ) => void;
     const install = vi.fn<(filter: { urls: string[] }, listener: Listener) => void>();
-    guardDevelopmentRenderer(
-      { webRequest: { onHeadersReceived: install } } as unknown as Session,
+    await guardDevelopmentRenderer(
+      {
+        clearCache: () => Promise.resolve(),
+        webRequest: { onHeadersReceived: install },
+      } as unknown as Session,
       developmentRenderer(environment, false),
     );
     const [filter, listener] = install.mock.calls[0]!;

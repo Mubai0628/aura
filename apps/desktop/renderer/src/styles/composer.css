@@ -4,13 +4,23 @@
   bottom: 0;
   left: 0;
   z-index: 4;
-  padding: 0 clamp(18px, 4vw, 52px) 14px;
+  padding: 0 clamp(18px, round(4vw, 1px), 52px) 14px;
   background: transparent;
+}
+/* No half line of the conversation shows between the composer and the window's edge. */
+.conversation-dock::after {
+  position: absolute;
+  right: 18px;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  height: 30px;
+  background: var(--canvas);
+  content: '';
 }
 
 .conversation-dock-inner {
-  width: min(900px, 100%);
-  margin: 0 auto;
+  margin: 0 round(down, max(0px, 50% - 450px), 1px);
 }
 
 /* The dock spans the conversation's width over its bottom. Only what it
@@ -27,24 +37,6 @@
 .composer {
   border: 1px solid var(--line);
   background: var(--surface);
-}
-
-.section-heading-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.section-heading-row h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 680;
-}
-
-.section-heading-row > span {
-  color: var(--quiet);
-  font-size: 11px;
 }
 
 .composer {
@@ -102,8 +94,7 @@
 }
 
 .composer textarea::placeholder,
-.settings-search input::placeholder,
-.settings-form-grid input::placeholder {
+.settings-search input::placeholder {
   color: var(--quiet);
   opacity: 1;
 }
@@ -283,7 +274,7 @@
   padding: 4px 8px;
   color: var(--quiet);
   font-size: 10px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .composer-popover .composer-menu-footer {

@@ -7,7 +7,11 @@ use super::l10_15_compaction::{call, compactions, first_request_tokens, start};
 use super::*;
 
 /// What a conversation's request was counted at, as its step's context meter shows it.
-pub(super) async fn used(runtime: &crate::RuntimeState, session: SessionId, turn: usize) -> u64 {
+pub(in crate::agent_application::tests) async fn used(
+    runtime: &crate::RuntimeState,
+    session: SessionId,
+    turn: usize,
+) -> u64 {
     let page: AgentSessionProjection = serde_json::from_value(
         call(
             runtime,
@@ -30,7 +34,7 @@ pub(super) async fn used(runtime: &crate::RuntimeState, session: SessionId, turn
 }
 
 /// Whether a request asks for a compaction rather than for the next step.
-pub(super) fn asks_compaction(request: &Value) -> bool {
+pub(in crate::agent_application::tests) fn asks_compaction(request: &Value) -> bool {
     request["messages"].as_array().is_some_and(|messages| {
         messages.iter().any(|message| {
             message["content"]

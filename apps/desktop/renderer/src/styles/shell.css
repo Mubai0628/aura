@@ -8,12 +8,6 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  transition: grid-template-columns 240ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.workspace-shell[data-resizing='true'],
-.workspace-main[data-resizing='true'] {
-  transition: none;
 }
 
 .left-pane-slot,
@@ -21,8 +15,48 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  opacity: 1;
-  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Every part names its place, which stays the same while a pane is out of the row. */
+.workspace-shell > .left-pane-slot,
+.workspace-main > :not(.right-panel-resizer, .right-pane-slot, .right-sidebar-reopen) {
+  grid-area: 1 / 1;
+}
+.workspace-shell > .left-panel-resizer,
+.workspace-main > .right-panel-resizer {
+  grid-area: 1 / 2;
+}
+.workspace-shell > :not(.left-pane-slot, .left-panel-resizer, .left-sidebar-reopen),
+.workspace-main > .right-pane-slot {
+  grid-area: 1 / 3;
+}
+/* While a pane moves (pane-slide.ts) it lies over the conversation. A closed one has no column any
+   more, and neither has its line: both lie over it until they have left the window. */
+:is(.left-pane-slot, .right-pane-slot)[data-sliding] {
+  position: relative;
+  z-index: 14;
+}
+:is(.left-pane-slot, .right-pane-slot, .pane-resizer)[data-leaving] {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 15;
+  grid-area: auto;
+  width: var(--leaving-width);
+}
+.right-pane-slot[data-leaving] {
+  inset: 0 0 0 auto;
+}
+.pane-resizer[data-leaving] {
+  left: var(--leaving-width);
+  width: 8px;
+}
+.right-panel-resizer[data-leaving] {
+  right: var(--leaving-width);
+  left: auto;
+}
+/* The conversation's title moves with the edge of the left pane, past its own edge. */
+.workspace-shell[data-pane-moving] > .workspace-main {
+  overflow: visible clip;
 }
 
 .left-pane-slot > *,
@@ -31,23 +65,22 @@
   height: 100%;
 }
 
-/* Full-area tools leave the conversation mounted at full width underneath. */
+/* Full-area tools leave the conversation mounted underneath. */
 .workspace-main[data-right-expanded='true'] > .right-pane-slot {
   position: absolute;
   inset: 0;
+  grid-area: auto;
   z-index: 20;
 }
 
-.workspace-main[data-right-expanded='true'] > .conversation-workspace,
-.workspace-main[data-right-expanded='true'] > .right-panel-resizer {
+.workspace-main[data-right-expanded='true']:not([data-pane-moving])
+  > :is(.conversation-workspace, .right-panel-resizer) {
   visibility: hidden;
 }
 
-.workspace-shell[data-left-sidebar-open='false'] .left-pane-slot,
-.workspace-shell[data-temporarily-collapsed='true'] .left-pane-slot,
-.workspace-main[data-sidebar-open='false'] .right-pane-slot,
-.workspace-main[data-temporarily-collapsed='true'] .right-pane-slot {
-  opacity: 0;
+.workspace-shell[data-left-sidebar-open='false'] .left-pane-slot:not([data-leaving]),
+.workspace-main[data-sidebar-open='false'] .right-pane-slot:not([data-leaving]) {
+  visibility: hidden;
 }
 
 .state-success {
@@ -78,23 +111,21 @@
   padding: 17px 15px 8px;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
-.demo-chip,
-.draft-state {
+.demo-chip {
   display: inline-flex;
   align-items: center;
   width: fit-content;
   border-radius: var(--radius-pill);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
 }
 
-.demo-chip,
-.draft-state {
+.demo-chip {
   padding: 4px 7px;
   color: var(--warning);
   background: var(--sand-soft);
@@ -172,7 +203,7 @@
   color: var(--warning);
   background: var(--sand-soft);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -256,14 +287,14 @@
   background: var(--warning-dot);
 }
 
-/* A conversation whose turn really runs shows a larger square that blinks in place of its dot;
+/* A conversation whose turn really runs shows a larger square that breathes in place of its dot;
    one waiting for the user (an approval, a question) is a steady amber square. */
 .session-state.is-running {
   width: 6px;
   height: 6px;
   margin: 0;
   background: var(--success-dot);
-  animation: session-running 1s steps(1, end) infinite;
+  animation: session-running 1.2s ease-in-out infinite;
 }
 
 .session-state.is-waiting {
@@ -350,8 +381,7 @@
     var(--right-panel-width);
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
-  transition: grid-template-columns 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: clip;
 }
 
 .pane-resizer {
@@ -369,6 +399,9 @@
   min-width: 0;
   pointer-events: none;
   opacity: 0;
+}
+:is(.workspace-shell, .workspace-main)[data-pane-moving] > .pane-resizer {
+  opacity: 1;
 }
 
 .pane-resizer::before {
