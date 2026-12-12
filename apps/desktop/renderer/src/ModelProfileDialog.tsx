@@ -118,6 +118,12 @@ export function ModelProfileDialog({
       className="model-dialog"
       fallbackFocusRef={fallbackFocusRef}
       heading={profile === undefined ? undefined : nameField}
+      editor={{
+        name: '模型配置',
+        dirty: draft.changed,
+        blocked: draft.saveBlocked,
+        save: draft.save,
+      }}
       locked={draft.busy}
       title={profile === undefined ? '添加模型' : `编辑 ${profile.display_name}`}
       onClose={onClose}
@@ -128,7 +134,9 @@ export function ModelProfileDialog({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void draft.save();
+          void draft.save().then((saved) => {
+            if (saved) onClose();
+          });
         }}
       >
         {profile === undefined ? null : issueOf('display_name')}

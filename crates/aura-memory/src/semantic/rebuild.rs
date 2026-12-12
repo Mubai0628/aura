@@ -1,7 +1,7 @@
 mod remote;
 
 use super::{
-    background::{BACKGROUND_SEGMENTS_PER_ROUND, MatrixRevision, VaultVectors, failure},
+    background::{Budget, MatrixRevision, VaultVectors, failure},
     store::{FileRevision, NoteUpdate, VectorStore},
 };
 use crate::{MemoryVectorCoverage, Vault};
@@ -26,12 +26,17 @@ pub(super) struct Work {
     withheld_reason: Option<EmbeddingError>,
 }
 
+struct LocalBatch<'a> {
+    added: &'a mut BTreeMap<String, EncodedInput>,
+    budget: Budget,
+}
+
 impl VaultVectors {
-    pub fn reconcile(
+    pub(super) fn reconcile(
         &self,
         vault: &Vault,
         source: &dyn EmbeddingSource,
-        limit: usize,
+        budget: Budget,
     ) -> Result<bool, EmbeddingError> {
         let project_generation =
             vault.active_project_generation().ok_or(EmbeddingError::SelectionChanged)?;
@@ -84,15 +89,19 @@ impl VaultVectors {
         let mut added = BTreeMap::new();
         let mut interruption = None;
         if source.remote() {
-            (prepared, added) = self.prepare_remote(vault, source, &db, work, limit)?;
+            (prepared, added) = self.prepare_remote(vault, source, &db, work, budget)?;
         } else {
-            for indexed in work.pending.iter().take(limit) {
+            let mut batch = LocalBatch { added: &mut added, budget };
+            for indexed in work.pending.iter().take(budget.notes) {
+                if !prepared.is_empty() && budget.spent() {
+                    break;
+                }
                 if self.engine.epoch.load(Ordering::Acquire) != epoch
                     || vault.active_project_generation() != Some(project_generation)
                 {
                     return Err(EmbeddingError::SelectionChanged);
                 }
-                match self.prepare_note(vault, source, &db, indexed, project_generation, &mut added)
+                match self.prepare_note(vault, source, &db, indexed, project_generation, &mut batch)
                 {
                     Ok(Some(update)) => prepared.push(update),
                     Ok(None) => break,
@@ -189,8 +198,10 @@ impl VaultVectors {
         db: &VectorStore,
         indexed: &(String, String),
         project_generation: u64,
-        added: &mut BTreeMap<String, EncodedInput>,
+        batch: &mut LocalBatch<'_>,
     ) -> Result<Option<NoteUpdate>, EmbeddingError> {
+        let added = &mut batch.added;
+        let budget = batch.budget;
         let (path, version) = indexed;
         let relative = WorkspacePath::parse(path).map_err(|_| EmbeddingError::Pending)?;
         let (_, note) = crate::recall::read_current_document(vault, &relative, Some(version))
@@ -207,7 +218,7 @@ impl VaultVectors {
                 let input = EmbeddingInput { kind: EmbeddingKind::Note, text: segment };
                 let key = input.revision().to_string();
                 if !added.contains_key(&key) && !db.has_vector(&key)? {
-                    if added.len() >= BACKGROUND_SEGMENTS_PER_ROUND {
+                    if added.len() >= budget.segments || (!added.is_empty() && budget.spent()) {
                         // The committed segments can be reused by this note on the next round.
                         // Its note revision stays pending until every segment is encoded.
                         return Ok(None);

@@ -45,6 +45,8 @@ mod plugin_tools;
 mod registry;
 mod registry_change;
 mod reservation;
+#[cfg(feature = "test-hooks")]
+pub use reservation::Reservation as TestReservation;
 mod selection;
 mod shell_risks;
 pub mod skill_tools;

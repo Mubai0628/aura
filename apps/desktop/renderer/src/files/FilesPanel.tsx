@@ -3,6 +3,7 @@ import { AppIcon } from '../app-icons';
 import { CollapsiblePaneResizer } from '../CollapsiblePaneResizer';
 import { toolTabs, type ToolTab } from '../right-workspace/tool-tabs';
 import { useContextMenu } from '../ui/useContextMenu';
+import { scrollTabRowWithWheel } from '../ui/useScrollingTabRow';
 import { FileTree } from './FileTree';
 import { FileView } from './FileView';
 import { carriedTabEntries } from './carried-menu';
@@ -52,6 +53,11 @@ export function FilesPanel({
   const menu = useContextMenu();
   const files = tab.files ?? [];
   const shown = tab.file;
+  const selectedFile = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (visible && shown)
+      selectedFile.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [shown, visible]);
   const treeId = useId();
   const { page, width: pageWidth } = usePageWidth();
   const [treeWidth, setTreeWidth] = useState(readFilesTreeWidth);
@@ -130,11 +136,17 @@ export function FilesPanel({
           <div className="files-viewer">
             <div className="files-open-row">
               {treeButton}
-              <div aria-label="打开的文件" className="files-open-tabs" role="tablist">
+              <div
+                aria-label="打开的文件"
+                className="files-open-tabs"
+                role="tablist"
+                ref={scrollTabRowWithWheel}
+              >
                 {files.map((path) => (
                   <div
                     className="files-open-tab"
                     data-shown={path === shown || undefined}
+                    ref={path === shown ? selectedFile : undefined}
                     key={path}
                     onContextMenu={(event) =>
                       menu.open(

@@ -350,7 +350,7 @@ export function useProviderConnection({
       busy ||
       writesDisabled
     ) {
-      return;
+      return false;
     }
     setBusy(true);
     const result = await window.aura.v1.renameModelProvider({
@@ -361,7 +361,7 @@ export function useProviderConnection({
     setBusy(false);
     if (!result.ok) {
       notifyFailure(onNotify, '提供商未重命名', 'model-provider-rename', result.error);
-      return;
+      return false;
     }
     await onSaved();
     onNotify({
@@ -370,6 +370,7 @@ export function useProviderConnection({
       title: '提供商已更新',
       tone: 'success',
     });
+    return true;
   };
 
   /** The provider's default connection and its backups, in order. */
@@ -587,17 +588,14 @@ export function useProviderConnection({
     (existingEndpoint !== undefined && !dirty ? '连接配置没有变化' : undefined);
 
   const saveEndpoint = async () => {
-    if (busy || provider.localProvider === undefined || writesDisabled) {
-      return;
-    }
+    if (busy || provider.localProvider === undefined || writesDisabled) return false;
     setServerFieldErrors({});
     if (editorValidationIssues.length > 0 || commonEndpointFields === undefined) {
       showIssues(editorValidationIssues);
-      return;
+      return false;
     }
     if (existingEndpoint === undefined && allRoutesSelected) {
-      await saveRouteConnections(commonEndpointFields);
-      return;
+      return saveRouteConnections(commonEndpointFields);
     }
     setBusy(true);
     if (existingEndpoint === undefined) {
@@ -611,9 +609,9 @@ export function useProviderConnection({
         const result = await window.aura.v1.createModelEndpoint(request);
         setBusy(false);
         if (!result.ok) {
-          if (showCoreFieldError(result.error)) return;
+          if (showCoreFieldError(result.error)) return false;
           notifyFailure(onNotify, '连接未保存', 'model-endpoint-save', result.error);
-          return;
+          return false;
         }
         await finishEndpointSave(result.value.value.display_name, result.value.value.id);
       } else {
@@ -625,16 +623,16 @@ export function useProviderConnection({
         }
         setBusy(false);
         if (!result.ok) {
-          if (showCoreFieldError(result.error)) return;
+          if (showCoreFieldError(result.error)) return false;
           notifyFailure(onNotify, '连接未保存', 'model-endpoint-save', result.error);
-          return;
+          return false;
         }
         await finishEndpointSave(
           result.value.endpoint_projection.endpoint.display_name,
           result.value.endpoint_projection.endpoint.id,
         );
       }
-      return;
+      return true;
     } else {
       secretInputRef.current?.clear();
       const request: ModelEndpointUpdateRequest = {
@@ -646,7 +644,7 @@ export function useProviderConnection({
       const result = await window.aura.v1.updateModelEndpoint(request);
       setBusy(false);
       if (!result.ok) {
-        if (showCoreFieldError(result.error)) return;
+        if (showCoreFieldError(result.error)) return false;
         if (result.error.code === 'models.configuration.revision_conflict') {
           await onSaved();
           onNotify({
@@ -655,12 +653,13 @@ export function useProviderConnection({
             title: '连接设置已变化',
             tone: 'warning',
           });
-          return;
+          return false;
         }
         notifyFailure(onNotify, '连接未保存', 'model-endpoint-save', result.error);
-        return;
+        return false;
       }
       await finishEndpointSave(result.value.value.display_name, result.value.value.id);
+      return true;
     }
   };
 
@@ -668,9 +667,9 @@ export function useProviderConnection({
     fields: Pick<ModelEndpointCreateRequest, 'max_parallel_model_requests' | 'timeouts'>,
   ) => {
     const localProvider = provider.localProvider;
-    if (localProvider === undefined) return;
+    if (localProvider === undefined) return false;
     const variants = filledVariants();
-    if (variants === undefined) return;
+    if (variants === undefined) return false;
     setBusy(true);
     const secret = secretInputRef.current?.takeBytes();
     let result;
@@ -701,7 +700,7 @@ export function useProviderConnection({
         title: `${failed} 未保存`,
         tone: 'danger',
       });
-      return;
+      return false;
     }
     onNotify({
       dedupeKey: `model-endpoints-saved:${localProvider.id}:${result.created.join(',')}`,
@@ -710,6 +709,7 @@ export function useProviderConnection({
       tone: 'success',
     });
     setEditorTarget(undefined);
+    return true;
   };
 
   const finishEndpointSave = async (displayName: string, endpointKey: string) => {
@@ -724,14 +724,7 @@ export function useProviderConnection({
   };
 
   const saveCredential = async () => {
-    if (
-      existingEndpoint === undefined ||
-      credentialStatus === undefined ||
-      busy ||
-      writesDisabled
-    ) {
-      return;
-    }
+    if (!existingEndpoint || !credentialStatus || busy || writesDisabled) return false;
     // The command follows the credential state machine, not the presence of an
     // earlier committed generation: after a clear there is no active secret, so
     // the slot is configured again (which still advances the generation).
@@ -749,10 +742,10 @@ export function useProviderConnection({
         `credential.${credentialStatus.state}`,
         credentialStateRefusal(credentialStatus.state),
       );
-      return;
+      return false;
     }
     const secretBytes = secretInputRef.current?.takeBytes();
-    if (secretBytes === undefined) return;
+    if (secretBytes === undefined) return false;
     setBusy(true);
     const request = {
       credential_id: credentialStatus.credential_id,
@@ -781,7 +774,7 @@ export function useProviderConnection({
         result.error.code,
         saveCredentialFailure(result.error),
       );
-      return;
+      return false;
     }
     await onSaved();
     onNotify({
@@ -790,6 +783,7 @@ export function useProviderConnection({
       title: 'API Key 已保存',
       tone: 'success',
     });
+    return true;
   };
 
   const clearCredential = async () => {

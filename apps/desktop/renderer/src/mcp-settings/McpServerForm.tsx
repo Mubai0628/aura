@@ -1,3 +1,4 @@
+import { usePendingSetting, useSettingsLeave } from '../ui/setting-drafts';
 import { useRef, useState } from 'react';
 import type { McpPreview, McpRegistryView, McpServerConfig } from '@aura/contracts/generated';
 import { userMessage } from '../agent-session/user-message';
@@ -73,6 +74,27 @@ export function McpServerForm({
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
+  const leave = useSettingsLeave();
+  const fields = [
+    id,
+    displayName,
+    kind,
+    command,
+    args,
+    directory,
+    environment,
+    url,
+    headers,
+    startup,
+    call,
+    mode,
+    authHeader,
+    clientId,
+    scopes,
+    authSecretId,
+    secretRows,
+  ];
+  const [original] = useState(fields);
   const config = (authId = authSecretId, rows = secretRows): McpServerConfig => ({
     id: id.trim(),
     display_name: displayName.trim() || id.trim(),
@@ -109,12 +131,12 @@ export function McpServerForm({
     available_for_subagents: initial?.available_for_subagents ?? false,
   });
 
-  async function work(action: () => Promise<void>, failed: (reason: unknown) => string) {
+  async function work(action: () => Promise<void | boolean>, failed: (reason: unknown) => string) {
     if (busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      await action();
+      return await action();
     } catch (reason) {
       setError(failed(reason));
     } finally {
@@ -152,9 +174,22 @@ export function McpServerForm({
         replaces: initial?.id ?? null,
         expected_revision: revision,
       });
-      if (result.ok) onSaved(result.value, server.id);
-      else setError(userMessage(result.error, '服务器没有保存；请核对填写的内容后重试。'));
+      if (result.ok) {
+        onSaved(result.value, server.id);
+        return true;
+      }
+      setError(userMessage(result.error, '服务器没有保存；请核对填写的内容后重试。'));
+      return false;
     }, saveFailure);
+  usePendingSetting({
+    name: 'MCP 服务器',
+    busy,
+    dirty: () =>
+      fields.some((v, i) => v !== original[i]) ||
+      !!authSecret.current?.hasDraft() ||
+      [...secretInputs.current.values()].some((input) => input?.hasDraft()),
+    save: async () => (await save()) === true,
+  });
 
   return (
     <form
@@ -324,7 +359,7 @@ export function McpServerForm({
           <AppIcon name="bolt" />
         </Stone>
         {onCancel ? (
-          <Stone disabled={busy} label="取消" onClick={onCancel}>
+          <Stone disabled={busy} label="取消" onClick={() => leave(onCancel)}>
             <AppIcon name="arrow-left" />
           </Stone>
         ) : null}

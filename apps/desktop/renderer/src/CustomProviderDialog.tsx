@@ -24,7 +24,7 @@ export function CustomProviderDialog({
   const blocked = name.trim() === '' || saving || writeUnavailableReason !== undefined;
 
   const save = async () => {
-    if (blocked) return;
+    if (blocked) return false;
     setSaving(true);
     const result = await window.aura.v1.createModelProvider({
       expected_revision: expectedRevision,
@@ -38,7 +38,7 @@ export function CustomProviderDialog({
         tone: 'danger',
       });
       setSaving(false);
-      return;
+      return false;
     }
     await onSaved();
     onNotify({
@@ -47,16 +47,29 @@ export function CustomProviderDialog({
       title: '提供商已添加',
       tone: 'success',
     });
-    onClose();
+    return true;
   };
 
   return (
-    <SmallDialog className="name-dialog" title="添加提供商" onClose={onClose}>
+    <SmallDialog
+      editor={{
+        name: '提供商名称',
+        dirty: name.trim() !== '',
+        save,
+        blocked: writeUnavailableReason,
+      }}
+      locked={saving}
+      className="name-dialog"
+      title="添加提供商"
+      onClose={onClose}
+    >
       <form
         className="setting-row"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          void save().then((ok) => {
+            if (ok) onClose();
+          });
         }}
       >
         <input

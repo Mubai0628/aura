@@ -257,6 +257,9 @@ pub(super) fn resources(
             claims.push(claim);
         }
     }
+    if entry.handler == H::BrowserOpen && !files::paths(context).is_empty() {
+        claims.extend(file_claims(service, context, false)?);
+    }
     claims.sort_by(|a, b| a.canonical_lock_key.cmp(&b.canonical_lock_key));
     Ok(ResolvedPackageResourceSetV1 {
         scheduler_claims: claims,

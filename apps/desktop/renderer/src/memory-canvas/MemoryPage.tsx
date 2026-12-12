@@ -1,3 +1,4 @@
+import { useSettingsLeave } from '../ui/setting-drafts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   GraphNodeId,
@@ -69,6 +70,7 @@ export function MemoryPage({
   const [selectedLinkKey, setSelectedLinkKey] = usePageState('selectedLink');
   const [panel, setPanel] = usePageState('panel');
   const [drawer, setDrawer] = usePageState('drawer');
+  const leave = useSettingsLeave();
   const [drawerPage, setDrawerPage] = usePageState('drawerPage');
   const [command, setCommand] = useState<CanvasCommand>();
   const [linkSource, setLinkSource] = useState<string>();
@@ -503,9 +505,19 @@ export function MemoryPage({
             onFit={() => setCommand({ kind: 'fit' })}
           />
         ) : null}
-        <MemoryGear open={drawer} onToggle={() => setDrawer((open) => !open)} />
+        <MemoryGear
+          open={drawer}
+          onToggle={() => (drawer ? leave(() => setDrawer(false)) : setDrawer(true))}
+        />
       </div>
-      <SettingsDrawer open={drawer} page={drawerPage} onPage={setDrawerPage} place={place}>
+      <SettingsDrawer
+        open={drawer}
+        page={drawerPage}
+        onPage={(page) => {
+          if (page !== drawerPage) leave(() => setDrawerPage(page));
+        }}
+        place={place}
+      >
         {drawerPage === 'general' && memory.settings && live ? (
           <GeneralSettings snapshot={memory.settings} live={live} />
         ) : null}

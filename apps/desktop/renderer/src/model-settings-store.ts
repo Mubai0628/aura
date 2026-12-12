@@ -59,7 +59,7 @@ const applySettingsResult = (settingsResult: ResultEnvelope<ModelSettingsProject
     changingRereads += 1;
     changingReread = window.setTimeout(() => {
       changingReread = undefined;
-      void window.aura.v1.getModelSettings().then(applySettingsResult, () => undefined);
+      void refresh();
     }, CHANGING_REREAD_MS);
   }
   const rereading = changingReread !== undefined;
@@ -95,19 +95,20 @@ const applyCatalogResult = (catalogResult: ResultEnvelope<ProviderCatalogProject
   );
 };
 
+let settingsRead = 0;
 const refresh = async () => {
+  const read = ++settingsRead;
+  if (changingReread !== undefined) window.clearTimeout(changingReread);
+  changingReread = undefined;
   patchState({
     ...(state.settings === undefined ? { loading: true } : {}),
     error: undefined,
   });
   try {
-    // Catalog freshness is a live network/LKG probe. Settings heading and
-    // Core-owned configuration must not wait for that probe to settle.
-    await Promise.all([
-      window.aura.v1.getModelSettings().then(applySettingsResult),
-      window.aura.v1.ensureModelProviderCatalogFresh().then(applyCatalogResult),
-    ]);
+    const result = await window.aura.v1.getModelSettings();
+    if (read === settingsRead) applySettingsResult(result);
   } catch (error) {
+    if (read !== settingsRead) return;
     publish({
       ...state,
       error: state.settings === undefined ? modelFailureText(error, true) : undefined,
@@ -118,8 +119,21 @@ const refresh = async () => {
   }
 };
 
+// A change to the local registry never invalidates the public provider catalog.
+let catalogRead = 0;
+const ensureCatalog = async () => {
+  const read = ++catalogRead;
+  try {
+    const result = await window.aura.v1.ensureModelProviderCatalogFresh();
+    if (read === catalogRead) applyCatalogResult(result);
+  } catch (error) {
+    if (read === catalogRead) patchState({ catalogError: catalogNotRefreshedBy(error) });
+  }
+};
+
 /** Refreshes the models.dev catalog; what went wrong when it was not refreshed. */
 const refreshCatalog = async (): Promise<{ code: string; message: string } | undefined> => {
+  ++catalogRead;
   try {
     const result = await window.aura.v1.refreshModelProviderCatalog();
     patchState(
@@ -169,11 +183,11 @@ export function useModelSettingsControl() {
   const catalogChange = useScopedModelProjection(catalogRoute);
 
   useEffect(() => {
-    void refresh();
-  }, []);
-
-  useEffect(() => {
     if (settingsChange === undefined) return;
+    ++settingsRead;
+    if (changingReread !== undefined) window.clearTimeout(changingReread);
+    changingReread = undefined;
+    changingRereads = 0;
     patchState({
       error: undefined,
       loading: false,
@@ -184,8 +198,15 @@ export function useModelSettingsControl() {
 
   useEffect(() => {
     if (catalogChange === undefined) return;
+    ++catalogRead;
     patchState({ catalog: catalogChange.payload, catalogError: undefined });
   }, [catalogChange]);
+
+  // Install already-cached projections before starting the latest reads.
+  useEffect(() => {
+    void refresh();
+    void ensureCatalog();
+  }, []);
 
   return {
     ...current,
@@ -195,6 +216,8 @@ export function useModelSettingsControl() {
 }
 
 export const resetModelSettingsStoreForTests = () => {
+  ++settingsRead;
+  ++catalogRead;
   if (changingReread !== undefined) window.clearTimeout(changingReread);
   changingReread = undefined;
   changingRereads = 0;

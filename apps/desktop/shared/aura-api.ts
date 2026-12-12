@@ -129,6 +129,8 @@ export interface AuraBinaryStream {
 }
 
 export interface AuraApiV1 extends SessionConsentsApi, AgentCollaborationApi {
+  offlinePreview(html: string): Promise<import('./offline-preview.js').PreviewResult>;
+  readonly speech: import('./speech.js').SpeechApi;
   mainErrors?: import('./main-errors-api.js').MainErrorsApiV1;
   git: GitApiV1;
   packages: import('./package-api.js').PackageApiV1;

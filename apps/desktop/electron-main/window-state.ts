@@ -36,6 +36,15 @@ export const restoreWindowState = (
   };
 };
 
+export function showRestoredWindow(window: BrowserWindow, restored: RestoredWindowState): void {
+  // On Windows at fractional DPI, creating the native frame can round its size
+  // up on every launch. Apply the saved outer bounds before showing that frame.
+  if (process.platform === 'win32') window.setBounds(restored.bounds);
+  if (restored.mode === 'maximized') window.maximize();
+  if (restored.mode === 'fullscreen') window.setFullScreen(true);
+  window.show();
+}
+
 // `#write`'s temporary file: the saved file's name, the writing process id, then `.tmp`.
 const TEMPORARY_NAME = /^window-state\.v1\.json\.(\d+)\.tmp$/u;
 // A write holds its temporary file for milliseconds. A recent one named after a running process

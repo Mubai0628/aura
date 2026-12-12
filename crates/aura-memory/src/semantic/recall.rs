@@ -46,6 +46,30 @@ pub(crate) struct SemanticRecall {
     pub cosine_time: Duration,
 }
 
+// Only the semantic hint is shortened. Keep literal search intact and share
+// the byte allowance across the latest request, task and recent context.
+fn query_hint(query: &str, bytes: usize) -> std::borrow::Cow<'_, str> {
+    if query.len() <= bytes {
+        return query.into();
+    }
+    let lines = query
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take((bytes / 16).clamp(1, 12))
+        .collect::<Vec<_>>();
+    let mut hint = String::with_capacity(bytes);
+    for (i, line) in lines.iter().enumerate() {
+        let left = lines.len() - i;
+        let share = (bytes - hint.len() - (left - 1) - usize::from(i != 0)) / left;
+        if i != 0 {
+            hint.push('\n');
+        }
+        hint.push_str(&line[..line.floor_char_boundary(share.min(line.len()))]);
+    }
+    hint.into()
+}
+
 pub(crate) fn semantic_recall(vaults: &[&Vault], query: &str) -> Option<SemanticRecall> {
     let vectors = vaults.iter().find_map(|vault| vault.semantic.get())?;
     if aura_persistence_v2::retrieval::QueryTerms::new(query).is_empty() {
@@ -104,8 +128,25 @@ pub(crate) fn semantic_recall(vaults: &[&Vault], query: &str) -> Option<Semantic
         return Some(result);
     }
 
-    let input = EmbeddingInput { kind: EmbeddingKind::Query, text: query };
-    let vector = match engine.scheduler.encode(source.as_ref(), &[input], Priority::Query) {
+    let encode = |text: &str| {
+        let input = EmbeddingInput { kind: EmbeddingKind::Query, text };
+        engine.scheduler.encode(source.as_ref(), &[input], Priority::Query)
+    };
+    let hint = query_hint(query, source.space().spec().max_input_bytes);
+    // Token limits can be tighter than the source's byte limit. Retry once
+    // using verified coverage. Never accept a partial vector as complete.
+    let encoded = encode(&hint).and_then(|batch| {
+        let first = &batch.inputs[0];
+        if first.truncated {
+            let covered = first.encoded_coverage.end_byte;
+            let shorter = query_hint(query, covered - covered / 8);
+            if !shorter.trim().is_empty() && shorter.len() < hint.len() {
+                return encode(&shorter);
+            }
+        }
+        Ok(batch)
+    });
+    let vector = match encoded {
         Ok(batch) if !batch.inputs[0].truncated => {
             batch.inputs.into_iter().next().expect("validated batch").vector
         }

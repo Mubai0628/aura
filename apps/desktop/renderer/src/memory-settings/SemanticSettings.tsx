@@ -1,3 +1,4 @@
+import { usePendingSetting } from '../ui/setting-drafts';
 import { useState } from 'react';
 import type {
   MemoryScope,
@@ -95,7 +96,15 @@ export function SemanticSettings({
         : {}),
     });
     if (saved) setDraft(undefined);
+    return saved;
   };
+  usePendingSetting({
+    name: '语义关联',
+    dirty: changed && !!draft,
+    busy,
+    blocked: !usable || (mode === 'online' && !onlineValid) ? '请先检查语义模型配置。' : undefined,
+    save: apply,
+  });
   const localAct = async (
     command: 'memory.semantic.local.cancel' | 'memory.semantic.retry',
     failed: (typeof MEMORY_FAILURE)[keyof typeof MEMORY_FAILURE],

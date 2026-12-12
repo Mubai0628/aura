@@ -3,11 +3,33 @@ use aura_core_broker::agent_store;
 use aura_permission_engine::policy::PolicyInput;
 use aura_persistence_v2::{execution, tool::execution::CallReservation};
 
-pub(super) struct Reservation {
+pub struct Reservation {
     pub service: Arc<AgentExecution>,
     pub call: CallContext,
     pub cancel: tokio::sync::watch::Receiver<bool>,
 }
+
+// A live one-shot grant can have less time left than a fresh decision's
+// normal lifetime. Only grants that supplied the original authority may
+// constrain this decision. Policy still has to validate every slice.
+fn remaining_deadline(
+    basis: &AuthorizationBasis,
+    grants: &[AuthorizationGrant],
+    default: UtcTimestamp,
+) -> UtcTimestamp {
+    let used = |grant: &AuthorizationGrant| match basis {
+        AuthorizationBasis::Grant { grant_id, revision } => {
+            *grant_id == grant.grant_id && *revision == grant.revision
+        }
+        AuthorizationBasis::Composite { slices } => slices.iter().any(|slice| {
+            matches!(&slice.authority, CapabilityAuthority::Grant { grant_id, revision, .. }
+                if *grant_id == grant.grant_id && *revision == grant.revision)
+        }),
+        _ => false,
+    };
+    grants.iter().filter(|g| used(g)).filter_map(|g| g.expires_at).fold(default, UtcTimestamp::min)
+}
+
 impl CallContext {
     pub fn policy(&self, now: UtcTimestamp, runtime: RuntimeInstanceId) -> PolicyInput<'_> {
         PolicyInput {
@@ -34,6 +56,65 @@ impl CallContext {
     }
 }
 impl aura_execution_orchestrator::DispatchStore for Reservation {
+    fn recheck_after_wait<'a>(
+        &'a self,
+        selected: &'a AuthorizationDecision,
+        backend: &'a BackendDescriptor,
+    ) -> Option<aura_backend_api::BackendFuture<'a, AuthorizationDecision>> {
+        if selected.expires_at > UtcTimestamp::now() {
+            return None;
+        }
+        let service = self.service.clone();
+        let call = self.call.clone();
+        let previous = selected.clone();
+        let backend = backend.clone();
+        let cancel = self.cancel.clone();
+        let step =
+            StoreStep::run(call.batch.invocation_identity.agent_run_id, "agent.tool.recheck_queue");
+        Some(Box::pin(async move {
+            self.service
+                .section(step, StoreAccess::Read, move || {
+                    anyhow::ensure!(!*cancel.borrow(), "agent.cancelled");
+                    service.verify_source(&call)?;
+                    let mode =
+                        service.persistence.session_permission_state(call.snapshot.session_id)?;
+                    anyhow::ensure!(
+                        mode.mode == call.snapshot.mode
+                            && mode.revision == call.snapshot.session_permission_revision,
+                        "agent.mode_changed"
+                    );
+                    let grants = aura_persistence_v2::security::grants_for_call(
+                        service.journal.lock()?.database.connection(),
+                        &call.operation.fingerprint,
+                        call.operation.content.identity.session_id,
+                    )?;
+                    let capabilities = service.call_authority(&call);
+                    let external = service.external_authority_slices(&call.operation);
+                    let mut policy = call.policy(UtcTimestamp::now(), service.runtime);
+                    policy.denied_for_turn =
+                        super::mcp_tools::denied_for_turn(&service, &call.operation)?;
+                    policy.verified_external_capabilities = &capabilities;
+                    policy.verified_external_grants = &external;
+                    policy.workspace = service.approval_workspace(&call.operation);
+                    policy.grants = &grants;
+                    policy.expires_at =
+                        remaining_deadline(&previous.basis, &grants, policy.expires_at);
+                    // Never extend the expired decision. The orchestrator binds a new decision
+                    // only for the same scope and basis, and reserve rechecks it atomically.
+                    match aura_permission_engine::policy::authorize(
+                        &policy,
+                        &backend,
+                        Some(&previous),
+                    ) {
+                        PolicyAuthorization::Allow { authorization } => Ok(authorization),
+                        _ => anyhow::bail!("orchestrator.queue_authority_changed"),
+                    }
+                })
+                .await
+                .map_err(rejected)
+        }))
+    }
+
     fn reserve<'a>(
         &'a self,
         request: DispatchRequest,
@@ -77,6 +158,9 @@ impl aura_execution_orchestrator::DispatchStore for Reservation {
                         let mcp_denied =
                             super::mcp_tools::denied_for_turn(&service, &call.operation)?;
                         let mut current = call.policy(UtcTimestamp::now(), service.runtime);
+                        // Revalidate the bound interval, including a shorter remaining
+                        // grant lifetime, without asking for a new interval at reserve.
+                        current.expires_at = current.expires_at.min(authorization.expires_at);
                         current.denied_for_turn = mcp_denied;
                         current.verified_external_capabilities = &external_capabilities;
                         current.verified_external_grants = &external_grants;

@@ -1,7 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { SessionModelSelectorProjection } from '@aura/contracts/generated';
+import { record } from './speech/capture';
+vi.mock('./speech/capture', () => ({ record: vi.fn() }));
 import { ResizableComposer } from './ResizableComposer';
 import { resetComposerDraftsForTests } from './agent-session/composer-drafts';
 
@@ -60,10 +62,21 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderComposer(running: boolean) {
+function renderComposer(running: boolean, interrupted = false) {
   render(
     <ResizableComposer
       sessionId="session"
+      lastTurn={
+        interrupted
+          ? ({
+              turn: {
+                session_id: 'session',
+                turn_task_id: 'previous',
+                state: { state: 'cancelled' },
+              },
+            } as import('@aura/contracts/generated').AgentTurnView)
+          : undefined
+      }
       activeTurn={running ? 'turn' : undefined}
       activeRunId={running ? 'run' : undefined}
       workspaceId="workspace"
@@ -85,6 +98,73 @@ function renderComposer(running: boolean) {
   );
   return screen.getByRole('textbox', { name: '输入消息' }) as HTMLTextAreaElement;
 }
+
+test('an interrupted turn can be continued once with an empty composer and draft takes priority', async () => {
+  const box = renderComposer(false, true);
+  fireEvent.change(box, { target: { value: '新任务' } });
+  expect(screen.queryByRole('button', { name: '继续' })).toBeNull();
+  fireEvent.change(box, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: '继续' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '继续' })),
+  );
+  expect(submit).toHaveBeenCalledTimes(1);
+});
+
+test('the composer has a microphone without starting capture on mount', () => {
+  renderComposer(false);
+  expect(screen.getByRole('button', { name: '语音输入' })).toBeTruthy();
+});
+
+test('overflowing paste expands until a successful send, including a queued message', async () => {
+  const area = renderComposer(true);
+  const handle = screen.getByRole('separator', { name: '调整消息编辑器高度' });
+  const height = () => handle.getAttribute('aria-valuenow');
+  fireEvent.keyDown(handle, { key: 'ArrowUp' });
+  const before = height();
+  Object.defineProperties(area, {
+    clientHeight: { get: () => Number(height()) },
+    scrollHeight: { get: () => (area.value.length > 60 ? 400 : 30) },
+  });
+  const paste = (value: string) =>
+    fireEvent.input(area, { inputType: 'insertFromPaste', data: value, target: { value } });
+  paste('short');
+  expect(height()).toBe(before);
+  const text = '长文本'.repeat(100);
+  paste(text);
+  paste(text + '追加');
+  expect(height()).toBe(handle.getAttribute('aria-valuemax'));
+  submit.mockResolvedValueOnce({ ok: false, error: { message: 'agent.inbox_full' } });
+  const send = screen.getByRole('button', { name: '加入下一轮队列' });
+  await userEvent.click(send);
+  await screen.findByText(/排队的消息太多/u);
+  expect(height()).toBe(handle.getAttribute('aria-valuemax'));
+  expect(area.value).toBe(text + '追加');
+  await userEvent.click(send);
+  await waitFor(() => expect(height()).toBe(before));
+  expect(area.value).toBe('');
+});
+
+test('manual resizing after a paste wins until the next draft', async () => {
+  const area = renderComposer(false);
+  const handle = screen.getByRole('separator', { name: '调整消息编辑器高度' });
+  Object.defineProperties(area, { clientHeight: { value: 68 }, scrollHeight: { value: 490 } });
+  const paste = (value: string) =>
+    fireEvent.input(area, { inputType: 'insertFromPaste', data: value, target: { value } });
+  const text = '一行\n'.repeat(30);
+  fireEvent.input(area, { inputType: 'insertText', target: { value: text } });
+  expect(handle.getAttribute('aria-valuenow')).toBe('68');
+  paste(text + text);
+  expect(handle.getAttribute('aria-valuenow')).toBe('260');
+  fireEvent.keyDown(handle, { key: 'ArrowDown' });
+  paste(text + text + text);
+  expect(handle.getAttribute('aria-valuenow')).toBe('248');
+  await userEvent.click(screen.getByRole('button', { name: '发送消息' }));
+  await waitFor(() => expect(area.value).toBe(''));
+  expect(handle.getAttribute('aria-valuenow')).toBe('248');
+  paste(text);
+  expect(handle.getAttribute('aria-valuenow')).toBe('260');
+});
 
 // Where a turn operates programs is chosen on Settings → 高级功能, never in the composer.
 test('with computer control on, the composer offers no desktop and its message names none', async () => {
@@ -166,3 +246,85 @@ test('/goal chooses Goal, and its budgets open from its chip', async () => {
     ),
   );
 });
+test('Ctrl+Z of the expanding paste restores the prior height without sending and respects manual adjustment', () => {
+  const input = renderComposer(false);
+  const grip = screen.getByRole('separator', { name: '调整消息编辑器高度' });
+  const height = () => Number(grip.getAttribute('aria-valuenow'));
+  Object.defineProperties(input, {
+    clientHeight: { get: height },
+    scrollHeight: { get: () => (input.value.length > 32 ? 500 : 30) },
+  });
+  const apply = (inputType: string, value: string) =>
+    fireEvent.input(input, { inputType, target: { value } });
+  const big = '原有' + '段落'.repeat(140);
+  apply('insertText', '原有');
+  fireEvent.keyDown(grip, { key: 'ArrowUp' });
+  const before = height();
+  apply('insertFromPaste', big);
+  expect(height()).toBe(260);
+  apply('insertText', big + 'A');
+  apply('historyUndo', big);
+  expect(height()).toBe(260);
+  apply('historyUndo', '原有');
+  expect(height()).toBe(before);
+  apply('historyRedo', big);
+  expect(height()).toBe(260);
+  fireEvent.keyDown(grip, { key: 'ArrowDown' });
+  apply('historyUndo', '原有');
+  expect(height()).toBe(248);
+  expect(submit).not.toHaveBeenCalled();
+});
+
+test.each(['local', 'online'])(
+  '%s streaming shows editable words and sends once after the pending tail',
+  async (provider) => {
+    const area = renderComposer(false);
+    let finish!: (value: { ok: true; value: string }) => void;
+    const pending = new Promise<{ ok: true; value: string }>((resolve) => {
+      finish = resolve;
+    });
+    const speech = {
+      prepare: vi.fn(async () => ({
+        ok: true,
+        value: {
+          id: 'take',
+          provider,
+          clean: true,
+          destination: provider === 'local' ? '' : 'voice.example',
+        },
+      })),
+      cancel: vi.fn(),
+      transcribe: vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, value: '测试句。' })
+        .mockReturnValueOnce(pending),
+    };
+    Object.assign(window.aura.v1, { speech });
+    let push!: (chunk: Int16Array) => void;
+    const stop = vi.fn(async () => new Int16Array(4800).fill(3700));
+    vi.mocked(record).mockImplementation(async (_signal, _done, onAudio) => {
+      push = onAudio;
+      return stop;
+    });
+    await userEvent.click(screen.getByRole('button', { name: '语音输入' }));
+    await screen.findByRole('button', { name: '结束录音并转写' }, { timeout: 650 });
+    expect(screen.queryByText('转为文字')).toBeNull();
+    act(() => {
+      for (let i = 0; i < 48; i++) push(new Int16Array(640).fill(i < 36 ? 3200 : 0));
+    });
+    await waitFor(() => expect(area.value).toBe('测试句。'));
+    expect(document.querySelector('.speech-pending')).toBeTruthy();
+    fireEvent.change(area, { target: { value: '更正句。' } });
+    const send = screen.getByRole('button', { name: '发送消息' });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await waitFor(() => expect(speech.transcribe).toHaveBeenCalledTimes(2));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(submit).not.toHaveBeenCalled();
+    await act(async () => finish({ ok: true, value: '尾音。' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '更正句。尾音。' })),
+    );
+    expect(submit).toHaveBeenCalledTimes(1);
+  },
+);

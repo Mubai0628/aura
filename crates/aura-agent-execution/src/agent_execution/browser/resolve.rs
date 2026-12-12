@@ -81,6 +81,7 @@ impl AgentExecution {
         action: &mut Value,
         capabilities: &mut Vec<ResolvedCapability>,
         snapshot: &PermissionSnapshot,
+        prior_writes: &std::collections::BTreeSet<WorkspacePath>,
     ) -> anyhow::Result<BrowserResolution> {
         use ResolvedCapability as C;
         let settings = self
@@ -198,24 +199,32 @@ impl AgentExecution {
                                 "browser.open: “{path}”不是{root}里的文件路径，没有打开；path 写相对于{root}根目录的路径，例如 web/index.html，不能有 ..、盘符或设备名"
                             )
                         })?;
-                        let resolved = resolver.resolve_existing(&relative).map_err(|error| {
-                            match error {
-                                aura_workspace::WorkspaceError::NotFound { .. } => anyhow!(
-                                    "browser.open: {root}里没有 {below}，没有打开；path 相对于{root}根目录，可以先用 fs.find 找到它"
-                                ),
-                                _ => anyhow!(
-                                    "browser.open: 读不到{root}里的 {below}，没有打开；请确认它还在后重试"
-                                ),
+                        let absolute = match resolver.resolve_existing(&relative) {
+                            Ok(resolved) => {
+                                ensure!(
+                                    !resolved.info.is_directory,
+                                    "browser.open: {path} 是文件夹；请给一个文件，例如 index.html"
+                                );
+                                resolved.absolute_path
                             }
+                            // Planning only. The scheduler binds the verified file slot to
+                            // its writer. Dispatch and invocation both re-open the real file
+                            // without this allowance and compare the frozen operation.
+                            Err(aura_workspace::WorkspaceError::NotFound { .. })
+                                if copy.is_none() && prior_writes.contains(&relative) =>
+                            {
+                                resolver.absolute_path(&relative)
+                            }
+                            Err(aura_workspace::WorkspaceError::NotFound { .. }) => bail!(
+                                "browser.open: {root}里没有 {below}，没有打开；path 相对于{root}根目录，可以先用 fs.find 找到它"
+                            ),
+                            Err(_) => bail!(
+                                "browser.open: 读不到{root}里的 {below}，没有打开；请确认它还在后重试"
+                            ),
+                        };
+                        let url = url::Url::from_file_path(&absolute).map_err(|()| {
+                            anyhow!("browser.open: 无法把 {path} 作为本地文件打开")
                         })?;
-                        ensure!(
-                            !resolved.info.is_directory,
-                            "browser.open: {path} 是文件夹；请给一个文件，例如 index.html"
-                        );
-                        let url =
-                            url::Url::from_file_path(&resolved.absolute_path).map_err(|()| {
-                                anyhow!("browser.open: 无法把 {path} 作为本地文件打开")
-                            })?;
                         let (caps, resources) = match copy {
                             Some(_) => (vec![C::BrowserRead], vec![page.clone()]),
                             None => (

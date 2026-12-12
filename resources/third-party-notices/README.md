@@ -15,3 +15,5 @@ L10.7 的界面字体见[字体固定版本与许可](fonts.md)。<!-- claude-ad
 记忆显示标题使用 [pulldown-cmark 0.13.6](https://crates.io/crates/pulldown-cmark/0.13.6) 读取 CommonMark，仅启用解析器。Cargo 锁定的源码 SHA-256 为 `3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b`。[MIT](pulldown-cmark-0.13.6-MIT.txt)
 
 解析器依赖 [unicase 2.10.0](https://crates.io/crates/unicase/2.10.0)，Cargo 锁定的源码 SHA-256 为 `357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f`。[MIT](unicase-2.10.0-MIT.txt) · [Apache-2.0](unicase-2.10.0-APACHE.txt)
+
+本地语音输入随桌面端分发 [sherpa-onnx 2.0.4](https://www.npmjs.com/package/sherpa-onnx/v/2.0.4) 的 JavaScript 和 WebAssembly。沿用 [Apache-2.0 许可](https://github.com/k2-fsa/sherpa-onnx/blob/master/LICENSE)，保留原有版权声明，安装包附带[许可全文](sherpa-onnx-2.0.4-LICENSE.txt)。npm 包的 SHA-512 由 `pnpm-lock.yaml` 固定，`sherpa-onnx-wasm-nodejs.wasm` 的 SHA-256 为 `9c3a0caf3091c02b0027c5dfae4253bf9acecee3cd239008a46c0d6afe700b6a`。SenseVoice 的模型权重与词表在用户选择下载后安装，不随安装包分发。

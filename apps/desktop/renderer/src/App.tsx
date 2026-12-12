@@ -181,6 +181,7 @@ export function App() {
 
   const navigation = projectedNavigation;
   const [screen, setScreen] = useState<AppScreen>('workspace');
+  const settingsLeave = useRef<((move: () => void) => void) | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('models');
   const [workspaceLayout, setWorkspaceLayout] = useState(readWorkspaceLayoutPreferences);
   const workspaceLayoutRef = useRef(workspaceLayout);
@@ -346,9 +347,12 @@ export function App() {
   useDesktopNotifications(
     frontOf({ screen, section: settingsSection, session: activeSession?.session_id ?? null }),
     (target) => {
-      if (target.kind === 'updates') return openSettings('about');
+      const navigate = (move: () => void) =>
+        settingsLeave.current ? settingsLeave.current(move) : move();
+      if (target.kind === 'updates') return navigate(() => openSettings('about'));
       const session = actualSessions.find((each) => each.session_id === target.sessionId);
-      if (session !== undefined) selectSession(session.workspace_id, session.session_id);
+      if (session !== undefined)
+        navigate(() => selectSession(session.workspace_id, session.session_id));
     },
   );
 
@@ -515,6 +519,7 @@ export function App() {
         </WorkspaceShellSplitPane>
       ) : (
         <SettingsView
+          leaveRef={settingsLeave}
           coreReady={!health.loading && coreState === 'ready'}
           coreStatus={corePresentation}
           onChangeSection={setSettingsSection}

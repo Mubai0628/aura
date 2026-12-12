@@ -7,6 +7,11 @@
 /// longer code is matched before one holding a code it contains.
 const TABLE: &[(&[&str], &str)] = &[
     (
+        &["orchestrator.queue_authority_changed"],
+        "The authorization expired while this call was queued. Current permissions no longer \
+         cover the same operation. Nothing ran. Check the current permissions before requesting it again.",
+    ),
+    (
         &["agent.pending_addition"],
         "This call was not started: the user added a message to this turn while it was being \
          checked, and it comes in your next step. Nothing was changed. Read it, then decide \

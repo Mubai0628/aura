@@ -139,11 +139,27 @@ impl ExecutionBackend for CompatExecutionBackend {
             let active = self.active.clone();
             let proxy = self.proxy.clone();
             let key = handle.attempt.operation_id.to_string();
+            // The dispatch task owns the activity observer. A spawned task cannot
+            // look it up, and only the worker knows whether a process did start.
+            let observation =
+                crate::observation::ExecutionObservation::capture(port.as_ref(), &request);
+            let record = super::monitor::Record {
+                request,
+                port,
+                reactor: tokio::runtime::Handle::current(),
+            };
             tokio::spawn(async move {
-                let evidence =
-                    super::monitor::run(request, prepared, engine, proxy, expires, cancelled, port)
-                        .await
-                        .unwrap_or(TerminationEvidence::Unknown);
+                let evidence = super::monitor::run(
+                    record,
+                    prepared,
+                    engine,
+                    proxy,
+                    expires,
+                    cancelled,
+                    observation,
+                )
+                .await
+                .unwrap_or(TerminationEvidence::Unknown);
                 let confirmed = matches!(evidence, TerminationEvidence::Confirmed { .. });
                 if confirmed && let Ok(mut active) = active.lock() {
                     active.remove(&key);

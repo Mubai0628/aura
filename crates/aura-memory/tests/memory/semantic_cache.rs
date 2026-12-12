@@ -62,6 +62,57 @@ fn complete_semantic_recall_reuses_verified_results_without_encoding_again() {
 }
 
 #[test]
+fn long_mixed_query_keeps_semantic_recall_within_the_embedding_budget() {
+    let fixture = Fixture::project();
+    fixture
+        .vault
+        .write(&[fixture.write("rules/saffron.md", "# Saffron\nUse ochre.\n")], &actor())
+        .expect("fixture note");
+    struct TokenBounded(Arc<dyn EmbeddingSource>);
+    impl EmbeddingSource for TokenBounded {
+        fn space(&self) -> &aura_memory_embedding::EmbeddingSpace {
+            self.0.space()
+        }
+        fn encode(
+            &self,
+            inputs: &[EmbeddingInput<'_>],
+        ) -> Result<aura_memory_embedding::EmbeddingBatch, EmbeddingError> {
+            let mut batch = self.0.encode(inputs)?;
+            for (input, encoded) in inputs.iter().zip(&mut batch.inputs) {
+                if matches!(input.kind, EmbeddingKind::Query) && input.text.len() > 100 {
+                    encoded.encoded_coverage.end_byte = input.text.floor_char_boundary(100);
+                    encoded.truncated = true;
+                }
+            }
+            Ok(batch)
+        }
+    }
+    let source: Arc<dyn EmbeddingSource> = Arc::new(
+        DeterministicSource::new("mixed", 2, 128, |input: EmbeddingInput<'_>| {
+            if matches!(input.kind, EmbeddingKind::Query) {
+                if input.text.len() > 128 {
+                    return Err(EmbeddingError::InputLimit);
+                }
+                assert!(input.text.starts_with("Saffron"));
+                assert!(input.text.contains("归档"));
+            }
+            Ok(vec![1.0, 0.0])
+        })
+        .expect("bounded fixture"),
+    );
+    let source: Arc<dyn EmbeddingSource> = Arc::new(TokenBounded(source));
+    let engine = SemanticEngine::manual(move || Ok(Some(source.clone())), HybridProfile::default());
+    engine.attach(&fixture.vault);
+    engine.reconcile_now(&fixture.vault).expect("indexed notes");
+    let query = MemorySearch {
+        query: format!("Saffron {}\n归档 {}", "文件".repeat(150), "hint ".repeat(100)),
+        ..Default::default()
+    };
+    let recalled = recall::search(&[&fixture.vault], &query, &[], None);
+    assert!(!recalled.incomplete && recalled.hits[0].semantic_similarity.is_some());
+}
+
+#[test]
 fn an_uncovered_note_keeps_the_vault_from_memoizing_hybrid_recall() {
     let fixture = Fixture::project();
     fixture

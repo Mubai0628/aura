@@ -48,31 +48,27 @@ impl Record {
 }
 
 pub(super) async fn run(
-    request: DispatchRequest,
+    record: Record,
     prepared: WindowsUserPreparation,
     engine: Arc<CompatBackend>,
     proxy: Arc<SoftProxy>,
     expires: UtcTimestamp,
     cancelled: watch::Receiver<bool>,
-    port: Arc<dyn WindowsUserCorePort>,
+    observation: crate::observation::ExecutionObservation,
 ) -> Result<TerminationEvidence> {
     if *cancelled.borrow() || UtcTimestamp::now() >= expires.min(prepared.valid_until) {
         let reason = if *cancelled.borrow() { NotStarted::Cancelled } else { NotStarted::Expired };
-        return not_started(port, request, reason, None).await;
+        return not_started(record.port, record.request, reason, None).await;
     }
-    let launch = match port.begin_launch(&request).await {
+    let launch = match record.port.begin_launch(&record.request).await {
         Ok(lease) => lease,
         Err(error) => {
             let code = crate::controller::bounded_failure_code(&error);
-            return not_started(port, request, NotStarted::Rejected, code).await;
+            return not_started(record.port, record.request, NotStarted::Rejected, code).await;
         }
     };
-    let record = Record {
-        request: request.clone(),
-        port: port.clone(),
-        reactor: tokio::runtime::Handle::current(),
-    };
-    let observation = crate::observation::ExecutionObservation::capture(port.as_ref(), &request);
+    let port = record.port.clone();
+    let request = record.request.clone();
     let worked = tokio::task::spawn_blocking(move || {
         observe(record, prepared, engine, proxy, cancelled, launch, observation)
     })

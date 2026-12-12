@@ -1,3 +1,4 @@
+import { usePendingSetting } from '../ui/setting-drafts';
 import { useState } from 'react';
 import { AppIcon } from '../app-icons';
 import {
@@ -81,7 +82,15 @@ export function NetworkProxySection() {
     if (outcome.error !== undefined) return setError({ words: outcome.error, from: 'save' });
     setDraft(undefined);
     setSaid('网络代理已保存。');
+    return true;
   };
+  usePendingSetting({
+    name: '网络代理',
+    dirty: !!draft && !!view && JSON.stringify(draft) !== JSON.stringify(fromView(view)),
+    busy: locked,
+    blocked: !canSave ? '请先填写有效的代理地址和端口。' : undefined,
+    save: async () => (await save()) === true,
+  });
   const restore = async () => {
     if (recovery === undefined) return;
     quiet();

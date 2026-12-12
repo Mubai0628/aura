@@ -1,3 +1,4 @@
+import { usePendingSetting } from '../ui/setting-drafts';
 import { useRef, useState } from 'react';
 import type { PluginOption, PluginView } from '@aura/contracts/generated';
 import { AppIcon } from '../app-icons';
@@ -24,8 +25,8 @@ export function PluginOptions({
 }: {
   plugin: PluginView;
   busy: boolean;
-  onSaveText: (text: Record<string, string>) => void;
-  onSetSecret: (option: PluginOption, bytes: Uint8Array) => void;
+  onSaveText: (text: Record<string, string>) => Promise<boolean>;
+  onSetSecret: (option: PluginOption, bytes: Uint8Array) => Promise<boolean>;
   onClearSecret: (option: PluginOption) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -33,13 +34,35 @@ export function PluginOptions({
   const [asked, setAsked] = useState<string>();
   const secrets = useRef(new Map<string, McpSecretInputHandle | null>());
   const options = plugin.options ?? [];
-  if (!options.length) return null;
   const changed: Record<string, string> = {};
   for (const { option, text } of options) {
     const draft = drafts[option.key];
     if (option.kind === 'text' && draft !== undefined && draft.trim() !== (text ?? ''))
       changed[option.key] = draft.trim();
   }
+  usePendingSetting({
+    name: '插件设置',
+    busy,
+    dirty: Object.keys(changed).length > 0,
+    save: () => onSaveText(changed),
+  });
+  const pendingSecrets = () =>
+    options.filter(
+      ({ option }) => option.kind !== 'text' && secrets.current.get(option.key)?.hasDraft(),
+    );
+  usePendingSetting({
+    name: '插件密钥',
+    busy,
+    dirty: () => pendingSecrets().length > 0,
+    save: async () => {
+      for (const { option } of pendingSecrets()) {
+        const bytes = secrets.current.get(option.key)?.takeBytes();
+        if (!bytes || !(await onSetSecret(option, bytes))) return false;
+      }
+      return true;
+    },
+  });
+  if (!options.length) return null;
   const texts = options.filter((value) => value.option.kind === 'text');
   return (
     <section aria-label="设置">

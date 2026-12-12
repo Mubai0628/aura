@@ -1,4 +1,7 @@
 import { CORE_NOT_READY_MESSAGE, READINESS_UNAVAILABLE_MESSAGE } from './core-unavailable.js';
+import { registerProductionProtocol, previews } from './renderer-protocol.js';
+import { PREVIEW_CHANNEL } from '../shared/offline-preview.js';
+import { registerSpeech } from './speech/register.js';
 import { registerSecretInputIpc } from './secret-ipc.js';
 import { startUiGpuPreference } from './ui-gpu-preference.js';
 import { registerTerminalOutput } from './terminal-output.js';
@@ -31,7 +34,6 @@ import {
   ipcMain,
   Menu,
   MessageChannelMain,
-  net,
   powerMonitor,
   protocol,
   screen,
@@ -40,8 +42,8 @@ import {
   type IpcMainInvokeEvent,
   type MessagePortMain,
 } from 'electron';
-import { dirname, relative, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { mainRoute } from '../shared/generated/routes.js';
 import { dispatchDomainRoute, DomainRouteValidationError } from './domain-route.js';
 import { dispatchGitCommand } from './git-requests.js';
@@ -98,7 +100,7 @@ import {
   startThroughLauncher,
 } from './installed-launcher.js';
 import { keepStorageWritten } from './storage-flush.js';
-import { restoreWindowState, WindowStateStore } from './window-state.js';
+import { restoreWindowState, showRestoredWindow, WindowStateStore } from './window-state.js';
 import { createLauncherReadyReporter, type LauncherReadyReporter } from './launcher-ready.js';
 import { registerAppUpdates, type RegisteredAppUpdates } from './app-update/index.js';
 import { startNotifications, type RegisteredNotifications } from './notifications/start.js';
@@ -114,20 +116,6 @@ const SECURITY_CONTROL_EVENT_CHANNEL = 'aura:v1:security-control';
 const MODEL_SECRET_INVOKE_CHANNEL = 'aura:v1:model-secret';
 const STREAM_OPEN_CHANNEL = 'aura:v1:stream-open';
 const STREAM_PORT_CHANNEL = 'aura:v1:stream-port';
-const PRODUCTION_CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data: aura:",
-  // A workspace's video and sound, streamed from Aura's own scheme.
-  "media-src 'self' aura:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-  "form-action 'none'",
-].join('; ');
 const APP_CRASH_ESCALATED_EXIT_CODE = 78;
 
 protocol.registerSchemesAsPrivileged([
@@ -280,28 +268,6 @@ const {
   pendingLifecycleArms,
 });
 
-const registerProductionProtocol = (): void => {
-  protocol.handle('aura', async (request) => {
-    const url = new URL(request.url);
-    if (url.hostname !== 'app') return new Response('Not found', { status: 404 });
-    const media = await workspaceMedia.serve(request);
-    if (media !== undefined) return media;
-    const providerIcon = await providerIcons.serve(url.pathname);
-    if (providerIcon !== undefined) return providerIcon;
-    if (rendererDevelopmentUrl !== undefined) return new Response('Not found', { status: 404 });
-    const decodedPath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const candidate = resolve(rendererRoot, `.${decodedPath}`);
-    const back = relative(rendererRoot, candidate);
-    if (back.startsWith('..')) return new Response('Not found', { status: 404 });
-    const response = await net.fetch(pathToFileURL(candidate).toString());
-    const headers = new Headers(response.headers);
-    headers.set('Content-Security-Policy', PRODUCTION_CSP);
-    headers.set('Cross-Origin-Opener-Policy', 'same-origin');
-    headers.set('X-Content-Type-Options', 'nosniff');
-    return new Response(response.body, { headers, status: response.status });
-  });
-};
-
 const createMainWindow = async (): Promise<BrowserWindow> => {
   const restored = restoreWindowState(
     await windowStateStore?.read(),
@@ -323,6 +289,7 @@ const createMainWindow = async (): Promise<BrowserWindow> => {
     },
   });
   mainWindow = window;
+  previews.guard(window.webContents);
   pinThroughLauncher(window, launcher, releaseContext?.manifest.bundle_namespace);
   const webContentsId = window.webContents.id;
   rendererInstances.set(webContentsId, createAuraId('rnd'));
@@ -422,9 +389,7 @@ const createMainWindow = async (): Promise<BrowserWindow> => {
     }
   });
   window.once('ready-to-show', () => {
-    if (restored.mode === 'maximized') window.maximize();
-    if (restored.mode === 'fullscreen') window.setFullScreen(true);
-    window.show();
+    showRestoredWindow(window, restored);
     void launcherReady?.windowShown().catch(() => undefined);
   });
 
@@ -922,12 +887,21 @@ const isEmptyRecord = (value: unknown): value is Record<string, never> =>
 uiGpu.ready.then(async () => {
   // Electron's default window menu reloads the page and opens the developer tools.
   if (app.isPackaged) Menu.setApplicationMenu(null);
-  registerProductionProtocol();
+  registerProductionProtocol(rendererRoot, rendererDevelopmentUrl, workspaceMedia, providerIcons);
   await guardDevelopmentRenderer(session.defaultSession, devRenderer);
   registerIpc();
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
+  previews.isolate(session.defaultSession, windowContents);
+  ipcMain.handle(PREVIEW_CHANNEL, (event, html: unknown) => {
+    assertTrustedSender(event);
+    return previews.issue(html);
   });
+  registerSpeech(
+    session.defaultSession,
+    locations.dataRoot,
+    windowContents,
+    assertTrustedSender,
+    isAllowedRendererUrl,
+  );
   keepStorageWritten(session.defaultSession);
   try {
     releaseContext = await loadReleaseContext({

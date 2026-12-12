@@ -18,6 +18,9 @@ fn completed(view: &AgentRunProjection) -> bool {
     matches!(view.turn.state, TurnTaskState::Completed { .. })
 }
 
+#[path = "history_switch.rs"]
+mod history_switch;
+
 /// The tool results the model got, in order, as the last request carries them.
 fn returned(provider: &Provider) -> Vec<Value> {
     let requests = provider.requests.lock().expect("requests").clone();

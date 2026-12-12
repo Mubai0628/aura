@@ -129,14 +129,20 @@ test('a stopped sub-agent has no 停止, and a failed stop says so and keeps it'
   expect(within(ended).queryByRole('button', { name: '停止' })).toBeNull();
   expect(within(ended).getByText('已停止')).toBeTruthy();
   cleanup();
-  stop.mockResolvedValue({
+  const failure = {
     ok: false,
     error: { code: 'agents.unknown_agent', message: '没有子 Agent A1。' },
-  });
-  const record = await shown(member());
-  fireEvent.click(within(record).getByRole('button', { name: '停止' }));
-  expect(await within(record).findByRole('alert')).toBeTruthy();
-  expect(within(record).getByRole('button', { name: '停止' })).toBeTruthy();
+  };
+  const pending = Promise.withResolvers<typeof failure>();
+  stop.mockReturnValueOnce(pending.promise);
+  // The record remembers the last history loaded for each session, including any turn alerts.
+  const record = await shown(member({ session_id: 'ses_stop_failure' }));
+  const view = within(record);
+  fireEvent.click(view.getByRole('button', { name: '停止' }));
+  expect(view.getByRole('button', { name: '正在停止…' }).hasAttribute('disabled')).toBe(true);
+  await act(async () => pending.resolve(failure));
+  expect(view.getByRole('alert').textContent).toBe(failure.error.message);
+  expect(view.getByRole('button', { name: '停止' }).hasAttribute('disabled')).toBe(false);
 });
 
 test('the approvals it waits for are decided where it is shown', async () => {

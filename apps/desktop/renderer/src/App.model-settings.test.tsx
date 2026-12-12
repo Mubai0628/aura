@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, renderHook, screen, within } from '@testing-library/react';
+import { useModelSettingsControl } from './model-settings-store';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import type { ModelSettingsProjection } from '@aura/contracts/generated';
@@ -17,6 +18,18 @@ import {
 installAppTestEnvironment();
 
 describe('P05 prerequisite desktop shell', () => {
+  test('a settings reread after saving does not repeat or wait for an outstanding remote catalog request', async () => {
+    const catalog = vi
+      .mocked(window.aura.v1.ensureModelProviderCatalogFresh)
+      .mockReturnValue(new Promise(() => undefined));
+    const { result } = renderHook(useModelSettingsControl);
+    await act(async () => {
+      const done = result.current.refresh();
+      expect(catalog).toHaveBeenCalledTimes(1);
+      await done;
+    });
+    expect(result.current.settings).toBeTruthy();
+  });
   test('opens Provider-centric model settings as an independent top-level page', async () => {
     const user = userEvent.setup();
     const { container } = render(<App />);
@@ -266,4 +279,25 @@ describe('P05 prerequisite desktop shell', () => {
     // The last configuration read stays; its revision is not shown.
     expect(heading.getAttribute('title')).toBeNull();
   });
+});
+test('opening a desktop notification while editing the model first guards the settings draft', async () => {
+  let open!: () => void;
+  Object.assign(window.aura.v1, {
+    notifications: {
+      setForegroundSession: vi.fn(),
+      onNotificationOpen: (listener: (v: { kind: 'updates' }) => void) => {
+        open = () => listener({ kind: 'updates' });
+        return () => {};
+      },
+      onUnseenSessions: () => () => {},
+    },
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole('button', { name: '设置' }));
+  await user.click(await screen.findByRole('button', { name: '编辑 gpt-5.6-sol' }));
+  await user.type(screen.getByLabelText('显示名称'), ' pending');
+  await act(async () => open());
+  await user.click(screen.getByRole('button', { name: '继续编辑' }));
+  expect((screen.getByLabelText('显示名称') as HTMLInputElement).value).toContain('pending');
 });

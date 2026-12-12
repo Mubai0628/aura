@@ -1,3 +1,5 @@
+import { SettingsBoundary } from './ui/unsaved-settings';
+import { useSettingsLeave } from './ui/setting-drafts';
 import { ConfigRecoveryPanel } from './settings-recovery/ConfigRecoveryPanel';
 import { ProjectionCompatibilityNotice } from './ProjectionCompatibilityNotice';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -27,6 +29,7 @@ import type { NotificationInput } from './notification-center-store';
 type SecurityControl = ReturnType<typeof useSecurityControl>;
 
 interface SettingsViewProps {
+  leaveRef?: import('react').Ref<(move: () => void) => void>;
   coreReady: boolean;
   coreStatus: CoreStatusPresentation;
   onChangeSection: (section: SettingsSection) => void;
@@ -39,7 +42,14 @@ interface SettingsViewProps {
   workspaceId?: WorkspaceId | undefined;
 }
 
-export function SettingsView({
+export function SettingsView(props: SettingsViewProps) {
+  return (
+    <SettingsBoundary leaveRef={props.leaveRef}>
+      <SettingsContent {...props} />
+    </SettingsBoundary>
+  );
+}
+function SettingsContent({
   coreReady,
   coreStatus,
   onChangeSection,
@@ -50,6 +60,10 @@ export function SettingsView({
   security,
   workspaceId,
 }: SettingsViewProps) {
+  const leave = useSettingsLeave();
+  const select = (next: SettingsSection) => {
+    if (next !== section) leave(() => onChangeSection(next));
+  };
   const [query, setQuery] = useState('');
   const pane = useRef<HTMLDivElement>(null);
   // Every section opens at its top, however far the last one was scrolled.
@@ -60,7 +74,7 @@ export function SettingsView({
     <main className="settings-workspace">
       <header className="settings-header">
         <div className="settings-header-leading">
-          <button className="settings-back-button" onClick={onClose} type="button">
+          <button className="settings-back-button" onClick={() => leave(onClose)} type="button">
             <AppIcon name="arrow-left" size={16} />
             返回会话
           </button>
@@ -91,7 +105,7 @@ export function SettingsView({
       </header>
 
       <div className="settings-layout">
-        <SettingsNavigation query={query} section={section} onChange={onChangeSection} />
+        <SettingsNavigation query={query} section={section} onChange={select} />
 
         <div className="settings-content" ref={pane}>
           {section !== 'about' ? (
@@ -123,7 +137,7 @@ export function SettingsView({
             />
           ) : null}
           {section === 'plugins' ? (
-            <PluginSettings coreReady={coreReady} onOpenSection={onChangeSection} />
+            <PluginSettings coreReady={coreReady} onOpenSection={select} />
           ) : null}
           {section === 'agents' ? <AgentTeamSettings coreReady={coreReady} /> : null}
           {section === 'hooks' ? <HookSettings coreReady={coreReady} /> : null}

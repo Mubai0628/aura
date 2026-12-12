@@ -7,10 +7,13 @@
  * file is in its workspace; its own words stay in front of it when they are not the file's name.
  */
 
+import { mediaKind } from './file-paths';
+
 interface MarkdownNode {
   type: string;
   url?: string;
   alt?: string | null;
+  data?: { hProperties: { title: string } };
   value?: string;
   children?: MarkdownNode[];
 }
@@ -62,9 +65,17 @@ function rewrite(node: MarkdownNode): void {
     }
     const words = (child.type === 'image' ? (child.alt ?? '') : plainText(child)).trim();
     const code: MarkdownNode = { type: 'inlineCode', value: target };
-    const replacement = namesTheFile(words, target)
-      ? [code]
-      : [{ type: 'text', value: `${words}（` }, code, { type: 'text', value: '）' }];
+    if (
+      node.type === 'paragraph' &&
+      children.length === 1 &&
+      (mediaKind(target) !== undefined || /\.html?$/iu.test(target))
+    ) {
+      code.data = { hProperties: { title: 'aura-media:' + (words || target) } };
+    }
+    const replacement =
+      code.data || namesTheFile(words, target)
+        ? [code]
+        : [{ type: 'text', value: `${words}（` }, code, { type: 'text', value: '）' }];
     children.splice(index, 1, ...replacement);
     index += replacement.length - 1;
   }

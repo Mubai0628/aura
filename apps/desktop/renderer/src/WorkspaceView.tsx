@@ -3,7 +3,6 @@ import type { useSecurityControl } from './security-control-store';
 import { RuntimeReadinessCard } from './RuntimeReadinessCard';
 import { ProjectionCompatibilityNotice } from './ProjectionCompatibilityNotice';
 import type { PermissionMode, PermissionModeTransition } from '@aura/contracts/generated';
-import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AppIcon } from './app-icons';
@@ -64,7 +63,7 @@ interface WorkspaceViewProps {
   demoMode: boolean;
   onOpenModelSettings: () => void;
   /** `/tools` and `/memory`. */
-  onOpenSettings?: ((section: 'tools' | 'memory') => void) | undefined;
+  onOpenSettings?: ((section: 'tools' | 'memory' | 'general') => void) | undefined;
   /** Opens the session grant dialog. It is owned by App so that re-creating
    * this view can never mount a second modal layer. */
   onOpenSecuritySettings: () => void;
@@ -124,7 +123,7 @@ export function WorkspaceView({
   const conversationCanvasRef = useRef<HTMLDivElement>(null);
   const conversationColumnRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
-  const dockClearance = useComposerDockClearance(dockRef);
+  useComposerDockClearance(dockRef, conversationViewportRef);
   const agent = useAgentSession(selectedSession.id);
   // A sub-agent picked on the 多 Agent page shows in the main area, over this conversation.
   const focusedAgent = useFocusedAgent(selectedSession.id);
@@ -353,11 +352,6 @@ export function WorkspaceView({
     [],
   );
 
-  const conversationCanvasStyle =
-    dockClearance === undefined
-      ? undefined
-      : ({ '--conversation-dock-clearance': `${dockClearance}px` } as CSSProperties);
-
   return (
     <WorkspaceSplitPane
       onCloseRightSidebar={closeRightSidebar}
@@ -426,7 +420,6 @@ export function WorkspaceView({
           className="conversation-canvas"
           inert={focusedMember !== undefined}
           ref={conversationCanvasRef}
-          style={conversationCanvasStyle}
         >
           <div className="conversation-scroll" ref={conversationViewportRef}>
             {runtimeNotice === undefined ? null : (
@@ -656,6 +649,7 @@ export function WorkspaceView({
               ) : null}
               <ResizableComposer
                 key={`composer:${selectedSession.id}`}
+                lastTurn={lastTurn}
                 sessionId={selectedSession.id}
                 activeTurn={active?.turn.turn_task_id}
                 preparation={{

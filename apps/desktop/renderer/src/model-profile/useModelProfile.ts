@@ -36,7 +36,6 @@ export const ALL_LEVELS: readonly ReasoningEffort[] = [
 /** A model's settings as they are typed, and saving them. */
 export function useModelProfile({
   endpoint,
-  onClose,
   onNotify,
   onSaved,
   profile,
@@ -106,6 +105,26 @@ export function useModelProfile({
     profile?.request_defaults.allow_speed_modes ?? false,
   );
   const [enabled, setEnabled] = useState(profile?.enabled ?? true);
+  // Compare the editable profile fields with the dialog's opening state, not
+  // a projection that could arrive while the user is typing. Only a changed
+  // window has a separate write command.
+  const fields = [
+    providerModelName,
+    displayName,
+    notes,
+    enabled,
+    summaryMode,
+    historicalTokens,
+    maxOutputTokens,
+    temperature,
+    topP,
+    reasoningEffort,
+    ownList,
+    imageInput,
+    allowSpeed,
+  ];
+  const [originalFields] = useState(fields);
+  const fieldsChanged = JSON.stringify(fields) !== JSON.stringify(originalFields);
   const [busy, setBusy] = useState(false);
   // Fields changed in this dialog: an empty name is marked once it was edited, so a new
   // profile does not open with every field marked.
@@ -131,10 +150,14 @@ export function useModelProfile({
   const saveBlocked = busy ? undefined : (writeUnavailableReason ?? firstIssue);
 
   const save = async () => {
-    if (!valid || busy || writeUnavailableReason !== undefined) return;
+    if (!valid || busy || writeUnavailableReason !== undefined) return false;
     setBusy(true);
-    const result =
-      profile === undefined
+    const changedWindow =
+      profile !== undefined && contextEdit !== undefined && contextEdit !== effectiveWindow;
+    const windowOnly = changedWindow && !fieldsChanged;
+    const result = windowOnly
+      ? undefined
+      : profile === undefined
         ? await window.aura.v1.createModelProfile({
             expected_revision: settings.models_revision,
             input: {
@@ -167,22 +190,21 @@ export function useModelProfile({
               speed_mode: null,
             },
           });
-    if (!result.ok) {
+    if (result && !result.ok) {
       setBusy(false);
       notifyFailure(onNotify, '模型配置未保存', result.error);
-      return;
+      return false;
     }
-    // The profile update carries no context window; a changed one is the user's own window,
-    // written right after at the revision the update returned.
-    if (profile !== undefined && contextEdit !== undefined && contextEdit !== effectiveWindow) {
+    let revision = result?.value.revision ?? settings.models_revision;
+    if (changedWindow) {
       const written =
         contextEdit === ''
           ? await window.aura.v1.clearModelContextWindowOverride({
-              expected_revision: result.value.revision,
+              expected_revision: revision,
               model_profile_id: profile.id,
             })
           : await window.aura.v1.correctModelContextWindow({
-              expected_revision: result.value.revision,
+              expected_revision: revision,
               model_profile_id: profile.id,
               window_tokens: contextEdit,
             });
@@ -191,22 +213,24 @@ export function useModelProfile({
         await onSaved();
         onNotify({
           dedupeKey: `上下文窗口未保存:${written.error.code}`,
-          message: `其他设置已保存。${modelFailureText(written.error)}`,
+          message: (windowOnly ? '' : '其他设置已保存。') + modelFailureText(written.error),
           title: '上下文窗口未保存',
           tone: 'danger',
         });
-        return;
+        return false;
       }
+      revision = written.value.revision;
     }
-    setBusy(false);
     await onSaved();
+    const saved = result?.value.value ?? profile!;
+    setBusy(false);
     onNotify({
-      dedupeKey: `model-profile-saved:${result.value.value.id}:${result.value.revision}`,
-      message: `${result.value.value.display_name} 已保存。`,
+      dedupeKey: `model-profile-saved:${saved.id}:${revision}`,
+      message: `${saved.display_name} 已保存。`,
       title: '模型配置已保存',
       tone: 'success',
     });
-    onClose();
+    return true;
   };
 
   const clearContext = async (runtime: boolean) => {
@@ -266,6 +290,8 @@ export function useModelProfile({
     valid,
     markEdited,
     shownIssue,
+    changed:
+      fieldsChanged || (contextEdit !== undefined && contextEdit !== (effectiveWindow ?? '')),
     saveBlocked,
     save,
     clearContext,

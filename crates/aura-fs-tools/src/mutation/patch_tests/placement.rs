@@ -74,6 +74,17 @@ fn lines_that_appear_twice_need_more_context() {
     let base = "a\nx\nb\na\nx\nb\n";
     let text = message(patched(base, "@@\n a\n-x\n+y\n"));
     assert!(text.contains("2 times"), "{text}");
+    assert!(text.contains("lines 1, 4") && text.contains("fs.read"), "{text}");
+}
+
+#[test]
+fn ambiguous_patch_limits_the_candidates_and_can_be_retried_with_a_unique_anchor() {
+    let base = format!("{}target\n}}\n", "other\n}\n".repeat(89));
+    let text = message(patched(&base, "@@\n-}\n+done\n"));
+    assert!(text.contains("90 times") && text.contains("lines 2, 4, 6"), "{text}");
+    assert!(!text.contains("180") && text.len() < 380, "{text}");
+    let corrected = patched(&base, "@@\n target\n-}\n+done\n").expect("unique context");
+    assert_eq!(corrected, format!("{}target\ndone\n", "other\n}\n".repeat(89)));
 }
 
 #[test]

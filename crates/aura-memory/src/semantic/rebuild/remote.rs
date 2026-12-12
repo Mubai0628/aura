@@ -11,7 +11,7 @@ impl VaultVectors {
         source: &dyn EmbeddingSource,
         db: &VectorStore,
         work: &Work,
-        limit: usize,
+        budget: Budget,
     ) -> Result<RemotePlan, EmbeddingError> {
         let current = || {
             self.engine.epoch.load(Ordering::Acquire) == work.epoch
@@ -19,7 +19,12 @@ impl VaultVectors {
         };
         let mut pending = BTreeMap::new();
         let mut notes = Vec::new();
-        'notes: for (path, revision) in work.pending.iter().take(limit) {
+        // Finish a single transport batch before checking pressure again.
+        let limit = budget.remote_limit(source.space().spec().batch);
+        'notes: for (path, revision) in work.pending.iter().take(budget.notes) {
+            if !notes.is_empty() && budget.spent() {
+                break;
+            }
             if !current() {
                 return Err(EmbeddingError::SelectionChanged);
             }
@@ -48,7 +53,7 @@ impl VaultVectors {
                     let input = EmbeddingInput { text: segment, kind: EmbeddingKind::Note };
                     let key = input.revision().to_string();
                     if !pending.contains_key(&key) && !db.has_vector(&key)? {
-                        if pending.len() == BACKGROUND_SEGMENTS_PER_ROUND {
+                        if pending.len() >= limit {
                             break 'notes;
                         }
                         pending.insert(

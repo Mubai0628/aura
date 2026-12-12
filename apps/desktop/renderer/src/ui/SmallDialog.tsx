@@ -1,4 +1,6 @@
 import { useId, type ReactNode, type RefObject } from 'react';
+import { SettingsBoundary } from './unsaved-settings';
+import { type PendingSetting, useSettingsLeave } from './setting-drafts';
 import { AppIcon } from '../app-icons';
 import { ModalDialog } from '../ModalDialog';
 import { Done, type Notice } from './SettingsPage';
@@ -7,21 +9,7 @@ import { Wipe } from './Wipe';
 import './small-dialog.css';
 
 /** A small dialog: one line with its title and buttons, and a body that scrolls. */
-export function SmallDialog({
-  title,
-  named = false,
-  heading,
-  actions,
-  ask,
-  asking = false,
-  said,
-  locked = false,
-  open = true,
-  className = '',
-  fallbackFocusRef,
-  onClose,
-  children,
-}: {
+interface DialogProps {
   title: string;
   /** The title is the name of a thing, not Aura's own words. */
   named?: boolean | undefined;
@@ -42,10 +30,37 @@ export function SmallDialog({
   fallbackFocusRef?: RefObject<HTMLElement | null> | undefined;
   onClose: () => void;
   children: ReactNode;
-}) {
+}
+export function SmallDialog({
+  editor,
+  ...props
+}: DialogProps & { editor?: PendingSetting | undefined }) {
+  return (
+    <SettingsBoundary editor={editor}>
+      <DialogBody {...props} />
+    </SettingsBoundary>
+  );
+}
+
+function DialogBody({
+  title,
+  named = false,
+  heading,
+  actions,
+  ask,
+  asking = false,
+  said,
+  locked = false,
+  open = true,
+  className = '',
+  fallbackFocusRef,
+  onClose,
+  children,
+}: DialogProps) {
+  const leave = useSettingsLeave();
   const titleId = useId();
   const close = () => {
-    if (!locked) onClose();
+    if (!locked) leave(onClose);
   };
   return (
     <ModalDialog

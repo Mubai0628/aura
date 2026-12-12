@@ -469,3 +469,16 @@ test("saving a plugin server's empty secret asks for it and sends nothing", asyn
   expect(await within(dialog).findByText('请先填写 GITHUB_TOKEN。')).toBeTruthy();
   expect(api.setMcpSecret).not.toHaveBeenCalled();
 });
+test('discarding a changed MCP form on escape cannot save or trust the server', async () => {
+  const user = userEvent.setup();
+  render(<McpSettings coreReady />);
+  await screen.findByText('files 服务器', { selector: 'strong' });
+  await user.click(screen.getByRole('button', { name: '添加服务器' }));
+  const form = screen.getByRole('form', { name: '添加 MCP 服务器' });
+  await user.type(within(form).getByLabelText('ID'), 'temp');
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: '舍弃' }));
+  expect(form.isConnected).toBe(false);
+  expect(api.saveMcpServer).not.toHaveBeenCalled();
+  expect(api.trustMcpServer).not.toHaveBeenCalled();
+});

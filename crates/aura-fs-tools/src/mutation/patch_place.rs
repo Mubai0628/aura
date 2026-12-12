@@ -152,9 +152,17 @@ pub(super) fn place(
                         .unwrap_or(near));
                 }
                 (many, None) => {
+                    let starts = many
+                        .iter()
+                        .take(6)
+                        .map(|at| (at + 1).to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let more = if many.len() > 6 { ", …" } else { "" };
                     return Err(format!(
-                        "its lines appear {} times in the file; include more unchanged lines \
-                         around the change",
+                        "its lines appear {} times in the file (starting at lines {starts}{more}). \
+                         Check the intended location with fs.read and include unique unchanged lines \
+                         around the change. No part of this patch was applied",
                         many.len()
                     ));
                 }

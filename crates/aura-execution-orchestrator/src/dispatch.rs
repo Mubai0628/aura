@@ -27,6 +27,16 @@ use tokio::sync::watch;
 /// still one ordered section each: nothing is split into a snapshot that could go stale between
 /// reading the authority and committing against it.
 pub trait DispatchStore: Send + Sync {
+    /// Before creating any attempt, the owner may need to make a fresh policy decision
+    /// after a long queue wait. None keeps the original binding and all expiry checks.
+    fn recheck_after_wait<'a>(
+        &'a self,
+        _selected: &'a AuthorizationDecision,
+        _backend: &'a BackendDescriptor,
+    ) -> Option<BackendFuture<'a, AuthorizationDecision>> {
+        None
+    }
+
     fn reserve<'a>(
         &'a self,
         request: DispatchRequest,
@@ -336,14 +346,32 @@ impl ExecutionOrchestrator {
             drop(activated);
             return Err(rejected("orchestrator.cancelled_before_reservation"));
         }
-        let request = match dispatch_request(call.operation, plan, &call.authorization) {
+        let selected = &call.authorization;
+        let renewed = if let Some(recheck) = store.recheck_after_wait(selected, &call.descriptor) {
+            let fresh = recheck.await?;
+            if fresh.basis != selected.basis
+                || fresh.scope != selected.scope
+                || fresh.decided_at < selected.expires_at
+                || fresh.expires_at <= fresh.decided_at
+            {
+                return Err(rejected("orchestrator.queue_authority_changed"));
+            }
+            if *cancellation.borrow() {
+                return Err(rejected("orchestrator.cancelled_before_reservation"));
+            }
+            Some(fresh)
+        } else {
+            None
+        };
+        let authority = renewed.as_ref().unwrap_or(selected);
+        let request = match dispatch_request(call.operation, plan, authority) {
             Ok(request) => request,
             Err(error) => {
                 drop(activated);
                 return Err(error);
             }
         };
-        let dispatch = match store.reserve(request.clone(), &call.authorization).await {
+        let dispatch = match store.reserve(request.clone(), authority).await {
             Ok(dispatch) => dispatch,
             Err(error) => {
                 drop(activated);

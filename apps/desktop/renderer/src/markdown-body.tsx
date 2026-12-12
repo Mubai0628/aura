@@ -9,6 +9,9 @@ import { remarkLocalFileLinks } from './files/local-links';
 import { remarkAddresses, sameAddress, textAddress } from './markdown-addresses';
 import { remarkCjkStrong } from './markdown-cjk-strong';
 import { Fence } from './markdown-code';
+import { HtmlPreviewMode, isHtmlDocument } from './message-media/html-context';
+import { OfflineDemo } from './message-media/OfflineDemo';
+import { MessageMedia } from './message-media/MessageMedia';
 import { remarkWindowsPaths } from './markdown-paths';
 import { nodeText } from './markdown-text';
 import { remarkTypedBackslashes } from './typed-backslashes';
@@ -87,11 +90,18 @@ export function MarkdownBlocks({
   programs?: boolean;
 }) {
   return (
-    <StreamdownHost text={text} className={className} streaming={streaming} programs={programs} />
+    <StreamdownHost
+      text={text}
+      className={className}
+      streaming={streaming}
+      programs={programs}
+      message
+    />
   );
 }
 
 function StreamdownHost({
+  message = false,
   text,
   className,
   streaming,
@@ -99,28 +109,35 @@ function StreamdownHost({
 }: {
   text: string;
   className?: string | undefined;
+  message?: boolean;
   streaming: boolean;
   programs?: boolean;
 }) {
   const classes = className ? `markdown-body ${className}` : 'markdown-body';
   return (
     <div className={classes} data-markdown-source="streamdown">
-      <Streamdown
-        mode={streaming ? 'streaming' : 'static'}
-        dir="auto"
-        // No typing animation: an available body is shown immediately.
-        animated={false}
-        controls={false}
-        lineNumbers={false}
-        // Sanitize and harden only. The raw pass is left out so that HTML in the
-        // source stays text, which `skipHtml` then also covers.
-        rehypePlugins={programs ? WORDS_REHYPE_PLUGINS : REHYPE_PLUGINS}
-        remarkPlugins={programs ? WORDS_REMARK_PLUGINS : REMARK_PLUGINS}
-        components={programs ? WORDS_COMPONENTS : COMPONENTS}
-        skipHtml
-      >
-        {text}
-      </Streamdown>
+      <HtmlPreviewMode.Provider value={!message ? 'off' : streaming ? 'streaming' : 'ready'}>
+        {message && !streaming && isHtmlDocument(text) ? (
+          <OfflineDemo key={text} source={text} />
+        ) : (
+          <Streamdown
+            mode={streaming ? 'streaming' : 'static'}
+            dir="auto"
+            // No typing animation: an available body is shown immediately.
+            animated={false}
+            controls={false}
+            lineNumbers={false}
+            // Sanitize and harden only. The raw pass is left out so that HTML in the
+            // source stays text, which `skipHtml` then also covers.
+            rehypePlugins={programs ? WORDS_REHYPE_PLUGINS : REHYPE_PLUGINS}
+            remarkPlugins={programs ? WORDS_REMARK_PLUGINS : REMARK_PLUGINS}
+            components={programs ? WORDS_COMPONENTS : COMPONENTS}
+            skipHtml
+          >
+            {text}
+          </Streamdown>
+        )}
+      </HtmlPreviewMode.Provider>
     </div>
   );
 }
@@ -156,7 +173,13 @@ function hardenTextOnly() {
 
 /** Only `a`, inline code and the frame of a code block are replaced; every other element keeps the renderer's own
  *  component. One module-level object, for the same reason as the plugin list. */
-const COMPONENTS: Components = { a: VisibleLink, inlineCode: InlineCode, pre: Fence };
+const COMPONENTS: Components = {
+  a: VisibleLink,
+  inlineCode: InlineCode,
+  pre: Fence,
+  // Requests to external image hosts would reveal conversation activity.
+  img: ({ alt, src }) => <VisibleLink href={typeof src === 'string' ? src : ''}>{alt}</VisibleLink>,
+};
 
 /** A person's own words also mark each program chosen with "@". The marks are made after the
  *  sanitizer, which would remove their attribute. */
@@ -189,7 +212,8 @@ function MarkedSpan({ children, node, ...rest }: ComponentPropsWithoutRef<'span'
  */
 function InlineCode({ children, node, ...rest }: ComponentPropsWithoutRef<'code'> & ExtraProps) {
   const text = nodeText(node);
-  const link = useFileLink(text);
+  const mediaLabel = rest.title?.startsWith('aura-media:') ? rest.title.slice(11) : undefined;
+  const link = useFileLink(text, { file: !!mediaLabel });
   const menu = useContextMenu();
   const scope = useContext(FileLinkContext);
   // A web address written as code is a link too.
@@ -202,7 +226,7 @@ function InlineCode({ children, node, ...rest }: ComponentPropsWithoutRef<'code'
   const shown = link && /^(?:[a-z]:[\\/]|\/)/iu.test(text) ? workspacePath(link.reference) : text;
   // The renderer's own marker stays: styles and tests find inline code by it.
   const code = (
-    <code data-streamdown="inline-code" {...rest}>
+    <code data-streamdown="inline-code" {...rest} title={mediaLabel ?? rest.title}>
       {shown === text ? children : shown}
     </code>
   );
@@ -252,6 +276,15 @@ function InlineCode({ children, node, ...rest }: ComponentPropsWithoutRef<'code'
   if (!link) return code;
   return (
     <>
+      {mediaLabel ? (
+        <MessageMedia
+          key={link.scope.session + ':' + link.reference.path}
+          scope={link.scope}
+          path={link.reference.path}
+          label={mediaLabel}
+        />
+      ) : null}
+      {mediaLabel && mediaLabel !== shown ? <span>{mediaLabel} · </span> : null}
       <button
         aria-label={`打开 ${shown}`}
         className="markdown-file-link"

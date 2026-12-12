@@ -65,6 +65,19 @@ impl AgentApplication {
             background,
         } = pass;
         let mut attempted = false;
+        let smaller_model = matches!(step.continuation, AgentContinuation::Initial { .. })
+            && input.previous_snapshot.as_ref().is_some_and(|old| {
+                old.model_profile_id != snapshot.model_profile_id
+                    && old.budget.runtime_effective_window_tokens
+                        > snapshot.runtime_effective_window_tokens
+            });
+        if smaller_model && !missing_adopted.is_empty() && recovery::has_gap(&input) {
+            // This is a new turn on a narrower route. The read plan already reported the
+            // oldest groups outside its hard limit for history.read. A summary may cover
+            // only the suffix the target can actually see, never those deferred groups.
+            missing_adopted.clear();
+            history_read_pressure = true;
+        }
         // Images a request had to leave out to fit, kept out for the rest of this preparation.
         let mut deferred_images = std::collections::BTreeSet::new();
         // What this preparation gave back, for the line the conversation shows -
@@ -299,9 +312,14 @@ impl AgentApplication {
                 anyhow::bail!("context.compaction_no_progress");
             }
             attempted = true;
+            let summary = super::compaction::dependencies::for_summary(&input);
+            if let Some(clean) = &summary {
+                let draft = compiler.compile_for_inspection(clean.clone())?;
+                *prefix = RequestPrefix::of_prepared(&draft.context);
+            }
             prefix.closing_question = closing_question.map(str::to_owned);
             let compacted = Box::pin(self.compact(
-                &input,
+                summary.as_ref().unwrap_or(&input),
                 snapshot,
                 endpoint,
                 CompactionRequest {
@@ -327,6 +345,18 @@ impl AgentApplication {
                 );
             }
             let error = match compacted {
+                Ok(Compacted::FellShort { ref code, .. })
+                    if smaller_model
+                        && over.is_some()
+                        && code == "context.compaction_window_insufficient"
+                        && recovery::defer_for_smaller_model(&mut input, &budget)? =>
+                {
+                    // The auxiliary request failed its local size check. No model attempt
+                    // was made. Re-plan coverage on the shortened history before sending.
+                    attempted = false;
+                    history_read_pressure = true;
+                    continue;
+                }
                 Ok(Compacted::Done(stats)) => {
                     if let Some(reduced) = reduction.as_mut() {
                         reduced.compacted = true;

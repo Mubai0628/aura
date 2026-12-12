@@ -1,5 +1,26 @@
 import { useEffect, useState, type RefObject } from 'react';
 
+/** Also usable as a callback ref on a row that needs no overflow indicators. */
+export function scrollTabRowWithWheel(element: HTMLElement | null) {
+  if (!element) return;
+  const wheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.defaultPrevented || element.scrollWidth <= element.clientWidth)
+      return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    const unit =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? element.clientWidth
+          : 1;
+    event.preventDefault();
+    element.scrollLeft += delta * unit;
+  };
+  element.addEventListener('wheel', wheel, { passive: false });
+  return () => element.removeEventListener('wheel', wheel);
+}
+
 export interface TabRowOverflow {
   /** Tabs are hidden past the left edge. */
   left: boolean;
@@ -40,24 +61,16 @@ export function useScrollingTabRow(
           : { left, right, crowded },
       );
     };
-    // The wheel scrolls the row sideways; the page itself has nothing to scroll here.
-    const wheel = (event: WheelEvent) => {
-      if (element.scrollWidth <= element.clientWidth) return;
-      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-      if (!delta) return;
-      event.preventDefault();
-      element.scrollLeft += delta;
-    };
+    const stopWheel = scrollTabRowWithWheel(element);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     observer.observe(outer);
     element.addEventListener('scroll', measure, { passive: true });
-    element.addEventListener('wheel', wheel, { passive: false });
     return () => {
       observer.disconnect();
       element.removeEventListener('scroll', measure);
-      element.removeEventListener('wheel', wheel);
+      stopWheel?.();
     };
   }, [row, frame, signature]);
   return overflow;

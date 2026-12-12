@@ -1,0 +1,191 @@
+/* The slot stays in flow through loading, source changes and expansion. Anchor
+   the transcript to stable text, never to the media that is changing size. */
+.markdown-body :is(.message-media, .message-demo) {
+  --room: max(96px, calc(100vh - var(--conversation-dock-clearance, 190px) - 144px));
+  display: block;
+  position: relative;
+  margin-block: 8px;
+  max-width: 100%;
+  overflow-anchor: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.markdown-body .message-media:not([data-failed]):is([data-kind='image'], [data-kind='video']) {
+  --ratio: var(--media-ratio, calc(16 / 9));
+  width: min(100%, var(--media-width, 640px), calc(min(60vh, 540px, var(--room)) * var(--ratio)));
+  aspect-ratio: var(--ratio);
+}
+.markdown-body .message-media:not([data-failed])[data-kind='audio'] {
+  width: min(100%, 440px);
+  height: 54px;
+}
+.markdown-body .message-media:empty {
+  background: var(--surface-muted);
+}
+.markdown-body .message-demo {
+  /* Never animate document height. A late measurement should change layout only once. */
+  height: clamp(
+    96px,
+    calc(var(--page-height, min(34vh, 320px)) + 2px),
+    min(62vh, 580px, var(--room))
+  );
+  background: var(--surface);
+}
+.markdown-body .message-preview {
+  display: block;
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  isolation: isolate;
+}
+.markdown-body .message-demo .message-preview {
+  border: 1px solid var(--line);
+}
+.markdown-body .message-preview[popover] {
+  position: fixed;
+  inset: auto;
+  padding: 0;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  background: var(--canvas);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+.markdown-body .message-media :is(img, video, audio, .message-image-open) {
+  display: block;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.markdown-body .message-image-open {
+  background: none;
+  cursor: zoom-in;
+}
+.markdown-body .message-image-open[aria-pressed='true'] {
+  cursor: zoom-out;
+}
+.markdown-body .message-image-open:focus-visible {
+  outline-offset: -2px;
+}
+.markdown-body .message-demo iframe:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: white;
+}
+.markdown-body .message-demo iframe[hidden] {
+  display: none;
+}
+.markdown-body .message-demo-actions {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 1;
+  display: flex;
+  gap: 1px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  opacity: 0.54;
+  transition: opacity 150ms ease-out;
+}
+.markdown-body .message-preview[data-actions-near] .message-demo-actions {
+  opacity: 1;
+}
+.markdown-body .message-demo-actions .icon-button {
+  background: transparent;
+  color: var(--ink);
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+.markdown-body .message-preview[data-actions-near=''] .message-demo-actions .icon-button:hover {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .markdown-body .message-demo-actions .icon-button:active {
+    transform: translateY(1px) scale(0.93);
+  }
+  .markdown-body .message-demo iframe:not([hidden]),
+  .markdown-body .message-demo-source,
+  .markdown-body .message-media :is(img, audio, video) {
+    animation: demo-reveal 180ms var(--ease-out);
+  }
+  .markdown-body .message-preview[popover] {
+    animation: preview-expand var(--dur-base) var(--ease-out);
+  }
+  .markdown-body .message-demo-actions svg {
+    animation: demo-icon-in 150ms var(--ease-out);
+  }
+}
+@keyframes demo-reveal {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes preview-expand {
+  from {
+    opacity: 0.72;
+    transform: scale(0.984);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes demo-icon-in {
+  from {
+    opacity: 0;
+    transform: scale(0.78);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.markdown-body .message-demo-source {
+  display: block;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 12px 98px 12px 12px;
+  background: var(--surface-muted);
+  color: var(--ink);
+  font: 14px/1.65 var(--font-mono, monospace);
+  white-space: pre;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  tab-size: 2;
+}
+.markdown-body .message-demo .message-preview > :is([role='status'], [role='alert']) {
+  display: block;
+  padding: 10px 98px 10px 12px;
+}
+.markdown-body .message-demo .message-preview:has([role='alert']) {
+  display: flex;
+  flex-direction: column;
+}
+.markdown-body .message-demo[data-streaming] {
+  height: auto;
+  min-height: 54px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .markdown-body .message-demo-actions,
+  .markdown-body .message-demo-actions .icon-button {
+    transition: none;
+  }
+}

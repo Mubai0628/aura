@@ -1,7 +1,7 @@
 use super::*;
 use aura_domain_common::ContentHash;
 
-fn chat_context(request: &Value) -> (&str, &str, Value) {
+pub(super) fn chat_context(request: &Value) -> (&str, &str, Value) {
     let first = &request["messages"][0];
     assert_eq!(first["role"], "system");
     let text = first["content"].as_str().expect("OpenAI Chat system message");

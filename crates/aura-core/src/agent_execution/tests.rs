@@ -5,6 +5,7 @@ use fixture::Fixture;
 mod activity_isolation;
 mod approval_recovery;
 mod backend_selection;
+mod browser_after_write;
 mod command_mode;
 mod common_admission;
 mod control_isolation;

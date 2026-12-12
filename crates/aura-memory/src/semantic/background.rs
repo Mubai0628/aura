@@ -1,4 +1,8 @@
+mod pacing;
 use super::{HybridProfile, matrix::VectorMatrix, rebuild::Work, store::FileRevision};
+pub(super) use pacing::Budget;
+#[cfg(test)]
+mod pacing_tests;
 use crate::{MemoryVectorCoverage as VectorCoverage, Vault};
 use aura_domain_common::{ContentHash, UtcTimestamp};
 use aura_memory_embedding::{EmbeddingError, EmbeddingScheduler, EmbeddingSource};
@@ -20,8 +24,6 @@ type ProjectResumer = dyn Fn() -> bool + Send + Sync;
 // Idle poll observes external deletion. Work with more notes yields to queries between rounds.
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const ERROR_RETRY: Duration = Duration::from_secs(5);
-pub(super) const BACKGROUND_NOTES_PER_ROUND: usize = 64;
-pub(super) const BACKGROUND_SEGMENTS_PER_ROUND: usize = 256;
 
 pub struct SemanticEngine {
     selection: Mutex<Arc<Selection>>,
@@ -201,14 +203,23 @@ impl SemanticEngine {
         let weak = Arc::downgrade(self);
         let started =
             thread::Builder::new().name("memory-embedding-index".into()).spawn(move || {
+                let mut host = pacing::Host::new();
+                let mut pace = pacing::Pacer::new(Instant::now());
+                let mut cursor = 0;
                 while let Some(engine) = weak.upgrade() {
                     let _ = engine.runner.set(thread::current());
-                    let more = engine.tick();
+                    let wait = match pace.next(Instant::now(), || host.sample()) {
+                        Ok(budget) => {
+                            let pending = engine.tick(budget, &mut cursor);
+                            pace.after_work(Instant::now(), pending)
+                        }
+                        Err(delay) => delay,
+                    };
                     drop(engine);
-                    if more {
+                    if wait.is_zero() {
                         thread::yield_now();
                     } else {
-                        thread::park_timeout(POLL_INTERVAL);
+                        thread::park_timeout(wait);
                     }
                 }
             });
@@ -223,7 +234,7 @@ impl SemanticEngine {
         }
     }
 
-    fn tick(&self) -> bool {
+    fn tick(&self, budget: Budget, cursor: &mut usize) -> bool {
         let selected = self.selected();
         let canvas = self.canvas_worker.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let graph_pending = canvas.is_some_and(|advance| advance());
@@ -242,7 +253,15 @@ impl SemanticEngine {
             registered.values().filter_map(Weak::upgrade).collect::<Vec<_>>()
         };
         more |= graph_pending;
-        for vault in vaults {
+        // Stop between vaults when the slice expires. Rotate the starting
+        // point so a long global backfill cannot starve the last project.
+        for index in 0..vaults.len() {
+            if index > 0 && budget.spent() {
+                more = true;
+                break;
+            }
+            let vault = &vaults[*cursor % vaults.len()];
+            *cursor = (*cursor + 1) % vaults.len();
             if vault.active_project_generation().is_none() {
                 continue;
             }
@@ -258,9 +277,7 @@ impl SemanticEngine {
                 continue;
             }
             let result = match &selected {
-                Ok(Some((source, _))) => {
-                    vectors.reconcile(&vault, source.as_ref(), BACKGROUND_NOTES_PER_ROUND)
-                }
+                Ok(Some((source, _))) => vectors.reconcile(vault, source.as_ref(), budget),
                 Err(error) => Err(*error),
                 Ok(None) => unreachable!("disabled before visiting vaults"),
             };
@@ -283,7 +300,7 @@ impl SemanticEngine {
     pub fn reconcile_now(&self, vault: &Vault) -> Result<(), EmbeddingError> {
         let (source, _) = self.selected()?.ok_or(EmbeddingError::NotInstalled)?;
         let vectors = vault.semantic.get().ok_or(EmbeddingError::Pending)?;
-        while vectors.reconcile(vault, source.as_ref(), BACKGROUND_NOTES_PER_ROUND)? {}
+        while vectors.reconcile(vault, source.as_ref(), Budget::MANUAL)? {}
         Ok(())
     }
 }

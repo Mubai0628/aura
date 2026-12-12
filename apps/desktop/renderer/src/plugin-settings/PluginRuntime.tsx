@@ -1,3 +1,4 @@
+import { useSettingsLeave } from '../ui/setting-drafts';
 import { useState } from 'react';
 import type { HookEntryView, McpServerView } from '@aura/contracts/generated';
 import { AppIcon } from '../app-icons';
@@ -27,6 +28,7 @@ export function PluginRuntime({
   hooks: HookEntryView[];
   onOpenSection?: ((section: SettingsSection) => void) | undefined;
 }) {
+  const leave = useSettingsLeave();
   // The Hook whose calls are shown; they are read only then.
   const [opened, setOpened] = useState<string>();
   if (!servers.length && !hooks.length) return null;
@@ -34,7 +36,7 @@ export function PluginRuntime({
     <section aria-label="运行情况">
       <GroupName name="运行情况">
         {servers.length && onOpenSection ? (
-          <Stone label="在 MCP 页查看" onClick={() => onOpenSection('mcp')}>
+          <Stone label="在 MCP 页查看" onClick={() => leave(() => onOpenSection('mcp'))}>
             <ToolIcon name="external-link" size={16} />
           </Stone>
         ) : null}

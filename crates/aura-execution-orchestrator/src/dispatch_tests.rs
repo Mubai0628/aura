@@ -58,6 +58,17 @@ impl Fixture {
     }
 }
 impl DispatchStore for Fixture {
+    fn recheck_after_wait<'a>(
+        &'a self,
+        selected: &'a AuthorizationDecision,
+        _: &'a BackendDescriptor,
+    ) -> Option<BackendFuture<'a, AuthorizationDecision>> {
+        if selected.expires_at > self.facts.authority.decided_at {
+            return None;
+        }
+        Some(Box::pin(async { Ok(self.facts.authority.clone()) }))
+    }
+
     fn reserve<'a>(
         &'a self,
         request: DispatchRequest,
@@ -188,6 +199,41 @@ async fn wait_entered(f: &Fixture) {
     })
     .await
     .expect("backend entered");
+}
+
+#[tokio::test]
+async fn queued_call_binds_a_fresh_decision_before_its_only_reservation() {
+    let f = Fixture::new(true, false, false);
+    let engine = ExecutionOrchestrator::new(1).expect("scheduler");
+    let (_sender, cancel) = watch::channel(false);
+    let mut selected = f.selected();
+    // The fixture's live authority starts at midnight. The queue entry's five minutes have
+    // elapsed by the time the store checks the attempt.
+    selected.authorization.decided_at = "2026-09-06T23:54:00Z".parse().expect("queue start");
+    selected.authorization.expires_at = "2026-09-06T23:59:00Z".parse().expect("expired");
+    let mut stages = DispatchStages::default();
+    let result = engine.execute(selected, schedule(&plan()), &*f, cancel, &mut stages).await;
+    assert!(matches!(result, Ok(DispatchCompletion::Terminal(_))));
+    assert_eq!(f.reserved.load(Ordering::SeqCst), 1);
+    assert!(f.entered.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn queued_call_cannot_change_its_authority_to_get_past_the_queue() {
+    let f = Fixture::new(true, false, false);
+    let engine = ExecutionOrchestrator::new(1).expect("scheduler");
+    let (_sender, cancel) = watch::channel(false);
+    let mut selected = f.selected();
+    selected.authorization.decided_at = "2026-09-06T23:54:00Z".parse().expect("queue start");
+    selected.authorization.expires_at = "2026-09-06T23:59:00Z".parse().expect("expired");
+    selected.authorization.scope.profile =
+        aura_security_contract::SecurityProfile::for_permission_mode(
+            aura_security_contract::PermissionMode::FullAccess,
+        );
+    let mut stages = DispatchStages::default();
+    assert!(engine.execute(selected, schedule(&plan()), &*f, cancel, &mut stages).await.is_err());
+    assert_eq!(f.reserved.load(Ordering::SeqCst), 0);
+    assert!(!f.entered.load(Ordering::SeqCst));
 }
 
 #[tokio::test]

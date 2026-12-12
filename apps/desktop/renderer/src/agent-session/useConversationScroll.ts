@@ -55,11 +55,24 @@ export function useConversationScroll(
     const viewport = viewportRef.current;
     if (!viewport || !runtime) return;
     lastTop.current = viewport.scrollTop;
+    let lastBelow = viewport.scrollHeight - viewport.clientHeight - lastTop.current;
     const save = () => {
       const below = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-      const down = viewport.scrollTop > lastTop.current;
+      // A native anchor adjustment above the reader moves scrollTop by the
+      // same amount as the content height. It isn't a return to the end.
+      const down = viewport.scrollTop > lastTop.current && (below <= 1 || below < lastBelow - 1);
+      const up = viewport.scrollTop < lastTop.current - 1 && below > lastBelow + 1;
+      lastBelow = below;
       lastTop.current = viewport.scrollTop;
-      if (end.gliding() || (following.current && end.put(viewport))) return;
+      if (following.current && end.put(viewport)) return;
+      // A scroll bar drag or keyboard navigation has no preceding wheel event.
+      // Yield the pending frame when the reader moves against the glide.
+      if (end.gliding()) {
+        if (following.current && !up) return;
+        following.current = false;
+        setAway(below > AWAY_SLACK);
+        return;
+      }
       // Near the end, a reader who turned the wheel up follows again only by moving back toward
       // it: the first frames of a smooth scroll up are still within the slack.
       following.current = below < FOLLOW_SLACK && (following.current || down);

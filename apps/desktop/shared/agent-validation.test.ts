@@ -372,6 +372,7 @@ describe('generated Agent boundary and fixed desktop bridge', () => {
       'moveHook',
       'mutateAgentGraph',
       'mutateAgentInbox',
+      'offlinePreview',
       // A sub-agent's worktree in the file manager, from its menu on the canvas or its record.
       'openAgentTeamWorktree',
       'openCommandDirectory',
@@ -446,6 +447,7 @@ describe('generated Agent boundary and fixed desktop bridge', () => {
       'setWorktreeLocation',
       'signInMcpServer',
       'signOutMcpServer',
+      'speech',
       'startAgent',
       // `/compact` while nothing runs.
       'startAgentCompaction',

@@ -10,6 +10,7 @@ import { useComposerDockClearance } from './useComposerDockClearance';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const rect = (top: number, height: number) =>
@@ -27,16 +28,20 @@ const rect = (top: number, height: number) =>
 
 function Probe({ menu }: { menu?: string }) {
   const dockRef = useRef<HTMLDivElement>(null);
-  const clearance = useComposerDockClearance(dockRef);
+  const viewport = useRef<HTMLDivElement>(null);
+  useComposerDockClearance(dockRef, viewport);
   return (
     <>
-      <output aria-label="clearance">{clearance ?? ''}</output>
+      <div data-testid="viewport" ref={viewport} />
       <div className="composer-dock" ref={dockRef}>
         {menu ? <div className={menu} /> : null}
       </div>
     </>
   );
 }
+
+const clearance = () =>
+  screen.getByTestId('viewport').style.getPropertyValue('--conversation-dock-clearance');
 
 test('an open composer menu leaves the room under the conversation as it was', () => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
@@ -47,13 +52,35 @@ test('an open composer menu leaves the room under the conversation as it was', (
       return rect(300, 290);
     return rect(0, 0);
   });
-  const clearance = () => screen.getByRole('status', { name: 'clearance' }).textContent;
+
   render(<Probe />);
-  expect(clearance()).toBe('120');
+  expect(clearance()).toBe('120px');
   cleanup();
   for (const menu of ['composer-popover', 'attachment-menu']) {
     render(<Probe menu={menu} />);
-    expect(clearance(), menu).toBe('120');
+    expect(clearance(), menu).toBe('120px');
     cleanup();
   }
+});
+
+test('each growing and shrinking border box reserves room before the same paint', () => {
+  let resize!: (height: number) => void;
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(notify: (entries: { borderBoxSize: { blockSize: number }[] }[]) => void) {
+        resize = (height) => notify([{ borderBoxSize: [{ blockSize: height }] }]);
+      }
+      observe() {}
+      disconnect = disconnect;
+    },
+  );
+  const { unmount } = render(<Probe />);
+  for (const value of [120, 249, 279.67, 321, 135.2]) {
+    resize(value);
+    expect(clearance()).toBe(`${Math.ceil(value)}px`);
+  }
+  unmount();
+  expect(disconnect).toHaveBeenCalledOnce();
 });

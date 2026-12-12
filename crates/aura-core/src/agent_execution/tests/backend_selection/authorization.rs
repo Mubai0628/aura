@@ -1,5 +1,6 @@
 use super::support::*;
 use super::*;
+use aura_execution_orchestrator::DispatchStore;
 use aura_security_contract::{
     ApprovalDecisionKind, ApprovalState, AuthorizationApproval, AuthorizationGrant,
     AuthorizationLifetime, AuthorizationScope, BackendRequirement, SecurityProfile,
@@ -38,6 +39,7 @@ fn running_grants(
     f: &Fixture,
     approved: &CallContext,
     later: &CallContext,
+    decision: ApprovalDecisionKind,
 ) -> Vec<AuthorizationGrant> {
     let runtime = f.service().agent_execution_required().runtime;
     let at = approved.snapshot.created_at;
@@ -62,7 +64,7 @@ fn running_grants(
             file_consent: None,
             capability_limit: Some(vec![ResolvedCapability::ProcessExecute]),
         },
-        allowed_decisions: vec![ApprovalDecisionKind::AllowSession, ApprovalDecisionKind::Deny],
+        allowed_decisions: vec![decision, ApprovalDecisionKind::Deny],
         state: ApprovalState::Pending,
         requested_at: at,
         expires_at: UtcTimestamp::from_value(at.value() + time::Duration::minutes(10)),
@@ -77,7 +79,7 @@ fn running_grants(
                 approval.approval_id,
                 Revision::INITIAL,
                 &approved.operation,
-                ApprovalDecisionKind::AllowSession,
+                decision,
                 BackendClass::Native,
                 approved.snapshot.session_permission_revision,
                 runtime,
@@ -85,14 +87,111 @@ fn running_grants(
                 at,
             )
         })
-        .expect("resolve the real session approval")
-        .expect("mint the explicit running consent");
+        .expect("resolve the real approval")
+        .expect("mint the explicit grant");
     aura_persistence_v2::security::grants_for_call(
         store.database.connection(),
         &later.operation.fingerprint,
         later.operation.content.identity.session_id,
     )
     .expect("offer the recorded consent to the later call")
+}
+
+#[tokio::test]
+async fn expired_queue_decision_uses_only_the_remaining_one_time_grant() {
+    // After six minutes the decision has elapsed but the grant is still
+    // live. After eleven minutes neither may be used.
+    for age in [6, 11] {
+        let (f, mut call) = case(PermissionMode::ReadOnly, "shell.cmd", false).await;
+        let now = UtcTimestamp::now();
+        let at = UtcTimestamp::from_value(now.value() - time::Duration::minutes(age));
+        call.snapshot.created_at = at;
+        let grants = running_grants(&f, &call, &call, ApprovalDecisionKind::AllowOnce);
+        let service = f.service().agent_execution_required();
+        let backend = descriptor(&f).await;
+        let mut policy = call.policy(at, service.runtime);
+        policy.grants = &grants;
+        let PolicyAuthorization::Allow { authorization } =
+            aura_permission_engine::policy::authorize(&policy, &backend, None)
+        else {
+            panic!("initial one-time consent")
+        };
+        assert!(authorization.expires_at < now);
+        let (_cancel, receiver) = tokio::sync::watch::channel(false);
+        let store = aura_agent_execution::agent_execution::TestReservation {
+            service,
+            call,
+            cancel: receiver,
+        };
+        let fresh = store
+            .recheck_after_wait(&authorization, &backend)
+            .expect("queue exceeded decision lifetime")
+            .await;
+        if age == 11 {
+            assert!(fresh.is_err(), "an expired grant cannot be renewed");
+            continue;
+        }
+        let fresh = fresh.expect("one-time consent is still live");
+        assert_eq!(fresh.scope, authorization.scope);
+        assert_eq!(fresh.basis, authorization.basis);
+        assert!(fresh.expires_at > now);
+        assert_eq!(Some(fresh.expires_at), grants[0].expires_at);
+    }
+}
+
+#[tokio::test]
+async fn expired_queue_decision_rechecks_the_original_shell_consent_and_honors_revocation() {
+    let f = Fixture::with_exposure(PermissionMode::ReadOnly, &["shell.cmd"]).await;
+    let args = |script| json!({"script":script,"requires_network":false,"working_directory":".","stdin":"","timeout_ms":1000,"max_output_bytes":4096});
+    let batch =
+        f.admit(&[("shell.cmd", args("echo approved")), ("shell.cmd", args("echo waiting"))]);
+    let approved = &batch.calls[&batch.batch.calls[0].tool_call_id];
+    let waiting = &batch.calls[&batch.batch.calls[1].tool_call_id];
+    let grants = running_grants(&f, approved, waiting, ApprovalDecisionKind::AllowSession);
+    let grant = grants.iter().find(|grant| grant.scope.consent.is_some()).expect("native grant");
+    let service = f.service().agent_execution_required();
+    let backend = descriptor(&f).await;
+    let now = UtcTimestamp::now();
+    let mut policy = waiting.policy(now, service.runtime);
+    policy.grants = &grants;
+    let PolicyAuthorization::Allow { mut authorization } =
+        aura_permission_engine::policy::authorize(&policy, &backend, None)
+    else {
+        panic!("session consent covers this command")
+    };
+    let (cancel, receiver) = tokio::sync::watch::channel(false);
+    let store = aura_agent_execution::agent_execution::TestReservation {
+        service,
+        call: waiting.clone(),
+        cancel: receiver,
+    };
+    assert!(store.recheck_after_wait(&authorization, &backend).is_none());
+    authorization.decided_at = UtcTimestamp::from_value(now.value() - time::Duration::minutes(6));
+    authorization.expires_at = UtcTimestamp::from_value(now.value() - time::Duration::minutes(1));
+    let check = || store.recheck_after_wait(&authorization, &backend).expect("expired decision");
+    let fresh = check().await.expect("consent is still live");
+    assert_eq!(fresh.scope, authorization.scope);
+    assert_eq!(fresh.basis, authorization.basis);
+    assert!(fresh.expires_at > now);
+    cancel.send(true).expect("cancel");
+    assert!(check().await.is_err());
+    cancel.send(false).expect("test a separate revocation");
+    f.service()
+        .broker
+        .lock()
+        .expect("store")
+        .database
+        .unit_of_work(|tx| {
+            aura_persistence_v2::security::revoke(
+                tx,
+                grant.grant_id,
+                grant.revision,
+                grant.scope.consent.as_ref(),
+                UtcTimestamp::now(),
+            )
+        })
+        .expect("withdraw native consent");
+    assert!(check().await.is_err());
 }
 
 #[tokio::test]
@@ -106,7 +205,7 @@ async fn a_live_running_consent_selects_compat_and_never_legacy() {
         approved.operation.fingerprint, later.operation.fingerprint,
         "a different operation reuses only the explicit scope"
     );
-    let grants = running_grants(&f, approved, later);
+    let grants = running_grants(&f, approved, later, ApprovalDecisionKind::AllowSession);
     assert!(
         grants.iter().any(|grant| grant.scope.consent.is_some()),
         "the production Store records the running answer"

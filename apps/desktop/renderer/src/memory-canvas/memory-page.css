@@ -37,6 +37,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  background: var(--canvas);
 }
 
 .memory-canvas {
@@ -295,11 +296,6 @@
   width: 100%;
   height: 100%;
   image-rendering: pixelated;
-}
-.memory-passage-ring {
-  position: absolute;
-  inset: 0;
-  background: var(--ink);
 }
 .memory-passage-cover {
   position: absolute;

@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { usePendingSetting } from '../ui/setting-drafts';
+import { useState, useRef } from 'react';
 import type {
   CredentialId,
   ToolCredentialAuthorityRecordV1,
@@ -74,32 +75,56 @@ export function CredentialList({
       return undefined;
     }
   };
-  const add = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    if (closed || !typed || !name.trim()) return;
+  const creating = useRef<HTMLFormElement>(null);
+  const changing = useRef<HTMLFormElement>(null);
+  const add = async () => {
+    const form = creating.current;
+    if (!form || closed || !typed || !name.trim()) return false;
     const sites = sitesOf(form);
-    if (sites === undefined) return;
+    if (sites === undefined) return false;
     const bytes = taken(form);
     setTyped(false);
-    setName('');
-    void control.create(name, bytes, sites);
+    if (await control.create(name, bytes, sites)) {
+      setName('');
+      form.reset();
+      return true;
+    }
+    return false;
   };
-  const edit = (event: FormEvent<HTMLFormElement>, record: ToolCredentialAuthorityRecordV1) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    if (closed) return;
+  const edit = async () => {
+    const form = changing.current;
+    const record = control.list?.credentials.find((item) => item.credential_id === editing?.id);
+    if (!record || !form || closed) return false;
     if (editing?.what === 'sites') {
       const sites = sitesOf(form);
-      if (sites === undefined) return;
-      void control.origins(record, sites);
+      if (sites === undefined || !(await control.origins(record, sites))) return false;
     } else {
       const bytes = taken(form);
-      if (bytes.length === 0) return;
-      void control.change(record, 'rotate', bytes);
+      if (!bytes.length || !(await control.change(record, 'rotate', bytes))) return false;
     }
     setEditing(undefined);
+    return true;
   };
+  const editedSite = (form: HTMLFormElement | null) => {
+    const sites = form?.elements.namedItem('sites') as HTMLInputElement | null;
+    return !!sites && sites.value !== sites.defaultValue;
+  };
+  usePendingSetting({
+    name: '新工具凭据',
+    busy: control.busy,
+    dirty: () => !!name || typed || editedSite(creating.current),
+    save: add,
+    blocked: closed || !typed || !name.trim() ? '请检查凭据名称和密钥。' : undefined,
+  });
+  usePendingSetting({
+    name: '工具凭据',
+    busy: control.busy,
+    dirty: () =>
+      editedSite(changing.current) ||
+      !!(changing.current?.elements.namedItem('key') as HTMLInputElement | null)?.value,
+    save: edit,
+    blocked: control.unknown ? '请先确认上次凭据操作的结果。' : undefined,
+  });
   const open = (id: CredentialId, what: Editing['what']) => {
     setWrong(undefined);
     setEditing((now) => (now?.id === id && now.what === what ? undefined : { id, what }));
@@ -197,7 +222,14 @@ export function CredentialList({
                 value={sites.join('、') || '没有允许的网站'}
               >
                 {asked === 'key' || asked === 'sites' ? (
-                  <form className="setting-row" onSubmit={(event) => edit(event, record)}>
+                  <form
+                    className="setting-row"
+                    ref={changing}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void edit();
+                    }}
+                  >
                     {asked === 'key' ? (
                       <input
                         aria-label={`${record.display_name} 的新密钥`}
@@ -233,7 +265,14 @@ export function CredentialList({
           })}
         </Items>
       ) : null}
-      <form className="setting-row credential-new" onSubmit={add}>
+      <form
+        className="setting-row credential-new"
+        ref={creating}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void add();
+        }}
+      >
         <input
           aria-label="名称"
           autoComplete="off"

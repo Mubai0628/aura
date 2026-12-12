@@ -107,6 +107,58 @@ test('content growing while the reader scrolls up does not pull them back', () =
   }
 });
 
+test('an image above the reader moving the native scroll anchor is not a scroll toward the end', () => {
+  const { grown } = observeResizes();
+  try {
+    const { getByTestId, rerender } = render(<Harness session="ses_a" version="a1" />);
+    const viewport = getByTestId('viewport');
+    measure(viewport, 5000);
+    rerender(<Harness session="ses_a" version="a2" />);
+    act(() => wheelUp(viewport, 4550));
+    // The browser preserves the bottom gap when a picture above gains 310 px.
+    measure(viewport, 5310);
+    act(() => scrollTo(viewport, 4860));
+    act(grown);
+    expect(viewport.scrollTop).toBe(4860);
+    act(() => scrollTo(viewport, 4900));
+    act(grown);
+    expect(viewport.scrollTop).toBe(4910);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('scrolling away without a wheel cancels a dock glide, including its pending frame', () => {
+  const { grown } = observeResizes();
+  let next: FrameRequestCallback | undefined;
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    next = callback;
+    return 1;
+  });
+  try {
+    const { getByTestId, rerender } = render(<Reader version="a1" />);
+    const viewport = getByTestId('viewport');
+    measure(viewport, 5000);
+    rerender(<Reader version="a2" />);
+    expect(viewport.scrollTop).toBe(4600);
+    // A card arrives. The first frame advances, then a scrollbar drag moves up.
+    viewport.style.paddingBottom = '110px';
+    measure(viewport, 5110);
+    viewport.scrollTop = 4600;
+    act(grown);
+    act(() => next?.(performance.now() + 17));
+    expect(viewport.scrollTop).toBeGreaterThan(4600);
+    act(() => scrollTo(viewport, 4430));
+    act(() => next?.(performance.now() + 34));
+    act(grown);
+    expect(viewport.scrollTop).toBe(4430);
+    expect(viewport.dataset.away).toBe('true');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('within a conversation, reading older messages is not interrupted by new output', () => {
   const { getByTestId, rerender } = render(<Harness session="ses_a" version="a1" />);
   const viewport = getByTestId('viewport');

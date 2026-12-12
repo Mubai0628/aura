@@ -143,7 +143,7 @@ test('S05 Tool settings manages a real Tool Secret over the authenticated produc
       }, modelResults);
     // The Tool Secret target is the built-in http.request credential slot.
     await settingsPage(page, '工具');
-    const { keys } = await openHttpCredentials(page);
+    const { dialog, keys } = await openHttpCredentials(page);
     const target = await page.evaluate(async () => {
       const api = (window as unknown as { aura: { v1: AuraApiV1 } }).aura.v1;
       const settings = await api.readAgentToolSettings({});
@@ -229,6 +229,8 @@ test('S05 Tool settings manages a real Tool Secret over the authenticated produc
       '已清除',
     );
     await page.screenshot({ path: info.outputPath('tool-credentials.png') });
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
     const products = await captureSecretProducts({
       page,
       root,

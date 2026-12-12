@@ -118,16 +118,18 @@ export function PluginSettings({
   }, [starting, running]);
 
   async function run(label: string, work: () => Promise<Notice | undefined>) {
-    if (busy) return;
+    if (busy) return false;
     setBusy(label);
     setNotice(undefined);
     try {
       const outcome = await work();
       if (outcome) setNotice(outcome);
       if (outcome?.alert) setReload((value) => value + 1);
+      return outcome?.alert === false;
     } catch (reason) {
       setNotice({ alert: true, text: userMessage(reason, '操作结果未确认，请刷新后核对。') });
       setReload((value) => value + 1);
+      return false;
     } finally {
       setBusy(undefined);
     }
@@ -363,7 +365,7 @@ export function PluginSettings({
           working={working(shown)}
           onAction={(action) => void act(shown, action)}
           onClose={close}
-          onConfigure={(request, done) => void configure(shown, request, done)}
+          onConfigure={(request, done) => configure(shown, request, done)}
           onOpenSection={
             onOpenSection &&
             ((section) => {
@@ -371,7 +373,7 @@ export function PluginSettings({
               onOpenSection(section);
             })
           }
-          onSetSecret={(option, bytes) => void setSecret(shown, option, bytes)}
+          onSetSecret={(option, bytes) => setSecret(shown, option, bytes)}
           onTrust={(review) => void trust(review)}
         />
       ) : null}

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { AgentAutoContinuedView, AgentTurnView } from '@aura/contracts/generated';
 import { userMessage } from './user-message';
+import { ToolIcon } from '../tool-icon';
 import { failedAction } from './failure-text';
 import { restartTime } from './turn-continuation';
 
@@ -44,9 +45,11 @@ function continueFailure(error: unknown): string {
 export function ContinueButton({
   item,
   onChanged,
+  composer = false,
 }: {
   item: AgentTurnView;
   onChanged: () => void;
+  composer?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -77,8 +80,15 @@ export function ContinueButton({
   };
   return (
     <span className="agent-continue">
-      <button type="button" disabled={busy} onClick={() => void press()}>
-        继续
+      <button
+        type="button"
+        className={composer ? 'send-button' : undefined}
+        aria-label="继续"
+        title="继续"
+        disabled={busy}
+        onClick={() => void press()}
+      >
+        {composer ? <ToolIcon name="play" size={14} /> : '继续'}
       </button>
       {error ? <small role="alert">{error}</small> : null}
     </span>

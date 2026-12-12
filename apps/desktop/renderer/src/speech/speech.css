@@ -1,0 +1,193 @@
+.speech-layer {
+  z-index: 3;
+}
+.speech-pending {
+  background: color-mix(in srgb, var(--surface) 47%, transparent);
+}
+.composer .speech-popover {
+  position: absolute;
+  inset-inline-start: -1px;
+  bottom: calc(100% + 10px);
+  width: fit-content;
+  max-width: 100%;
+  z-index: 9;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-sm);
+  padding: 4px 5px 4px 11px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.speech-popover > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.speech-popover .icon-button,
+.dictation-wave .icon-button {
+  flex: none;
+}
+.composer .speech-mic,
+.composer .send-button {
+  flex-shrink: 0;
+}
+.composer .speech-mic[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--surface-selected);
+}
+.dictation-wave {
+  min-width: 0;
+  flex: 0 1 290px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  color: var(--ink);
+}
+.dictation-wave canvas {
+  width: 0;
+  flex: 1;
+  min-width: 0;
+  height: 23px;
+  display: block;
+}
+.dictation-wave[data-settling] canvas {
+  opacity: 0.5;
+}
+.composer-controls-trailing[data-recording] {
+  min-width: 136px;
+}
+@container (width<460px) {
+  .composer-controls-trailing[data-recording] .composer-context {
+    display: none;
+  }
+  .composer-controls:has([data-recording]) {
+    flex-wrap: wrap;
+  }
+}
+.speech-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+}
+.speech-settings .speech-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.speech-settings .speech-model .speech-cancel-download {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  min-width: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--muted);
+  text-decoration: none;
+  transform: none;
+}
+.speech-settings .speech-model .speech-cancel-download:is(:hover, :focus-visible),
+.composer .speech-popover .icon-button:is(:hover, :focus-visible),
+.dictation-wave .icon-button:is(:hover, :focus-visible) {
+  background: var(--surface-selected);
+  color: var(--ink);
+}
+.speech-settings .speech-model progress {
+  min-width: 0;
+  height: 5px;
+  appearance: none;
+  border: 0;
+}
+.speech-model progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.speech-model progress::-webkit-progress-value {
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .speech-popover,
+  .dictation-wave,
+  .speech-settings :is(.speech-model, .speech-service, [role='status'], [role='alert']) {
+    animation: speech-enter 175ms var(--ease-out);
+  }
+  .dictation-wave canvas {
+    transition: opacity 145ms ease-out;
+  }
+  .speech-spinner {
+    animation: speech-spin 0.85s linear infinite;
+  }
+  .speech-settings .speech-cancel-download,
+  .composer .speech-mic,
+  .composer .speech-popover .icon-button,
+  .dictation-wave .icon-button {
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out),
+      transform var(--dur-fast) var(--ease-out);
+  }
+  .speech-settings .speech-model .speech-cancel-download:active,
+  .composer .speech-mic:active,
+  .dictation-wave .icon-button:active {
+    transform: scale(0.92);
+  }
+  @keyframes speech-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
+@keyframes speech-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.speech-choices {
+  display: flow-root;
+}
+.speech-settings p {
+  margin: 4px 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.speech-settings [role='alert'] {
+  color: var(--danger, #a12826);
+}
+.speech-model,
+.speech-service {
+  padding: 10px;
+  background: var(--surface-muted);
+  overflow-wrap: anywhere;
+}
+.speech-service label {
+  display: block;
+  font-size: 13px;
+  margin-top: 8px;
+}
+.speech-service input:not([type='checkbox']) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 6px;
+  color: inherit;
+}
+.speech-model progress {
+  flex: 1;
+  max-width: 100%;
+  accent-color: var(--ink);
+}

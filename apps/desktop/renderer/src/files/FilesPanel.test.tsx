@@ -105,6 +105,28 @@ test('open files are small tabs beside the tree, each closed on its own, the sho
   expect(view.container.querySelector('.files-layout')?.getAttribute('data-view')).toBe('none');
 });
 
+test('the inner file row scrolls under the wheel only when it overflows', async () => {
+  toolTabs.openFile(session, 'README.md');
+  toolTabs.openFile(session, 'src/main.rs');
+  render(<Harness />);
+  const tabs = screen.getByRole('tablist', { name: '打开的文件' });
+  const tab = within(tabs).getByRole('tab', { name: 'main.rs' });
+  const wheel = (deltaY: number, ctrlKey = false) => {
+    const event = new WheelEvent('wheel', { deltaY, ctrlKey, bubbles: true, cancelable: true });
+    tab.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(wheel(120)).toBe(false);
+  Object.defineProperties(tabs, { clientWidth: { value: 140 }, scrollWidth: { value: 440 } });
+  expect(wheel(120)).toBe(true);
+  expect(tabs.scrollLeft).toBe(120);
+  expect(wheel(-40)).toBe(true);
+  expect(wheel(100, true)).toBe(false);
+  expect(tabs.scrollLeft).toBe(80);
+  expect(tab.getAttribute('aria-selected')).toBe('true');
+  await screen.findByRole('navigation', { name: '文件树' });
+});
+
 test('the tree hides and shows with one button, and stays as it was', async () => {
   const user = userEvent.setup();
   // The button is beside an open file; with none open the tree is the whole page.

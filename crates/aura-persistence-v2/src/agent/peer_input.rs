@@ -11,6 +11,37 @@ pub fn idle(db: &Connection, target: SessionId) -> StoreResult<bool> {
     Ok(blockage(db, target)?.is_none())
 }
 
+/// A dispatch may settle while its sender is idle. Offer receipt IDs on the next
+/// ordinary turn, never the other conversation's text or a new execution.
+pub fn late_receipts(db: &Connection, turn: &TurnTask) -> StoreResult<Vec<EventId>> {
+    let mut statement = db.prepare(
+        "WITH previous AS (
+            SELECT t.rowid AS seq FROM turn_tasks t
+            WHERE t.session_id=?1 AND t.id<>?2
+              AND NOT EXISTS (SELECT 1 FROM agent_collaboration_deliveries x WHERE x.target_turn_id=t.id)
+            ORDER BY t.rowid DESC LIMIT 1
+        ), recent AS (
+            SELECT call_id, source_turn_id, root_event_id FROM agent_collaboration_dispatches
+            WHERE source_session_id=?1 ORDER BY rowid DESC LIMIT 16
+        )
+        SELECT d.id FROM recent c
+        JOIN agent_collaboration_runs r USING(root_event_id)
+        JOIN agent_collaboration_deliveries d USING(call_id)
+        JOIN turn_tasks s ON s.id=c.source_turn_id AND s.session_id=?1
+        JOIN turn_tasks t ON t.id=d.target_turn_id AND t.session_id=d.target_session_id
+        JOIN turn_tasks p ON p.rowid=(SELECT seq FROM previous)
+        WHERE r.workspace_id=?3 AND t.state='completed' AND s.id<>?2
+          AND julianday(json_extract(t.payload,'$.updated_at')) >=
+              max(julianday(json_extract(s.payload,'$.updated_at')),julianday(json_extract(p.payload,'$.created_at')))
+        ORDER BY d.rowid DESC LIMIT 8",
+    )?;
+    let ids = statement.query_map(
+        [turn.session_id.to_string(), turn.turn_task_id.to_string(), turn.workspace_id.to_string()],
+        |row| row.get::<_, String>(0),
+    )?;
+    ids.map(|id| id?.parse().map_err(|_| Error::Conflict)).collect()
+}
+
 #[derive(Clone, Copy)]
 pub enum Blockage {
     ActiveTurn,

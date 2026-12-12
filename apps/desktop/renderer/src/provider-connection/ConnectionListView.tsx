@@ -1,3 +1,4 @@
+import { useSettingsLeave } from '../ui/setting-drafts';
 import { AppIcon } from '../app-icons';
 import type { ModelActions } from '../model-settings/useModelActions';
 import { endpointApiFormatLabel } from '../model-settings-types';
@@ -18,8 +19,12 @@ export function ConnectionListView({
   actions: ModelActions;
   connection: ProviderConnection;
 }) {
-  const { provider, settings, busy, addConnectionButtonRef, writesDisabled, beginEditing } =
-    connection;
+  const { provider, settings, busy, addConnectionButtonRef, writesDisabled } = connection;
+  const leave = useSettingsLeave();
+  const beginEditing: ProviderConnection['beginEditing'] = (endpoint) =>
+    leave(() => {
+      connection.beginEditing(endpoint);
+    });
   const roles = connectionRoles(provider.localProvider?.default_endpoint_id, provider.endpoints);
   const locked = busy || writesDisabled;
   return (

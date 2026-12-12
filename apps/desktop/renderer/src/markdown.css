@@ -245,6 +245,26 @@
   font-size: 12px;
   line-height: 18px;
 }
+.markdown-body
+  [data-streamdown='code-block-header']:is(
+    [data-language='text' i],
+    [data-language='plaintext' i],
+    [data-language='txt' i],
+    [data-language='']
+  ) {
+  display: none;
+}
+.markdown-body
+  [data-streamdown='code-block']:is(
+    [data-language='text' i],
+    [data-language='plaintext' i],
+    [data-language='txt' i],
+    [data-language='']
+  )
+  > [data-streamdown='code-block-body'] {
+  margin-right: 32px;
+  padding-right: 2px;
+}
 .markdown-body .markdown-fence > .icon-button {
   position: absolute;
   top: 2px;
@@ -254,10 +274,20 @@
   height: 26px;
   min-height: 0;
   background: var(--surface-muted);
-  color: var(--muted);
-}
-.markdown-body .markdown-fence > .icon-button:hover {
   color: var(--ink);
+  opacity: 0.54;
+  transition:
+    opacity 150ms ease-out,
+    color 150ms ease-out;
+}
+.markdown-body .markdown-fence[data-actions-near]:hover > .icon-button {
+  opacity: 1;
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .markdown-body .markdown-fence > .icon-button {
+    transition: none;
+  }
 }
 .markdown-body [data-streamdown='table-wrapper'] {
   box-sizing: border-box;
@@ -387,7 +417,7 @@
   font-size: 1.06em;
 }
 
-.markdown-body hr {
+.markdown-body hr:not(:where(.context-menu hr)) {
   margin: 16px 0;
   border: 0;
   border-top: 1px solid var(--line);

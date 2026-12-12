@@ -68,6 +68,62 @@ pub(super) fn adopted_prefix_unavailable(
     }
 }
 
+/// A smaller model may not even be able to summarize the full old prefix. Defer only whole
+/// groups, oldest first. History remains readable and these events get no coverage credit.
+pub(super) fn defer_for_smaller_model(
+    input: &mut ContextPreparationInput,
+    budget: &ContextBudgetSnapshot,
+) -> anyhow::Result<bool> {
+    let mut needed =
+        budget.estimated_input_tokens.saturating_sub(budget.request_input_budget_tokens);
+    let estimates: std::collections::BTreeMap<_, _> = budget
+        .item_estimates
+        .iter()
+        .map(|part| (part.content_hash.hex.as_str(), part.estimated_tokens))
+        .collect();
+    let cost = |text: &str| {
+        let hash = ContentHash::sha256(text.as_bytes());
+        estimates.get(hash.hex.as_str()).copied().unwrap_or_else(|| reference_text_tokens(text))
+    };
+    let items = &input.recent_history_items;
+    let mut cut = 0;
+    while needed > 0 && cut < items.len() {
+        let count = match &items[cut] {
+            LogicalConversationItem::Assistant { tool_calls, .. } => 1 + tool_calls.len(),
+            LogicalConversationItem::User { .. } => 1,
+            LogicalConversationItem::ToolResult { .. } => {
+                anyhow::bail!("context.compaction_orphan_result")
+            }
+        };
+        if cut + count >= items.len() {
+            break;
+        }
+        for item in &items[cut..cut + count] {
+            let tokens = match item {
+                LogicalConversationItem::User { content, .. }
+                | LogicalConversationItem::ToolResult { content, .. } => cost(content),
+                LogicalConversationItem::Assistant { content, tool_calls, .. } => {
+                    content.as_deref().map_or(0, cost)
+                        + tool_calls.iter().map(|call| cost(&call.arguments_json)).sum::<u64>()
+                }
+            };
+            needed = needed.saturating_sub(tokens);
+        }
+        cut += count;
+    }
+    if cut == 0 {
+        return Ok(false);
+    }
+    input.recent_history_items.drain(..cut);
+    super::clearing::rebuild(input)?;
+    clear_continuation(input);
+    record_gap(
+        input,
+        "Older groups exceed this model's window. Use history.list_turns, history.search or history.read to recover them.",
+    );
+    Ok(true)
+}
+
 /// First bound tool payloads. Then omit complete older groups, retaining the continuation and
 /// its accepted input suffix. No omitted event is claimed in a new compaction's coverage.
 /// Images go last, largest first: each stays in the session and its message names it.

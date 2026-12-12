@@ -4,6 +4,14 @@ import { MarkdownBlocks, MarkdownBody } from './markdown-body';
 
 afterEach(cleanup);
 
+test('HTML stays inert in the message host and an incomplete stream does not load a frame', () => {
+  render(
+    <MarkdownBlocks streaming text={'前言\n\n```html\n<button onclick="foo()">GO</button>'} />,
+  );
+  expect(body().querySelector('iframe,script,[onclick]')).toBeNull();
+  expect(body().textContent).toContain('前言');
+});
+
 function body(): HTMLElement {
   return document.querySelector('.markdown-body') as HTMLElement;
 }

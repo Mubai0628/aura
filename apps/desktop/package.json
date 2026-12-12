@@ -1,6 +1,6 @@
 {
   "name": "@aura/desktop",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "main": "dist/electron-main/main.js",
@@ -29,6 +29,7 @@
     "@xterm/xterm": "6.0.0",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "sherpa-onnx": "2.0.4",
     "streamdown": "catalog:"
   },
   "devDependencies": {

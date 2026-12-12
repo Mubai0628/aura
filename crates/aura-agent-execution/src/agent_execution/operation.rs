@@ -38,12 +38,13 @@ impl AgentExecution {
     ///   `control.rs::execute_control`, `reservation.rs::Reservation::reserve`,
     ///   `web.rs::WebBackend::{prepare,execute}`, and the `broker.rs:146` `spawn_blocking`
     ///   closure for the fs path). The final inventory in the batch root lists them one by one.
-    pub fn resolve_call(
+    pub(super) fn resolve_call(
         &self,
         batch: &ToolBatchRequestV1,
         registry: &ToolRegistrySnapshotV1,
         call: &ValidatedToolCallV1,
         snapshot: &PermissionSnapshot,
+        prior_writes: &std::collections::BTreeSet<WorkspacePath>,
     ) -> Result<CallContext> {
         if call.definition.tool_package_id.is_some() {
             return self.resolve_package_call(batch, registry, call, snapshot);
@@ -290,8 +291,13 @@ impl AgentExecution {
             | H::BrowserNetwork
             | H::BrowserInspect
             | H::BrowserPerformance => {
-                let resolved =
-                    self.resolve_browser(entry.handler, &mut action, &mut capabilities, snapshot)?;
+                let resolved = self.resolve_browser(
+                    entry.handler,
+                    &mut action,
+                    &mut capabilities,
+                    snapshot,
+                    prior_writes,
+                )?;
                 network = resolved.network;
                 risks = resolved.risks;
                 resolved.resources
@@ -425,8 +431,13 @@ impl AgentExecution {
     /// `tokio::task::spawn_blocking` closure, and all other callers run their enclosing section on
     /// the one bounded Agent Store owner.
     pub fn verify_source(&self, call: &CallContext) -> Result<()> {
-        let expected =
-            self.resolve_call(&call.batch, &call.registry, &call.validated, &call.snapshot)?;
+        let expected = self.resolve_call(
+            &call.batch,
+            &call.registry,
+            &call.validated,
+            &call.snapshot,
+            &Default::default(),
+        )?;
         // Allocated operation/correlation IDs are not resolver output. All action,
         // source, scope and mode inputs must otherwise remain byte-for-byte equal.
         let mut content = expected.operation.content;

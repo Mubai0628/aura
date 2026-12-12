@@ -119,12 +119,13 @@ export function useToolCredentials(
         await read(id);
       }
     });
-  const mutate = (
+  const mutate = async (
     what: string,
     operation: () => Promise<ResultEnvelope<ToolCredentialMutationResultV1>>,
     resolvesOriginal = true,
-  ) =>
-    run(async (id) => {
+  ) => {
+    let committed = false;
+    await run(async (id) => {
       let result: ResultEnvelope<ToolCredentialMutationResultV1>;
       try {
         result = await operation();
@@ -137,12 +138,15 @@ export function useToolCredentials(
       }
       if (!live(id)) return;
       if (result.ok) {
+        committed = result.value.disposition === 'committed';
         if (resolvesOriginal) completed(result.value);
         else setMessage('这个凭据已恢复；原来的操作仍待确认，请点“检查结果”。');
         await read(id);
         await onChanged();
       } else failure(result.error, resolvesOriginal, what);
     });
+    return committed;
+  };
   const create = (name: string, bytes: Uint8Array, allowedOrigins: string[] = []) => {
     if (unknown || working.current) {
       bytes.fill(0);

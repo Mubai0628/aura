@@ -12,6 +12,8 @@
 
 ## 已知限制
 
+- [语音输入和消息预览](voice-and-media.md)中，识别结果可能出现同音词或数字错误。HTML 在离线环境中运行，需要读取其他文件或请求网络的部分可能无法显示。
+
 - **服务商实测范围**：由于个人经济水平有限，没有对全部服务商（Provider）逐一实测；接入某个服务商时遇到问题，欢迎[提交 issue](https://github.com/Mubai0628/aura/issues)。
 - **命令里的删除只认常见写法**：`Remove-Item`、`del`、`rd`、`git clean -f`、`robocopy /MIR` 等写法，包括写在引号里、`Invoke-Expression` 或 `powershell -c` 里的，会每次问你；用 Python、Node 等脚本间接删除的识别不出来。
 - **命令里的联网不受网站规则限制**：网站的允许与阻止只管联网工具和内置浏览器。

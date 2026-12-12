@@ -1,3 +1,4 @@
+import { SmallDialog } from '../ui/SmallDialog';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -55,14 +56,16 @@ function setup(overrides = {}, props: Partial<Parameters<typeof CredentialList>[
   const onUse = vi.fn();
   const onStop = vi.fn();
   render(
-    <CredentialList
-      bound={null}
-      disabled={false}
-      target={target}
-      onStop={onStop}
-      onUse={onUse}
-      {...props}
-    />,
+    <SmallDialog title="工具设置" onClose={() => {}}>
+      <CredentialList
+        bound={null}
+        disabled={false}
+        target={target}
+        onStop={onStop}
+        onUse={onUse}
+        {...props}
+      />
+    </SmallDialog>,
   );
   return { ...api, onUse, onStop };
 }
@@ -251,4 +254,13 @@ test('a tool with one address cannot use a key that does not allow it', async ()
   expect((screen.getByLabelText('允许网站') as HTMLInputElement).value).toBe(
     'https://other.example',
   );
+});
+test('an unsaved credential edit stays private and discards on closing settings', async () => {
+  const api = setup();
+  await userEvent.click(await button('修改 测试凭据 的允许网站'));
+  const sites = screen.getByLabelText('测试凭据 的允许网站');
+  await userEvent.clear(sites);
+  await userEvent.type(sites, 'https://example.net{Escape}');
+  await userEvent.click(await button('舍弃'));
+  expect(api.updateToolCredentialOrigins).not.toHaveBeenCalled();
 });

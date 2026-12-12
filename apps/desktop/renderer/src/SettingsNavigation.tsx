@@ -23,6 +23,7 @@ const GROUPS: readonly (readonly [
         value: 'general',
         keywords: [
           ...['外观', '主题', '动画', '高帧', '独显', '权限', '沙箱', '隔离', '兼容环境'],
+          ...['语音输入', '语音识别', '转写', '麦克风', 'SenseVoice', 'DeepSeek', '口语', '听写'],
           ...['环境', 'git', 'powershell', 'cmd', '终端', '调试'],
           ...['通知', '提醒', '审批', '完成'],
         ],

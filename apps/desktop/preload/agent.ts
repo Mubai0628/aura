@@ -1,5 +1,7 @@
 import type { IpcErrorEnvelope } from '@aura/contracts/generated';
 import { agentProfileBridge } from './agent-profile.js';
+import { offlinePreview } from './offline-preview.js';
+import { speech } from './speech.js';
 import { terminalBridge } from './terminal.js';
 import { browserBridge } from './browser.js';
 import { chromeBridge } from './chrome.js';
@@ -68,6 +70,8 @@ export function agentBridge(
     pluginPanels: pluginPanelsBridge(),
     pluginUi: pluginUiBridge(),
     workspaceMediaUrl,
+    offlinePreview,
+    speech,
     attachmentPath,
     attachmentFile,
     messagePicture,

@@ -63,8 +63,8 @@ export function PluginDialog({
   onAction: (action: PluginAction) => void;
   onTrust: (preview: PluginPreview) => void;
   onOpenSection?: ((section: SettingsSection) => void) | undefined;
-  onConfigure: (change: PluginChange, done: string) => void;
-  onSetSecret: (option: PluginOption, bytes: Uint8Array) => void;
+  onConfigure: (change: PluginChange, done: string) => Promise<boolean>;
+  onSetSecret: (option: PluginOption, bytes: Uint8Array) => Promise<boolean>;
   onClose: () => void;
 }) {
   const { name } = plugin;

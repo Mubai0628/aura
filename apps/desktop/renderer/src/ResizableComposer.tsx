@@ -1,4 +1,5 @@
 import type {
+  AgentTurnView,
   ContextUsageSummaryView,
   PermissionMode,
   PermissionModeTransition,
@@ -6,10 +7,13 @@ import type {
   SessionModelSelectorProjection,
 } from '@aura/contracts/generated';
 import type { CommandEntry } from '@aura/contracts/generated';
-import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { useContext, useRef, useState } from 'react';
 
 import { AppIcon } from './app-icons';
+import { ToolIcon } from './tool-icon';
+import { useDictation } from './speech/useDictation';
+import { ContinueButton } from './agent-session/TurnContinuation';
+import { continuable } from './agent-session/turn-continuation';
 import { ComposerModeChip } from './ComposerModeChip';
 import {
   AllowSubagentsToggle,
@@ -44,10 +48,7 @@ import { ConversationAttachmentContext } from './composer-attachments/conversati
 import { QuoteBlocks } from './agent-session/quote-reply/QuoteBlocks';
 import { useQuotes } from './agent-session/quote-reply/quote-store';
 
-const MIN_EDITOR_HEIGHT = 54;
-const MAX_EDITOR_HEIGHT = 260;
-
-type ComposerStyle = CSSProperties & { '--composer-editor-height': string };
+import { useComposerHeight } from './useComposerHeight';
 
 interface ResizableComposerProps {
   sessionId: string;
@@ -55,6 +56,7 @@ interface ResizableComposerProps {
   draftAgentPolicy?: { allowed: boolean; onChange: (allowed: boolean) => void };
   preparation?: SubmissionPreparation;
   activeTurn?: string | undefined;
+  lastTurn?: AgentTurnView | undefined;
   queuePending: boolean;
   onChanged: () => void;
   onStop: () => Promise<void>;
@@ -77,7 +79,7 @@ interface ResizableComposerProps {
   /** Commands: the workspace for its prompt commands, the run `/compact` applies to. */
   workspaceId?: string | undefined;
   activeRunId?: string | undefined;
-  onOpenSettings?: ((section: 'tools' | 'memory') => void) | undefined;
+  onOpenSettings?: ((section: 'tools' | 'memory' | 'general') => void) | undefined;
   onOpenPanel?: ((panel: 'files' | 'review' | 'terminal' | 'process') => void) | undefined;
   /** The conversation's workspace files, for the menu of a file added to the message. */
   fileScope?: FileActionScope | undefined;
@@ -105,6 +107,7 @@ export function ResizableComposer(props: ResizableComposerProps) {
 
 function Composer({
   sessionId,
+  lastTurn,
   draftModelPicker,
   draftAgentPolicy,
   preparation,
@@ -148,12 +151,20 @@ function Composer({
     // A new conversation's default model is still on its way while its list is read.
     draftModelPicker !== undefined && draftModelPicker.loading && !draftModelPicker.selectedId,
   );
-  const { draft, setDraft } = submission;
+  const editor = useComposerHeight();
   // The thinking level of the model a new conversation is about to use.
   const draftChoice = draftModelPicker?.choices.find(
     (choice) => choice.id === draftModelPicker.selectedId,
   );
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const voice = useDictation(
+    textareaRef,
+    submission.draft,
+    submission.setDraft,
+    submission.busy,
+    onOpenSettings ? () => onOpenSettings('general') : undefined,
+  );
+  const { draft, setDraft } = voice;
   const [modelOpenSignal, setModelOpenSignal] = useState(0);
   const [permissionOpenSignal, setPermissionOpenSignal] = useState(0);
   const [commandNotice, setCommandNotice] = useState<{ alert: boolean; text: string }>();
@@ -234,16 +245,20 @@ function Composer({
   // A program picked from "@" shows as a block with its icon, and goes as one piece.
   const programBlocks = useProgramBlocks({ textarea: textareaRef, draft, setDraft });
   /** A command block runs its own action; it is never queued or appended as a message. */
-  const runBlock = async (block: CommandEntry) => {
+  const finishBlock = () => {
+    slash.setBlock(undefined);
+    editor.sent();
+  };
+  const runBlock = async (block: CommandEntry, text: string) => {
     setCommandNotice(undefined);
     if (block.name === 'init') {
-      if (await submission.sendInit()) slash.setBlock(undefined);
+      if (await submission.sendInit(text)) finishBlock();
       return;
     }
     if (block.name === 'compact') {
       // With nothing running, /compact is a task of its own that compacts first.
       if (!activeRunId) {
-        if (await submission.sendCompaction()) slash.setBlock(undefined);
+        if (await submission.sendCompaction(text)) finishBlock();
         return;
       }
       let result;
@@ -251,7 +266,7 @@ function Composer({
         result = await window.aura.v1.requestAgentCompaction({
           session_id: sessionId,
           agent_run_id: activeRunId,
-          focus: draft.trim() || null,
+          focus: text.trim() || null,
         });
       } catch (reason) {
         const cause = connectionCause(reason) ?? '与 Aura Core 的连接出了问题';
@@ -273,7 +288,7 @@ function Composer({
         return;
       }
       setDraft('');
-      slash.setBlock(undefined);
+      finishBlock();
       setCommandNotice({ alert: false, text: '已登记压缩，任务到安全点时执行。' });
     }
   };
@@ -281,22 +296,29 @@ function Composer({
   // pages chosen with "@" are read now, as they are when it is sent.
   const restoringDraft = attached.importing || references.restoring || skills.restoring;
   const send = () => {
-    if (restoringDraft) return;
-    if (slash.block) void runBlock(slash.block);
-    else
-      void (async () => {
-        const captured = await references.captured();
-        if (!captured) return;
-        const sent = await submission.send(
-          skills.chosen.map((skill) => skill.id),
-          [...attachmentDrafts(attached.attachments), ...captured],
-          references.chosenReferences(),
-        );
-        if (!sent) return;
-        skills.clear();
-        attached.clear();
-        references.clearChosen();
-      })();
+    if (restoringDraft || !voice.canSend || submission.busy || submission.needsReview) return;
+    void (async () => {
+      const text = voice.active ? await voice.beforeSend() : draft;
+      if (text === undefined) return;
+      if (slash.block) {
+        await runBlock(slash.block, text);
+        return;
+      }
+      const captured = await references.captured();
+      if (!captured) return;
+      const sent = await submission.send(
+        skills.chosen.map((skill) => skill.id),
+        [...attachmentDrafts(attached.attachments), ...captured],
+        references.chosenReferences(),
+        false,
+        text,
+      );
+      if (!sent) return;
+      editor.sent();
+      skills.clear();
+      attached.clear();
+      references.clearChosen();
+    })();
   };
   // Passages replied to with 回复; the send puts them before the words.
   const quotes = useQuotes(sessionId);
@@ -306,66 +328,30 @@ function Composer({
     !slash.block &&
     attached.attachments.length === 0 &&
     references.chosen.length === 0;
-  const [editorHeight, setEditorHeight] = useState(68);
-  const drag = useRef<{ pointerId: number; startHeight: number; startY: number } | undefined>(
-    undefined,
-  );
-
-  const clampHeight = (height: number) =>
-    Math.min(MAX_EDITOR_HEIGHT, Math.max(MIN_EDITOR_HEIGHT, Math.round(height)));
-
-  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    drag.current = {
-      pointerId: event.pointerId,
-      startHeight: editorHeight,
-      startY: event.clientY,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const active = drag.current;
-    if (active === undefined || active.pointerId !== event.pointerId) return;
-    setEditorHeight(clampHeight(active.startHeight + active.startY - event.clientY));
-  };
-
-  const finishResize = (element: HTMLElement) => {
-    const active = drag.current;
-    if (active !== undefined && element.hasPointerCapture(active.pointerId)) {
-      element.releasePointerCapture(active.pointerId);
-    }
-    drag.current = undefined;
-  };
-
-  const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? 32 : 12;
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      setEditorHeight((current) => clampHeight(current + step));
-    }
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      setEditorHeight((current) => clampHeight(current - step));
-    }
-  };
-
-  const style: ComposerStyle = { '--composer-editor-height': `${editorHeight}px` };
   const contextUsage = promptInspector?.context_usage ?? contextUsageProp;
+  const interrupted =
+    empty &&
+    !voice.active &&
+    !activeTurn &&
+    !queuePending &&
+    !restoringDraft &&
+    !submission.needsReview &&
+    !submission.busy &&
+    !skills.chosen.length &&
+    submission.mode === 'normal' &&
+    lastTurn?.turn.session_id === sessionId &&
+    !lastTurn.imported &&
+    !lastTurn.peer_input
+      ? lastTurn
+      : undefined;
 
   return (
-    <section aria-label="消息编辑器" className="composer" style={style}>
+    <section aria-label="消息编辑器" className="composer" style={editor.style}>
       <div
         aria-label="调整消息编辑器高度"
         aria-orientation="horizontal"
-        aria-valuemax={MAX_EDITOR_HEIGHT}
-        aria-valuemin={MIN_EDITOR_HEIGHT}
-        aria-valuenow={editorHeight}
+        {...editor.handle}
         className="composer-resize-handle"
-        onKeyDown={handleResizeKeyDown}
-        onPointerCancel={(event) => finishResize(event.currentTarget)}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={(event) => finishResize(event.currentTarget)}
         role="separator"
         tabIndex={0}
       />
@@ -399,11 +385,20 @@ function Composer({
       />
       <QuoteBlocks quotes={quotes} sessionId={sessionId} />
       <div className="composer-editor">
-        <ProgramBlocks textarea={textareaRef} value={draft} tokens={programBlocks.tokens} />
+        <ProgramBlocks
+          textarea={textareaRef}
+          value={draft}
+          tokens={programBlocks.tokens}
+          ranges={voice.ranges}
+        />
         <textarea
           id="aura-composer"
           ref={textareaRef}
+          readOnly={voice.settling}
+          onCompositionStart={() => voice.composition(true)}
+          onCompositionEnd={() => voice.composition(false)}
           onChange={(event) => {
+            editor.onInput(event, draft);
             setDraft(event.target.value);
             slash.sync(event.target.value, event.target.selectionStart);
             references.sync(event.target.value, event.target.selectionStart);
@@ -465,6 +460,7 @@ function Composer({
       {commandNotice ? (
         <p role={commandNotice.alert ? 'alert' : 'status'}>{commandNotice.text}</p>
       ) : null}
+      {voice.bar}
       {submission.error ? <p role="alert">{submission.error}</p> : null}
       {submission.needsReview ? (
         <div role="status">
@@ -576,7 +572,7 @@ function Composer({
           />
         </div>
 
-        <div className="composer-controls-trailing">
+        <div className="composer-controls-trailing" data-recording={voice.active || undefined}>
           <div className="composer-context">
             <ContextUsageRing
               onOpenInspector={onOpenPromptInspector}
@@ -586,40 +582,42 @@ function Composer({
             />
           </div>
 
-          {draftModelPicker ? (
-            <>
-              <ModelPicker
+          {voice.controls ??
+            (draftModelPicker ? (
+              <>
+                <ModelPicker
+                  openSignal={modelOpenSignal}
+                  state={draftModelPicker}
+                  onSelect={onSelectModel}
+                  onManageSettings={onOpenModelSettings}
+                />
+                {draftChoice ? (
+                  <>
+                    <SessionReasoningPicker
+                      levels={draftChoice.reasoning?.levels ?? []}
+                      modelProfileId={draftChoice.id}
+                      sessionId={sessionId}
+                    />
+                    <SessionSpeedPicker
+                      modelProfileId={draftChoice.id}
+                      modes={draftChoice.speedModes ?? []}
+                      sessionId={sessionId}
+                    />
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <ModelQuickSelector
                 openSignal={modelOpenSignal}
-                state={draftModelPicker}
-                onSelect={onSelectModel}
                 onManageSettings={onOpenModelSettings}
+                onSelect={onSelectModel}
+                projection={modelSelector}
+                error={modelSelectorError}
               />
-              {draftChoice ? (
-                <>
-                  <SessionReasoningPicker
-                    levels={draftChoice.reasoning?.levels ?? []}
-                    modelProfileId={draftChoice.id}
-                    sessionId={sessionId}
-                  />
-                  <SessionSpeedPicker
-                    modelProfileId={draftChoice.id}
-                    modes={draftChoice.speedModes ?? []}
-                    sessionId={sessionId}
-                  />
-                </>
-              ) : null}
-            </>
-          ) : (
-            <ModelQuickSelector
-              openSignal={modelOpenSignal}
-              onManageSettings={onOpenModelSettings}
-              onSelect={onSelectModel}
-              projection={modelSelector}
-              error={modelSelectorError}
-            />
-          )}
+            ))}
 
-          {activeTurn && empty ? (
+          {voice.button}
+          {activeTurn && empty && !voice.active ? (
             <button
               aria-label={stopping ? '正在停止' : '停止当前任务'}
               className={stopping ? 'send-button is-stop is-stopping' : 'send-button is-stop'}
@@ -633,11 +631,29 @@ function Composer({
                 className={stopping ? 'send-stop-spinner' : 'send-stop-square'}
               />
             </button>
+          ) : interrupted && continuable(interrupted, true, true) ? (
+            <ContinueButton item={interrupted} onChanged={onChanged} composer />
+          ) : interrupted && ['cancelled', 'failed'].includes(interrupted.turn.state.state) ? (
+            <button
+              className="send-button"
+              type="button"
+              aria-label="继续"
+              title="发送“继续”"
+              onClick={() => void submission.continueTurn()}
+            >
+              <ToolIcon name="play" size={14} />
+            </button>
           ) : (
             <button
               aria-label={activeTurn || queuePending ? '加入下一轮队列' : '发送消息'}
               className="send-button"
-              disabled={empty || restoringDraft || submission.busy || submission.needsReview}
+              disabled={
+                empty ||
+                !voice.canSend ||
+                restoringDraft ||
+                submission.busy ||
+                submission.needsReview
+              }
               title={activeTurn || queuePending ? '加入下一轮队列' : '发送消息'}
               onClick={() => send()}
               type="button"

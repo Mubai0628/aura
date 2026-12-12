@@ -48,7 +48,10 @@ impl AdoptedHistory {
             )
             .optional()?;
         let Some((Some(cutoff), raw, previous)) = row else { return Ok(None) };
-        if previous != checkpoint.map(|id| id.to_string()) {
+        // With no authorized summary, keep the last adopted *selection* of recent events.
+        // The omitted prefix is an on-demand gap, never covered by an unavailable summary.
+        // A different valid checkpoint has its own coverage and may need intervening events.
+        if checkpoint.is_some() && previous != checkpoint.map(|id| id.to_string()) {
             return Ok(None);
         }
         let Ok(events) = serde_json::from_str(&raw) else { return Ok(None) };

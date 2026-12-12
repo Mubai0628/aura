@@ -186,6 +186,12 @@ async fn pending_user_input_remains_separate() {
     assert!(remote.to_string().contains("peer_collaboration"));
     assert!(remote.to_string().contains(&source.turn.root_user_event_id.to_string()));
     assert!(remote.to_string().contains("peer_sender"));
+    let (_, _, state) = context::chat_context(&remote);
+    let incoming = &state["peer_collaboration"]["incoming"];
+    assert_eq!(incoming["return_to"], json!(a));
+    assert_eq!(incoming["delivery_id"], json!(delivery));
+    assert!(incoming["report"].as_str().expect("return instruction").contains("final answer"));
+    assert!(!ordinary.to_string().contains("return_to"));
     let run = app
         .store
         .read(StoreStep::operation("test.peer.run"), move |db| {
@@ -203,6 +209,15 @@ async fn pending_user_input_remains_separate() {
     })
     .await;
     turn(&runtime, a, model, &format!("B4 reconcile {delivery}")).await;
+    let follow_up = request_with(&provider, &format!("B4 reconcile {delivery}")).await;
+    let (_, _, follow_up) = context::chat_context(&follow_up);
+    let returning = &follow_up["peer_collaboration"];
+    assert!(returning["collect"].as_str().expect("receipt reminder").contains("peers.result"));
+    assert!(
+        returning["late_completed_ids"][0] == json!(delivery)
+            || returning["recent_deliveries"][0]["delivery_id"] == json!(delivery)
+    );
+    assert!(!follow_up.to_string().contains("B4 summary result"));
     let resolved = tool_outcomes(&provider)
         .into_iter()
         .map(|v| v["outcome"]["payload"]["value"]["deliveries"][0].clone())

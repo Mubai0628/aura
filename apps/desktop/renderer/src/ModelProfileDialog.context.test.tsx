@@ -67,6 +67,7 @@ test('a model with no own or catalog window shows the window it really gets', ()
 test('a changed window is saved after the profile, at the revision the profile save returned', async () => {
   const user = userEvent.setup();
   dialog({ catalog: null, override: null, effective: 256_000 });
+  await user.type(screen.getByLabelText('显示名称'), ' x');
   await user.clear(windowField());
   await user.type(windowField(), '512000');
   await save(user);
@@ -78,6 +79,22 @@ test('a changed window is saved after the profile, at the revision the profile s
   });
   expect(update.mock.invocationCallOrder[0]).toBeLessThan(correct.mock.invocationCallOrder[0]!);
   expect(onClose).toHaveBeenCalled();
+});
+
+test('editing only the window writes exactly once at the current revision', async () => {
+  const user = userEvent.setup();
+  dialog({ catalog: null, override: null, effective: 256_000 });
+  await user.clear(windowField());
+  await user.type(windowField(), '540000');
+  await save(user);
+  expect(update).not.toHaveBeenCalled();
+  expect(correct).toHaveBeenCalledOnce();
+  expect(correct).toHaveBeenCalledWith({
+    expected_revision: modelSettingsProjection.models_revision,
+    model_profile_id: MODEL_PROFILE_ID,
+    window_tokens: 540000,
+  });
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 test('saving another setting leaves the window alone', async () => {
@@ -98,9 +115,10 @@ test("emptying the field clears the user's own window", async () => {
   await user.clear(windowField());
   await save(user);
   expect(clear).toHaveBeenCalledWith({
-    expected_revision: '9',
+    expected_revision: modelSettingsProjection.models_revision,
     model_profile_id: MODEL_PROFILE_ID,
   });
+  expect(update).not.toHaveBeenCalled();
   expect(correct).not.toHaveBeenCalled();
 });
 
@@ -111,8 +129,25 @@ test('a model the catalog knows saves a changed window the same way', async () =
   await user.type(windowField(), '500000');
   await save(user);
   expect(correct).toHaveBeenCalledWith(
-    expect.objectContaining({ expected_revision: '9', window_tokens: 500_000 }),
+    expect.objectContaining({
+      expected_revision: modelSettingsProjection.models_revision,
+      window_tokens: 500_000,
+    }),
   );
+});
+test('closing a changed context offers a shortcut to save the original command once', async () => {
+  const user = userEvent.setup();
+  dialog({ effective: 256_000 });
+  await user.clear(windowField());
+  await user.type(windowField(), '540000');
+  await user.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: '继续编辑' }));
+  expect(windowField().value).toBe('540000');
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: '保存并离开' }));
+  expect(correct).toHaveBeenCalledOnce();
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 test('a window that could not be saved keeps the dialog open and says the rest was saved', async () => {
@@ -125,6 +160,7 @@ test('a window that could not be saved keeps the dialog open and says the rest w
     },
   });
   dialog({ catalog: null, override: null, effective: 256_000 });
+  await user.type(screen.getByLabelText('显示名称'), ' x');
   await user.clear(windowField());
   await user.type(windowField(), '512000');
   await save(user);
@@ -132,6 +168,21 @@ test('a window that could not be saved keeps the dialog open and says the rest w
     expect.objectContaining({ title: '上下文窗口未保存', tone: 'danger' }),
   );
   expect(onNotify.mock.calls.at(-1)![0].message).toContain('其他设置已保存');
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test('a rejected window-only edit does not claim a partial save', async () => {
+  const user = userEvent.setup();
+  correct.mockResolvedValue({
+    ok: false,
+    error: { code: 'models.revision_conflict', message: '请重新读取。' },
+  });
+  dialog({ effective: 256000 });
+  await user.clear(windowField());
+  await user.type(windowField(), '540000');
+  await save(user);
+  expect(update).not.toHaveBeenCalled();
+  expect(onNotify.mock.calls.at(-1)![0].message).not.toContain('其他设置已保存');
   expect(onClose).not.toHaveBeenCalled();
 });
 

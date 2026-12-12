@@ -157,7 +157,9 @@ export async function sendNew(h, modelName, text) {
     (s) => s.workspace_id === h.workspaceId && s.title === title,
   );
   await h.page.locator(`.agent-conversation[data-session-id="${session.session_id}"]`).waitFor();
-  assert.equal(await h.page.locator('.session-row[aria-current="page"]').innerText(), title);
+  // Running and unread announcements are siblings of the visible title.
+  const current = h.page.locator('.session-row[aria-current="page"]');
+  assert.equal(await current.getByText(title, { exact: true }).innerText(), title);
   h.record('real composer created, named and opened session', {
     sessionId: session.session_id,
     title,

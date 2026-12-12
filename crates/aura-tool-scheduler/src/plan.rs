@@ -219,6 +219,7 @@ pub fn build_tool_execution_plan_v1(
         });
     }
     plan_calls.sort_by_key(|call| call.ordinal);
+    link_page_writes(&mut plan_calls, &call_names);
     runtime_calls.sort_by_key(|call| call.validated_call.call.ordinal);
     let execution_plan = ToolExecutionPlanV1::new(
         admitted.batch.tool_batch_id,
@@ -231,6 +232,34 @@ pub fn build_tool_execution_plan_v1(
     let mut not_executed = rejected.into_values().collect::<Vec<_>>();
     not_executed.sort_by_key(|rejection| rejection.ordinal);
     Ok(PlannedToolBatchV1 { execution_plan, runtime_calls, not_executed })
+}
+
+/// A preview depends on successful publication, not just the writer releasing its lock.
+/// Use frozen object and slot identities so recovery derives the same edges without I/O.
+fn link_page_writes(calls: &mut [ToolExecutionPlanCallV1], names: &BTreeMap<ToolCallId, &str>) {
+    let mut writers = BTreeMap::new();
+    for call in calls {
+        let name = names.get(&call.tool_call_id).copied();
+        let keys = call
+            .resolved_resource_claims
+            .iter()
+            .filter(|claim| claim.kind == aura_tool_contract::ResolvedResourceKindV1::WorkspacePath)
+            .map(|claim| claim.canonical_lock_key.as_str());
+        match name {
+            Some("fs.write" | "fs.patch") => {
+                for key in keys {
+                    writers.insert(key, call.tool_call_id);
+                }
+            }
+            Some("browser.open") => {
+                let dependencies = &mut call.dependency_tool_call_ids;
+                dependencies.extend(keys.filter_map(|key| writers.get(key).copied()));
+                dependencies.sort_unstable();
+                dependencies.dedup();
+            }
+            _ => {}
+        }
+    }
 }
 
 pub fn preflight_rejection_result_v1(

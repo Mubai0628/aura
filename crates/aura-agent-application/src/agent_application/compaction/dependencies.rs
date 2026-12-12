@@ -33,6 +33,26 @@ impl Access {
     }
 }
 
+/// A sibling task's live names and parameters belong to the ordinary step only. Recompile
+/// without the whole activity row (including its public half) before freezing a summary.
+/// Older summaries still require every one of their original grants.
+pub(in crate::agent_application) fn for_summary(
+    input: &ContextPreparationInput,
+) -> Option<ContextPreparationInput> {
+    if !input.section_inputs.iter().flat_map(|s| &s.fragments).any(|f| scoped_activity(f).is_some())
+    {
+        return None;
+    }
+    let mut clean = input.clone();
+    for section in &mut clean.section_inputs {
+        section.fragments.retain(|f| {
+            f.source_kind != ModelEgressSourceKind::ActivityIndex && scoped_activity(f).is_none()
+        });
+    }
+    crate::agent_application::context::recovery::clear_continuation(&mut clean);
+    Some(clean)
+}
+
 pub(super) fn collect(
     input: &ContextPreparationInput,
     prior: Option<&store::Compaction>,

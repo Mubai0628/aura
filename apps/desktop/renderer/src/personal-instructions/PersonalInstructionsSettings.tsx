@@ -1,3 +1,4 @@
+import { usePendingSetting } from '../ui/setting-drafts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   PersonalInstructionsIssue,
@@ -60,7 +61,7 @@ export function PersonalInstructionsSettings({ coreReady }: { coreReady: boolean
     };
   }, [accept, coreReady]);
 
-  const run = async (work: (invoke: Invoke) => Promise<void>) => {
+  const run = async (work: (invoke: Invoke) => Promise<void | boolean>) => {
     const api = window.aura?.v1.memory;
     if (!coreReady || !api || locked.current) return;
     locked.current = true;
@@ -68,7 +69,7 @@ export function PersonalInstructionsSettings({ coreReady }: { coreReady: boolean
     setError('');
     setMessage('');
     try {
-      await work(api.invoke);
+      return await work(api.invoke);
     } catch {
       setError('无法确认个人指令操作的结果。请重新载入核对文件。');
     } finally {
@@ -86,7 +87,7 @@ export function PersonalInstructionsSettings({ coreReady }: { coreReady: boolean
     });
   const change = (restore: boolean) =>
     run(async (invoke) => {
-      if (!view?.can_edit || conflict || (restore ? !view.previous_hash : !changed)) return;
+      if (!view?.can_edit || conflict || (restore ? !view.previous_hash : !changed)) return false;
       const result =
         restore && view.previous_hash
           ? await invoke('memory.instructions.restore', {
@@ -101,11 +102,13 @@ export function PersonalInstructionsSettings({ coreReady }: { coreReady: boolean
       if (result.ok) {
         accept(result.value);
         setMessage(restore ? '已恢复上一次保存的个人指令。' : '个人指令已保存。');
+        return true;
       } else if (result.error.code === 'personal_instructions.conflict') {
         setConflict('choose');
       } else {
         setError(result.error.message);
       }
+      return false;
     });
   const openDirectory = () =>
     run(async (invoke) => {
@@ -114,6 +117,17 @@ export function PersonalInstructionsSettings({ coreReady }: { coreReady: boolean
       else setError(result.ok ? result.value.message : result.error.message);
     });
   const unavailable = !coreReady || busy;
+  usePendingSetting({
+    name: '个人指令',
+    dirty: changed,
+    busy,
+    blocked: conflict
+      ? '请先处理个人指令的版本冲突。'
+      : !coreReady
+        ? 'Aura Core 还没有就绪。'
+        : undefined,
+    save: async () => (await change(false)) === true,
+  });
   const ASKS = {
     reload: {
       question: '放弃没保存的编辑？',

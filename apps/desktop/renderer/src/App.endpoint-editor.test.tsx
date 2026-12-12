@@ -327,3 +327,16 @@ describe('P05 prerequisite desktop shell', () => {
     );
   });
 });
+test('a connection editor guards back, discard does not write the endpoint', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole('button', { name: '设置' }));
+  await user.click(await screen.findByRole('button', { name: '配置 OpenAI' }));
+  const dialog = screen.getByRole('dialog', { name: 'OpenAI' });
+  await user.click(within(dialog).getByRole('button', { name: '编辑 OpenAI 主连接' }));
+  await user.type(within(dialog).getByLabelText('连接名称'), ' modified');
+  await user.click(within(dialog).getByRole('button', { name: '返回连接列表' }));
+  await user.click(screen.getByRole('button', { name: '舍弃' }));
+  expect(within(dialog).getByRole('button', { name: '编辑 OpenAI 主连接' })).toBeTruthy();
+  expect(window.aura.v1.updateModelEndpoint).not.toHaveBeenCalled();
+});

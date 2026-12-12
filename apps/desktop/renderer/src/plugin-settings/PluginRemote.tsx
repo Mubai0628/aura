@@ -1,3 +1,4 @@
+import { usePendingSetting } from '../ui/setting-drafts';
 import { useState } from 'react';
 import type {
   PluginAllowedUser,
@@ -34,7 +35,7 @@ const listed = (allowed: readonly PluginAllowedUser[], channel: string, id: stri
 interface RemoteProps {
   plugin: PluginView;
   busy: boolean;
-  onConfigure: (change: PluginChange, done: string) => void;
+  onConfigure: (change: PluginChange, done: string) => Promise<boolean>;
 }
 
 /**
@@ -56,6 +57,13 @@ function RemoteSettings({
   const [scope, setScope] = useState<PluginScope>();
   const [adding, setAdding] = useState<Record<string, { id: string; name: string }>>({});
   const shown = scope ?? remote.scope;
+  const saveScope = () => onConfigure({ scope: shown }, `已保存 ${plugin.name} 的会话范围`);
+  usePendingSetting({
+    name: '插件会话范围',
+    busy,
+    dirty: !!scope && !sameScope(scope, remote.scope),
+    save: saveScope,
+  });
   const allowed = remote.allowed ?? [];
   const channels = remote.channels ?? [];
   const sessions = (projection?.sessions ?? []).filter(
@@ -76,7 +84,7 @@ function RemoteSettings({
           disabled={busy || !scope || sameScope(scope, remote.scope)}
           label="保存会话范围"
           tip="保存"
-          onClick={() => onConfigure({ scope: shown }, `已保存 ${plugin.name} 的会话范围`)}
+          onClick={() => void saveScope()}
         >
           <AppIcon name="check" />
         </Stone>

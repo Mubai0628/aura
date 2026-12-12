@@ -1,3 +1,6 @@
+import { useConnectionDraft } from './provider-connection/useConnectionDraft';
+import type { ProviderConnection } from './provider-connection/useProviderConnection';
+import { useSettingsLeave } from './ui/setting-drafts';
 import { AppIcon } from './app-icons';
 import type { ModelActions } from './model-settings/useModelActions';
 import { ConnectionListView } from './provider-connection/ConnectionListView';
@@ -35,6 +38,7 @@ export function ProviderConnectionDialog({
     saveDisabledReason,
     writesDisabled,
   } = connection;
+  const pending = useConnectionDraft(connection);
   const local = provider.localProvider;
   const locked = busy || writesDisabled;
   const editing = local !== undefined && editorTarget !== undefined;
@@ -58,6 +62,8 @@ export function ProviderConnectionDialog({
     );
   return (
     <SmallDialog
+      locked={busy}
+      editor={pending}
       ask={
         target === undefined ? undefined : (
           <Ask
@@ -131,13 +137,7 @@ export function ProviderConnectionDialog({
       heading={
         editing ? (
           <>
-            <Stone
-              label="返回连接列表"
-              side="below"
-              onClick={() => connection.setEditorTarget(undefined)}
-            >
-              <AppIcon name="arrow-left" />
-            </Stone>
+            <ConnectionBack connection={connection} />
             {connection.allRoutesSelected ? (
               <strong className="dialog-name">{provider.name}</strong>
             ) : (
@@ -200,5 +200,23 @@ export function ProviderConnectionDialog({
         <ConnectionListView actions={actions} connection={connection} />
       )}
     </SmallDialog>
+  );
+}
+function ConnectionBack({ connection: c }: { connection: ProviderConnection }) {
+  const leave = useSettingsLeave();
+  return (
+    <Stone
+      disabled={c.busy}
+      label="返回连接列表"
+      side="below"
+      onClick={() =>
+        leave(() => {
+          c.secretInputRef.current?.clear();
+          c.setEditorTarget(undefined);
+        })
+      }
+    >
+      <AppIcon name="arrow-left" />
+    </Stone>
   );
 }

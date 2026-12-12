@@ -164,6 +164,7 @@ impl AgentExecution {
             ToolBatchAdmissionOutcomeV1::Admitted(value) => *value,
         };
         let mut contexts = BTreeMap::new();
+        let mut prior_writes = std::collections::BTreeSet::new();
         let mut planning = vec![];
         let authority = self.persistence.tool_authority_snapshot(
             Some(snapshot.workspace_id),
@@ -218,7 +219,7 @@ impl AgentExecution {
                 });
                 continue;
             }
-            let resolved = self.resolve_call(&batch, &registry, call, &snapshot);
+            let resolved = self.resolve_call(&batch, &registry, call, &snapshot, &prior_writes);
             if matches!(handler, "git.sync" | "git.push")
                 && let Err(error) = &resolved
                 && let Some(message) = super::git::admission_feedback(error)
@@ -275,6 +276,11 @@ impl AgentExecution {
             let resources = match resolved {
                 Ok(context) => match planning::resources(self, &context) {
                     Ok(resources) => {
+                        // Only validated, scoped writes with successful resource preflight
+                        // can supply a not-yet-published page to a later call.
+                        if handler == "fs.write" && operation::is_builtin(&call.definition) {
+                            prior_writes.extend(files::paths(&context));
+                        }
                         contexts.insert(call.call.tool_call_id, context);
                         ToolCallResourcePreflightV1::Resolved(resources)
                     }

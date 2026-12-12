@@ -335,7 +335,24 @@
   border-radius: var(--radius-round);
   background: var(--send-disc);
   color: var(--faint);
-  transition: color var(--dur-fast) var(--ease-out);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer .send-button > :is(svg, .send-stop-square) {
+    animation: composer-action-in 150ms var(--ease-out);
+  }
+}
+@keyframes composer-action-in {
+  from {
+    opacity: 0.3;
+    transform: scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 .composer .send-button:not(:disabled),
 .composer .send-button.is-stop {

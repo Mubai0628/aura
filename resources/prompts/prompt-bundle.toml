@@ -1,5 +1,5 @@
 schema_version = 1
-bundle_version = "1.37.0"
+bundle_version = "1.37.2"
 serializer_version = 1
 
 [[modules]]
@@ -139,7 +139,7 @@ order = 130
 
 [[modules]]
 id = "capabilities.files"
-version = "1.2.2"
+version = "1.2.4"
 path = "capabilities/files.md"
 required = true
 section = "core"
@@ -148,7 +148,7 @@ order = 140
 
 [[modules]]
 id = "capabilities.shell-terminal-process"
-version = "1.4.2"
+version = "1.4.3"
 path = "capabilities/shell-terminal-process.md"
 required = false
 section = "core"

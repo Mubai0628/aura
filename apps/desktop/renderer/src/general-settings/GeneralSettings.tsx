@@ -11,6 +11,7 @@ import { DefaultPermission } from './DefaultPermission';
 import { IsolationTile } from './IsolationTile';
 import { RuntimeTile } from './RuntimeTile';
 import { ThemeChoice } from './ThemeChoice';
+import { SpeechTile } from '../speech/SpeechTile';
 
 const TERMINALS = [
   ['power_shell', 'PowerShell 7'],
@@ -96,6 +97,7 @@ export function GeneralSettings({
         third={
           <>
             <NotificationTile />
+            <SpeechTile />
             <Tile name="调试">
               <SwitchRow
                 checked={ui.snapshot?.settings.show_debug_information}

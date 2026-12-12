@@ -29,8 +29,9 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 480px;
 }
-/* The newest turn is in sight as it comes; held at a guessed height first, it would jump. */
-.agent-turn:nth-last-child(-n + 3) {
+/* Count turns only. Mounting a selection popover must not change the previous turn's paint
+   containment and round its text to a different device pixel. */
+.agent-turn:nth-last-child(-n + 2 of .agent-turn) {
   content-visibility: visible;
 }
 .agent-turn > header {

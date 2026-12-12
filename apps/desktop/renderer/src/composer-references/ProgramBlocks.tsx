@@ -29,19 +29,22 @@ export function ProgramBlocks({
   textarea,
   value,
   tokens,
+  ranges,
 }: {
   textarea: RefObject<HTMLTextAreaElement | null>;
   value: string;
   tokens: readonly ProgramToken[];
+  ranges?: readonly { start: number; end: number }[] | undefined;
 }) {
   const back = useRef<HTMLDivElement>(null);
   const front = useRef<HTMLDivElement>(null);
-  const shown = tokens.length > 0;
+  const mask = useRef<HTMLDivElement>(null);
+  const shown = tokens.length > 0 || !!ranges?.length;
   useLayoutEffect(() => {
     const area = textarea.current;
     if (!shown || !area) return;
     const follow = () => {
-      for (const layer of [back.current, front.current]) {
+      for (const layer of [back.current, front.current, mask.current]) {
         if (!layer) continue;
         layer.style.width = `${area.clientWidth}px`;
         layer.style.height = `${area.clientHeight}px`;
@@ -50,44 +53,60 @@ export function ProgramBlocks({
     };
     follow();
     area.addEventListener('scroll', follow);
-    const resized = new ResizeObserver(follow);
-    resized.observe(area);
+    const resized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(follow);
+    resized?.observe(area);
     return () => {
       area.removeEventListener('scroll', follow);
-      resized.disconnect();
+      resized?.disconnect();
     };
-  }, [textarea, shown, value]);
+  }, [textarea, shown, value, ranges]);
   if (!shown) return null;
   const parts = pieces(value, tokens);
   return (
     <>
-      <div ref={back} className="composer-program-layer" data-layer="back" aria-hidden="true">
-        {parts.map((part, index) =>
-          'text' in part ? (
-            <Fragment key={index}>{part.text}</Fragment>
-          ) : (
-            <span key={index} className="composer-program-block">
-              {value.slice(part.token.start, part.token.end)}
-            </span>
-          ),
-        )}
-      </div>
-      <div ref={front} className="composer-program-layer" data-layer="front" aria-hidden="true">
-        {parts.map((part, index) =>
-          'text' in part ? (
-            <Fragment key={index}>{part.text}</Fragment>
-          ) : (
-            <Fragment key={index}>
-              <span className="composer-program-mark" data-program={part.token.name}>
-                <ProgramIcon appId={part.token.appId} size={14} />
-                {'@"'}
-              </span>
-              {part.token.name}
-              <span className="composer-program-end">"</span>
+      {ranges?.length ? (
+        <div ref={mask} className="composer-program-layer speech-layer" aria-hidden="true">
+          {ranges.map((range, i) => (
+            <Fragment key={range.start}>
+              {value.slice(ranges[i - 1]?.end ?? 0, range.start)}
+              <span className="speech-pending">{value.slice(range.start, range.end)}</span>
             </Fragment>
-          ),
-        )}
-      </div>
+          ))}
+          {value.slice(ranges.at(-1)?.end)}
+          {'\u200b'}
+        </div>
+      ) : null}
+      {tokens.length ? (
+        <>
+          <div ref={back} className="composer-program-layer" data-layer="back" aria-hidden="true">
+            {parts.map((part, index) =>
+              'text' in part ? (
+                <Fragment key={index}>{part.text}</Fragment>
+              ) : (
+                <span key={index} className="composer-program-block">
+                  {value.slice(part.token.start, part.token.end)}
+                </span>
+              ),
+            )}
+          </div>
+          <div ref={front} className="composer-program-layer" data-layer="front" aria-hidden="true">
+            {parts.map((part, index) =>
+              'text' in part ? (
+                <Fragment key={index}>{part.text}</Fragment>
+              ) : (
+                <Fragment key={index}>
+                  <span className="composer-program-mark" data-program={part.token.name}>
+                    <ProgramIcon appId={part.token.appId} size={14} />
+                    {'@"'}
+                  </span>
+                  {part.token.name}
+                  <span className="composer-program-end">"</span>
+                </Fragment>
+              ),
+            )}
+          </div>
+        </>
+      ) : null}
     </>
   );
 }

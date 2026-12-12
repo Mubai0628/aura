@@ -32,6 +32,18 @@ function go(into: boolean) {
 }
 const opacities = (found: Played | undefined) => found!.steps.map((step) => Number(step.opacity));
 
+test('the project and tint share one zoom-independent circular window both ways', () => {
+  for (const into of [true, false]) {
+    played = [];
+    const { layer, host, end } = go(into);
+    const clips = played.filter(({ steps }) => steps.some((s) => s.clipPath));
+    expect(clips).toHaveLength(1);
+    expect(clips[0]!.on).toBe(into ? host : layer);
+    expect(clips[0]!.steps.every((s) => String(s.clipPath).includes('at 25% 33.33'))).toBe(true);
+    end();
+  }
+});
+
 test('going out, the canvas turns into its ball’s graphite before the ball takes its place', () => {
   const { layer, picture, end } = go(false);
   const cover = layer.querySelector('.memory-passage-cover')!;

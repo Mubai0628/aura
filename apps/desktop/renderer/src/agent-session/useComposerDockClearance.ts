@@ -1,41 +1,48 @@
-import { useLayoutEffect, useState, type RefObject } from 'react';
+import { useLayoutEffect, type RefObject } from 'react';
 
-/**
- * Keep the transcript above the floating composer as its attachments change its size. A menu
- * opened from the composer floats over the transcript and leaves this room as it is, so a
- * transcript scrolled to its end stays where it is.
+/** Keep the last message clear of the floating composer, including during
+ * height transitions. The scroll viewport and dock are absolute siblings:
+ * changing the viewport's bottom padding cannot resize the measured dock.
  */
-export function useComposerDockClearance(dockRef: RefObject<HTMLDivElement | null>) {
-  const [clearance, setClearance] = useState<number>();
+export function useComposerDockClearance(
+  dockRef: RefObject<HTMLDivElement | null>,
+  viewportRef: RefObject<HTMLDivElement | null>,
+) {
   useLayoutEffect(() => {
     const dock = dockRef.current;
-    if (dock === null) return;
-    let animationFrame: number | undefined;
-    const measure = () => {
-      const dockRect = dock.getBoundingClientRect();
-      const measured = Math.ceil(dockRect.bottom - dockRect.top);
-      if (measured > 0) setClearance((current) => (current === measured ? current : measured));
+    const viewport = viewportRef.current;
+    if (!dock || !viewport) return;
+    const property = '--conversation-dock-clearance';
+    let applied = 0;
+    const reserve = (height: number) => {
+      const next = Math.ceil(height);
+      if (next <= 0 || next === applied) return;
+      applied = next;
+      viewport.style.setProperty(property, `${next}px`);
     };
-    const scheduleMeasurement = () => {
-      if (animationFrame !== undefined) window.cancelAnimationFrame(animationFrame);
-      animationFrame = window.requestAnimationFrame(measure);
-    };
+    const measure = () => reserve(dock.getBoundingClientRect().height);
     measure();
-    const resizeObserver =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(scheduleMeasurement);
-    resizeObserver?.observe(dock, { box: 'border-box' });
-    const mutationObserver =
-      typeof MutationObserver === 'undefined'
-        ? undefined
-        : new MutationObserver(scheduleMeasurement);
-    mutationObserver?.observe(dock, { childList: true, subtree: true });
-    window.addEventListener('resize', scheduleMeasurement);
+    // ResizeObserver already runs before paint. Deferring through another
+    // frame and a React render lets fast resizing outrun the reserved space.
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(([entry]) => {
+        const size = entry?.borderBoxSize?.[0];
+        if (size) reserve(size.blockSize);
+        else measure();
+      });
+      observer.observe(dock, { box: 'border-box' });
+      return () => {
+        observer.disconnect();
+        viewport.style.removeProperty(property);
+      };
+    }
+    const changes = new MutationObserver(measure);
+    changes.observe(dock, { childList: true, attributes: true, subtree: true });
+    window.addEventListener('resize', measure);
     return () => {
-      if (animationFrame !== undefined) window.cancelAnimationFrame(animationFrame);
-      resizeObserver?.disconnect();
-      mutationObserver?.disconnect();
-      window.removeEventListener('resize', scheduleMeasurement);
+      changes.disconnect();
+      window.removeEventListener('resize', measure);
+      viewport.style.removeProperty(property);
     };
-  }, [dockRef]);
-  return clearance;
+  }, [dockRef, viewportRef]);
 }

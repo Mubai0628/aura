@@ -81,7 +81,7 @@ export function useComposerSubmission(
       await new Promise((resolve) => setTimeout(resolve, MODEL_POLL_MS));
     return latestModel.current;
   };
-  const [draft, updateDraft] = useState(() => getComposerDraft(sessionId)?.text ?? '');
+  const [savedDraft, updateDraft] = useState(() => getComposerDraft(sessionId)?.text ?? '');
   const [mode, setMode] = useState<AgentTaskMode>('normal');
   const [budgetTokens, setBudgetTokens] = useState('');
   const [budgetTurns, setBudgetTurns] = useState('');
@@ -93,7 +93,7 @@ export function useComposerSubmission(
   );
   const setNeedsReview = (value: boolean) => {
     updateComposerDraft(sessionId, {
-      text: getComposerDraft(sessionId)?.text ?? draft,
+      text: getComposerDraft(sessionId)?.text ?? savedDraft,
       needsReview: value,
     });
     updateNeedsReview(value);
@@ -113,10 +113,17 @@ export function useComposerSubmission(
     skillIds: readonly string[] = [],
     attachments: readonly AgentAttachmentDraft[] = [],
     references: readonly AgentMessageReference[] = [],
+    continueTurn = false,
+    draft = savedDraft,
   ): Promise<boolean> => {
     // Passages replied to with 回复 go before the typed words, as Markdown quotes.
     const quotes = quotesOf(sessionId);
-    const message = quotedMessage(quotes, draft);
+    if (
+      continueTurn &&
+      (draft.trim() || quotes.length || activeTurn || queuePending || mode !== 'normal')
+    )
+      return false;
+    const message = continueTurn ? '继续' : quotedMessage(quotes, draft);
     if (
       sending.current ||
       needsReview ||
@@ -144,7 +151,7 @@ export function useComposerSubmission(
       showing.forEach(endSending);
       if (!shown) return;
       const typed = getComposerDraft(sessionId)?.text;
-      setDraft(typed && typed !== draft ? `${draft}\n${typed}` : draft);
+      if (!continueTurn) setDraft(typed && typed !== draft ? `${draft}\n${typed}` : draft);
     };
     try {
       const special = !activeTurn && !queuePending && mode !== 'normal';
@@ -247,7 +254,7 @@ export function useComposerSubmission(
     }
   };
   /** `/init`: start the initialization task; the draft is the user's optional note. */
-  const sendInit = async (): Promise<boolean> => {
+  const sendInit = async (draft = savedDraft): Promise<boolean> => {
     if (sending.current || needsReview) return false;
     if (activeTurn || queuePending) {
       setError('当前任务结束、排队消息处理完之后才能初始化。');
@@ -303,7 +310,7 @@ export function useComposerSubmission(
    * `/compact` while nothing runs: a one-off task that compacts the conversation first; the
    * draft is what the summary should keep.
    */
-  const sendCompaction = async (): Promise<boolean> => {
+  const sendCompaction = async (draft = savedDraft): Promise<boolean> => {
     if (sending.current || needsReview) return false;
     if (activeTurn || queuePending) {
       setError('当前任务结束、排队消息处理完之后才能开始压缩。');
@@ -347,7 +354,7 @@ export function useComposerSubmission(
     }
   };
   return {
-    draft,
+    draft: savedDraft,
     setDraft,
     mode,
     setMode,
@@ -363,6 +370,7 @@ export function useComposerSubmission(
       setError(undefined);
     },
     send,
+    continueTurn: () => send([], [], [], true),
     sendInit,
     sendCompaction,
   };

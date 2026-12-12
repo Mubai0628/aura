@@ -25,6 +25,7 @@ struct Shot {
 pub struct Screenshots {
     shots: Vec<Shot>,
     omitted: Vec<Image>,
+    unsupported: BTreeSet<EventId>,
     unread: Vec<(EventId, String)>,
 }
 
@@ -105,10 +106,7 @@ impl AgentApplication {
         takes_images: bool,
         previous: Option<&ContextProjectionSnapshot>,
     ) -> anyhow::Result<Screenshots> {
-        if !takes_images {
-            return Ok(Screenshots::default());
-        }
-        let slots = slots(items, current);
+        let slots = slots(items, if takes_images { current } else { &[] });
         if slots.is_empty() {
             return Ok(Screenshots::default());
         }
@@ -125,6 +123,15 @@ impl AgentApplication {
                 move || {
                     let journal = journal.lock()?;
                     let db = journal.database.connection();
+                    if !takes_images {
+                        // The original message or receipt can say its images were visible.
+                        // Resolve only metadata, with one correction per historical event.
+                        let unsupported = candidates(db, slots, &BTreeSet::new())?
+                            .into_iter()
+                            .map(|image| image.event)
+                            .collect();
+                        return Ok(Screenshots { unsupported, ..Screenshots::default() });
+                    }
                     let mut own = BTreeSet::from([root_message]);
                     own.extend(current);
                     own.extend(
@@ -272,6 +279,11 @@ impl Screenshots {
             })
             .collect();
         let mut notices = BTreeMap::<_, Vec<_>>::new();
+        for &event in self.unsupported.intersection(&events) {
+            notices.entry(event).or_default().push(
+                "[This model cannot receive images. Earlier visibility refers to the original request. No image or video frame pixels were delivered here.]".to_owned(),
+            );
+        }
         for image in self.omitted.iter().filter(|image| events.contains(&image.event)) {
             notices.entry(image.event).or_default().push(image.notice());
         }

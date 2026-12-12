@@ -29,12 +29,15 @@
   gap: 6px;
   min-width: 0;
   height: var(--field-h, 22px);
+  /* Match the inner height of the adjacent two-border segmented control,
+     also when the display rounds a border to a fractional CSS pixel. */
+  border-top: 1px solid transparent;
   border-bottom: 1px solid var(--line-strong);
   color: var(--quiet);
   transition: border-color 160ms ease;
 }
 .pick-search:focus-within {
-  border-color: var(--ink);
+  border-bottom-color: var(--ink);
 }
 .pick-search input {
   flex: 1;
