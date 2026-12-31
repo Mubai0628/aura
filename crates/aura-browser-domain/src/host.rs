@@ -160,6 +160,10 @@ pub struct BrowserHostCommandV1 {
     /// The host of the page when Core authorized the action (none: a blank or workspace page).
     /// An input action on a page that has since moved elsewhere is refused, not carried out.
     pub expected_host: Option<String>,
+    /// The top-level document present before the input was authorized. A missing binding on
+    /// a legacy write requires a fresh observation rather than permission to replay the write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_document_id: Option<String>,
     pub access: BrowserPageAccessV1,
     pub action: BrowserHostActionV1,
     /// How long Core waits for the result.

@@ -77,7 +77,8 @@ pub(crate) fn execute(
         catalog.snapshot()?
     };
     // Folders the index did not enter are read from disk, within a budget, as candidates.
-    let unindexed = catalog.read_unindexed(resolver, &request.root, true)?;
+    let unindexed =
+        catalog.search_unindexed(resolver, &request.root, request.path_glob.as_deref())?;
     entries.extend(unindexed.entries);
     let candidates = freeze_candidates_from(entries, request)?;
     stages

@@ -20,10 +20,10 @@ interface CollapsiblePaneResizerProps {
   label: string;
   maximum: number;
   minimum: number;
-  onCollapse: () => void;
+  onCollapse?: () => void;
   onDragStateChange?: (dragging: boolean) => void;
   onResize: (width: number) => void;
-  onResizeCommit: (width: number) => void;
+  onResizeCommit?: (width: number) => void;
   onTemporaryCollapseChange?: (collapsed: boolean) => void;
   width: number;
 }
@@ -63,10 +63,10 @@ export function CollapsiblePaneResizer({
       onDragStateChange?.(false);
       setPaneDragging(false);
       if (active.previewCollapsed) {
-        onCollapse();
+        onCollapse?.();
         onTemporaryCollapseChange?.(false);
       } else {
-        onResizeCommit(active.latestWidth);
+        onResizeCommit?.(active.latestWidth);
       }
     },
     [onCollapse, onDragStateChange, onResizeCommit, onTemporaryCollapseChange],
@@ -86,7 +86,7 @@ export function CollapsiblePaneResizer({
   }, [finishResize]);
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (disabled || event.button > 0 || drag.current) return;
     drag.current = {
       latestWidth: width,
       pointerId: event.pointerId,
@@ -115,14 +115,14 @@ export function CollapsiblePaneResizer({
       return;
     }
 
-    if (rawWidth <= minimum - COLLAPSE_OVERSHOOT_PX) {
+    if (onCollapse && rawWidth <= minimum - COLLAPSE_OVERSHOOT_PX) {
       active.previewCollapsed = true;
       setCollapseArmed(true);
       onTemporaryCollapseChange?.(true);
       return;
     }
 
-    setCollapseArmed(rawWidth < minimum);
+    setCollapseArmed(!!onCollapse && rawWidth < minimum);
     const nextWidth = bounded(rawWidth, minimum, maximum);
     active.latestWidth = nextWidth;
     onResize(nextWidth);
@@ -130,7 +130,7 @@ export function CollapsiblePaneResizer({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled) return;
-    if (event.key === 'Enter') {
+    if (onCollapse && event.key === 'Enter') {
       event.preventDefault();
       onCollapse();
       return;
@@ -145,7 +145,7 @@ export function CollapsiblePaneResizer({
     event.preventDefault();
     const nextWidth = bounded(next, minimum, maximum);
     onResize(nextWidth);
-    onResizeCommit(nextWidth);
+    onResizeCommit?.(nextWidth);
   };
 
   return (

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { App } from './App';
 import { installAppTestEnvironment, workspaceSessionProjection } from './app-test-fixtures';
+import { SIDEBAR_SCROLL_KEY } from './sidebar-expansion';
 
 installAppTestEnvironment();
 
@@ -78,5 +79,27 @@ describe('the workspaces opened in the sidebar', () => {
     unmount();
     render(<App />);
     expect(await screen.findByRole('button', { name: '另一个工作区的会话' })).toBeTruthy();
+  });
+
+  test('keeps the sidebar scroll position across Settings and restart', async () => {
+    twoWorkspaces();
+    const user = userEvent.setup();
+    const { unmount } = render(<App />);
+    const nav = await screen.findByRole('navigation', { name: '工作区和会话' });
+    nav.scrollTop = 420;
+    nav.dispatchEvent(new Event('scroll'));
+    expect(localStorage.getItem(SIDEBAR_SCROLL_KEY)).toBe('420');
+    await user.click(screen.getByRole('button', { name: '设置' }));
+    // Simulate Chromium resetting a detached element's scrollTop to 0 before cleanup runs.
+    nav.scrollTop = 0;
+    expect(await screen.findByRole('button', { name: '返回会话' })).toBeTruthy();
+    expect(localStorage.getItem(SIDEBAR_SCROLL_KEY)).toBe('420');
+    await user.click(screen.getByRole('button', { name: '返回会话' }));
+    const restoredNav = await screen.findByRole('navigation', { name: '工作区和会话' });
+    expect(restoredNav.scrollTop).toBe(420);
+    unmount();
+    render(<App />);
+    const restartedNav = await screen.findByRole('navigation', { name: '工作区和会话' });
+    expect(restartedNav.scrollTop).toBe(420);
   });
 });

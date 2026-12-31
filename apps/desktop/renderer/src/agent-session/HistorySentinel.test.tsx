@@ -128,3 +128,37 @@ test('a rejected request reports a retry instead of an unhandled failure', async
   await waitFor(() => expect(screen.getByRole('button')).toBeDefined());
   expect(load).toHaveBeenCalledTimes(1);
 });
+
+test('shows a loading status while fetching and re-arms on upward scroll when still intersecting', async () => {
+  let resolveFirst: ((value: boolean) => void) | undefined;
+  const load = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        resolveFirst = resolve;
+      }),
+  );
+  const view = renderSentinel('cursor-1', load);
+  const viewport = view.viewportRef.current!;
+  viewport.scrollTop = 200;
+  viewport.dispatchEvent(new Event('scroll'));
+  await approach(true);
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('status').textContent).toContain('正在加载更早的消息');
+  await act(async () => {
+    resolveFirst?.(true);
+  });
+  expect(screen.queryByText(/正在加载更早的消息/)).toBeNull();
+  // Cursor advances while sentinel remains intersecting (short page).
+  view.rerender(
+    <div ref={view.viewportRef} data-testid="viewport">
+      <HistorySentinel cursor="cursor-2" label="更早的消息" onLoad={load} root={view.viewportRef} />
+    </div>,
+  );
+  expect(load).toHaveBeenCalledTimes(1);
+  // Active upward scroll re-triggers loading for the new cursor.
+  await act(async () => {
+    viewport.scrollTop = 100;
+    viewport.dispatchEvent(new Event('scroll'));
+  });
+  expect(load).toHaveBeenCalledTimes(2);
+});

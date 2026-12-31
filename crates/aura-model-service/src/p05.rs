@@ -38,6 +38,7 @@ pub(crate) mod credential_preflight;
 pub(crate) mod discovery;
 mod failures;
 pub mod memory_embedding;
+pub mod memory_import;
 mod model_gateway;
 mod operation_recovery;
 use operation_recovery::cancel_interrupted_model_operations;

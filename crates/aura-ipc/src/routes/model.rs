@@ -353,6 +353,16 @@ pub(super) const ROUTES: &[RouteDescriptor] = &[
         None
     ),
     route!(
+        "models.provider.set_upload_limit",
+        Model,
+        Main,
+        TrustedRenderer,
+        "ModelProviderUploadLimitRequest",
+        "ModelProviderMutationResult",
+        CommandInvocation,
+        None
+    ),
+    route!(
         "models.provider.set_all_current_models_subagent_availability",
         Model,
         Main,
@@ -718,6 +728,16 @@ pub(super) const ROUTES: &[RouteDescriptor] = &[
         Core,
         AuthenticatedMain,
         "ModelProviderConnectionsRequest",
+        "ModelProviderMutationResult",
+        CommandInvocation,
+        None
+    ),
+    route!(
+        "models.provider.set_upload_limit",
+        Model,
+        Core,
+        AuthenticatedMain,
+        "ModelProviderUploadLimitRequest",
         "ModelProviderMutationResult",
         CommandInvocation,
         None

@@ -19,7 +19,7 @@ export interface Strand {
 }
 
 /** By tier. A ball's strongest lines are taut, so the few that count give a drag its feel. */
-const LOOSE = [1, 1, 1.6, 2, 2.5];
+const LOOSE = [1, 1, 1.65, 2.1, 2.6];
 const CELL = 128;
 
 /** The balls of a picture and the lines that pull on them, as a drag finds them. */

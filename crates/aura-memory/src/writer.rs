@@ -137,7 +137,11 @@ impl Vault {
                 .filter(|read| read.hash == file.hash)
                 .map(|read| crate::index::indexed_stamp(&read));
         }
-        refresh_cache(&mut state, &files, &[], &history);
+        if matches!(mode, WriteMode::Standing) {
+            refresh_cache_metadata_only(&mut state, &files, &history);
+        } else {
+            refresh_cache(&mut state, &files, &[], &history);
+        }
         Ok(files.into_iter().take(requested).map(|f| f.hash).collect())
     }
     pub fn validate_writes(&self, writes: &[MemoryWrite], actor: &WriteActor) -> MemoryResult<()> {
@@ -206,6 +210,16 @@ pub(crate) fn refresh_cache(
     history: &[MemoryHistory],
 ) {
     if state.index.update_files_and_history(files, removed, history).is_err() {
+        let _ = state.index.set_state("watcher_error:索引未能更新；请重建索引", None);
+    }
+}
+
+pub(crate) fn refresh_cache_metadata_only(
+    state: &mut VaultState,
+    files: &[IndexedFile],
+    history: &[MemoryHistory],
+) {
+    if state.index.update_files_and_history_metadata_only(files, history).is_err() {
         let _ = state.index.set_state("watcher_error:索引未能更新；请重建索引", None);
     }
 }

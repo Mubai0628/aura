@@ -40,11 +40,14 @@ pub(super) fn unknown_tool_feedback(
 }
 
 /// The one listed tool whose wire name matches a mistyped one up to its `__`: a model that copies
-/// the long suffix wrong still names the tool by the part before it.
+/// a suffixed wire name wrong — or attaches a stale suffix to a clean wire name — still names the
+/// tool by the part before `__`.
 fn same_first_part<'a>(listed: &[&'a str], wire: &str) -> Option<&'a str> {
     let (base, _) = wire.split_once("__")?;
-    let mut found =
-        listed.iter().copied().filter(|one| one.split_once("__").is_some_and(|(b, _)| b == base));
+    let mut found = listed
+        .iter()
+        .copied()
+        .filter(|one| one.split_once("__").map(|(b, _)| b).unwrap_or(one) == base);
     let one = found.next()?;
     found.next().is_none().then_some(one)
 }
@@ -122,5 +125,12 @@ mod tests {
         assert_eq!(super::same_first_part(&listed, "search__mcp_three"), None);
         assert_eq!(super::same_first_part(&listed, "fs_write__01m2dg020980080021an942003"), None);
         assert_eq!(super::same_first_part(&listed, "tools_search"), None);
+
+        // Clean wire names without a suffix also match when a model appends a stale `__<id>`.
+        let clean_listed = ["tools_search", "fs_read"];
+        assert_eq!(
+            super::same_first_part(&clean_listed, "tools_search__01m2dg020980080021an94200g5fay"),
+            Some("tools_search")
+        );
     }
 }

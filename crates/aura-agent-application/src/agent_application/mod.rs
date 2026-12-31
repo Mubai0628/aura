@@ -23,6 +23,9 @@ mod attachment_files;
 mod attachments;
 pub mod branch;
 mod browser_screenshot;
+mod changes;
+mod checkpoints;
+pub use aura_task_checkpoint::forget as forget_task_checkpoints;
 mod chrome_calls;
 mod collaboration;
 mod compaction;
@@ -41,16 +44,21 @@ mod history_memo;
 mod history_revision;
 mod hook_events;
 mod inbox;
+pub mod installer;
 mod late_writes;
 mod media_host;
 mod memory_embedding;
+pub mod memory_import;
+pub mod memory_maintenance;
 mod mentioned_files;
 mod model_store;
 mod permission_changes;
 mod provider;
 mod references;
 mod remediation;
+mod retry_status;
 mod submission;
+mod task_brief;
 mod team;
 mod tool_input;
 mod tools;
@@ -80,6 +88,7 @@ use std::{
 use tokio::sync::watch;
 
 pub struct AgentApplication {
+    pub installer: installer::ExitGate,
     pub execution: Arc<agent_execution::AgentExecution>,
     pub commands: Arc<command_execution::CommandExecution>,
     pub p05: P05Services,
@@ -100,6 +109,8 @@ pub struct AgentApplication {
     startup_interrupted: Mutex<Vec<aura_persistence_v2::agent::recovery::InterruptedTurn>>,
     _online_embedding: Arc<aura_model_service::p05::memory_embedding::ConfiguredOnlineEmbedding>,
     pub profile_maintenance: Arc<aura_agent_collaboration::maintenance::ProfileMaintenance>,
+    pub memory_maintenance: Arc<memory_maintenance::Maintenance>,
+    pub memory_import: memory_import::MemoryImportCoordinator,
     registry_cache: Mutex<BTreeMap<AgentRunId, tools::RegistryCache>>,
     recall_cache: context::preparation::recall::RecallCache,
     /// Sessions whose `session.started`/`session.resumed` Hooks ran in this process.
@@ -119,7 +130,13 @@ pub struct AgentApplication {
     #[cfg(any(test, feature = "test-hooks"))]
     probe_drive_panic: std::sync::atomic::AtomicBool,
 }
+static CORE_PROCESS_STARTED_AT: std::sync::OnceLock<UtcTimestamp> = std::sync::OnceLock::new();
+
 impl AgentApplication {
+    pub(super) fn core_process_started_at() -> UtcTimestamp {
+        *CORE_PROCESS_STARTED_AT.get_or_init(UtcTimestamp::now)
+    }
+
     /// The process-startup constructor.
     ///
     /// It runs the **one-time** startup responsibilities — the Agent recovery scan and the
@@ -271,6 +288,7 @@ impl AgentApplication {
         store: Arc<AgentStore>,
         supervisor: RunSupervisor,
     ) -> Self {
+        let _ = CORE_PROCESS_STARTED_AT.get_or_init(UtcTimestamp::now);
         let online_embedding = memory_embedding::configure(
             execution.journal.memory(),
             &p05,
@@ -296,6 +314,7 @@ impl AgentApplication {
             aura_agent_collaboration::maintenance::ProfileMaintenance::for_runtime(
                 execution.runtime,
             );
+        let memory_maintenance = memory_maintenance::Maintenance::for_runtime(execution.runtime);
         execution.browser.bind_settings(Arc::clone(&settings));
         Self {
             execution,
@@ -303,6 +322,7 @@ impl AgentApplication {
             p05,
             settings,
             gates: Default::default(),
+            installer: installer::ExitGate::default(),
             store,
             supervisor,
             expiry_timers: approval_expiry::ExpiryTimers::default(),
@@ -312,6 +332,8 @@ impl AgentApplication {
             startup_interrupted: Mutex::new(Vec::new()),
             _online_embedding: online_embedding,
             profile_maintenance,
+            memory_maintenance,
+            memory_import: memory_import::MemoryImportCoordinator::default(),
             registry_cache: Mutex::new(BTreeMap::new()),
             recall_cache: Default::default(),
             hook_sessions: Mutex::new(Default::default()),
@@ -357,20 +379,12 @@ impl AgentApplication {
         self: &Arc<Self>,
         run: AgentRunId,
     ) -> anyhow::Result<TurnTask> {
-        let journal = Arc::clone(&self.execution.journal);
-        self.store
-            .run_critical(
-                StoreStep::run(run, "agent.turn.load_blocking"),
-                StoreAccess::Read,
-                move || {
-                    let journal = journal.lock()?;
-                    Ok(turns::load(
-                        journal.database.connection(),
-                        turns::load_run(journal.database.connection(), run)?.turn_task_id,
-                    )?)
-                },
-            )
-            .await
+        Ok(self
+            .store
+            .read(StoreStep::run(run, "agent.turn.load_blocking"), move |db| {
+                turns::load(db, turns::load_run(db, run)?.turn_task_id)
+            })
+            .await?)
     }
 
     /// The session permission snapshot, frozen inside one bounded section.

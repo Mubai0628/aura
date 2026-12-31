@@ -35,14 +35,10 @@ pub(in crate::agent_application) async fn apply(
     let run_id = input.request.agent_run_id;
     let AuthorizedCheckpoint { record, skipped } = checkpoint;
     let applied = {
-        let journal = Arc::clone(&app.execution.journal);
         app.store
-            .run_critical(
+            .read_snapshot(
                 StoreStep::run(run_id, "agent.compaction.apply"),
-                StoreAccess::Read,
-                move || -> anyhow::Result<_> {
-                    let journal = journal.lock()?;
-                    let db = journal.database.connection();
+                move |db| -> anyhow::Result<_> {
                     let Some(record) = record else {
                         return Ok(None);
                     };

@@ -30,8 +30,12 @@ export interface Opened {
   entries: MenuEntry[];
 }
 
+type MenuProps = Pick<Opened, 'label' | 'entries'> & { onClose: () => void } & (
+    { x: number; y: number; anchor?: never } | { anchor: HTMLButtonElement; x?: never; y?: never }
+  );
+
 /** One open menu, in the top layer (see `useContextMenu`). */
-export function ContextMenu({ x, y, label, entries, onClose }: Opened & { onClose: () => void }) {
+export function ContextMenu({ x, y, anchor, label, entries, onClose }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   // Focus goes back where it was when the menu is left with Escape or used.
   const [origin] = useState(() =>
@@ -39,17 +43,19 @@ export function ContextMenu({ x, y, label, entries, onClose }: Opened & { onClos
   );
   const leave = useCallback(() => {
     onClose();
-    origin?.focus();
-  }, [onClose, origin]);
+    (anchor ?? origin)?.focus({ preventScroll: true });
+  }, [onClose, origin, anchor]);
 
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
     if (typeof menu.showPopover === 'function') menu.showPopover();
     else menu.removeAttribute('popover');
-    place(menu, x, y);
-    items(menu)[0]?.focus();
+    if (anchor) placeByButton(menu, anchor);
+    else place(menu, x, y);
+    items(menu)[0]?.focus({ preventScroll: true });
     const outside = (event: Event) => {
+      if (event.target instanceof Node && anchor?.contains(event.target)) return;
       if (!(event.target instanceof Node) || !menu.contains(event.target)) onClose();
     };
     const away = () => onClose();
@@ -65,7 +71,7 @@ export function ContextMenu({ x, y, label, entries, onClose }: Opened & { onClos
       window.removeEventListener('resize', away);
       window.removeEventListener('blur', away);
     };
-  }, [x, y, onClose]);
+  }, [x, y, anchor, onClose]);
 
   return (
     <MenuLevel menuRef={ref} label={label} entries={entries} leave={leave} onClose={onClose} />
@@ -73,6 +79,50 @@ export function ContextMenu({ x, y, label, entries, onClose }: Opened & { onClos
 }
 
 const EDGE = 8;
+
+function placeByButton(menu: HTMLElement, button: HTMLElement) {
+  const trigger = button.getBoundingClientRect();
+  const centerX = (trigger.left + trigger.right) / 2;
+  const centerY = (trigger.top + trigger.bottom) / 2;
+  const width = menu.offsetWidth;
+  const height = menu.offsetHeight;
+  const gap = 9;
+  const room = {
+    bottom: window.innerHeight - trigger.bottom,
+    top: trigger.top,
+    left: trigger.left,
+    right: window.innerWidth - trigger.right,
+  };
+  const margin = gap + EDGE;
+  const side =
+    room.bottom >= height + margin
+      ? 'bottom'
+      : room.top >= height + margin
+        ? 'top'
+        : room.left >= width + margin
+          ? 'left'
+          : room.right >= width + margin
+            ? 'right'
+            : room.top > room.bottom
+              ? 'top'
+              : 'bottom';
+  const vertical = side === 'top' || side === 'bottom';
+  const x = vertical
+    ? trigger.right - width
+    : side === 'left'
+      ? trigger.left - width - gap
+      : trigger.right + gap;
+  const y = !vertical
+    ? centerY - height / 2
+    : side === 'top'
+      ? trigger.top - height - gap
+      : trigger.bottom + gap;
+  place(menu, x, y);
+  const arrow = vertical ? centerX - menu.offsetLeft : centerY - menu.offsetTop;
+  const at = Math.max(12, Math.min(arrow, (vertical ? width : height) - 12));
+  menu.dataset.side = side;
+  menu.style.setProperty('--menu-pointer', at + 'px');
+}
 
 function place(menu: HTMLElement, x: number, y: number, anchor?: HTMLElement) {
   const bounds = menu.getBoundingClientRect();

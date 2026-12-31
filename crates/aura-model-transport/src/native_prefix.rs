@@ -4,9 +4,8 @@ use crate::{
 };
 use aura_domain_common::{ContentHash, EventId, ToolCallId, ToolId};
 use aura_model_domain::{
-    CHECKPOINT_INSTRUCTION_SERIALIZER_VERSION, CompiledInstructionEnvelope,
-    LogicalConversationItem, ModelAttachmentSnapshot, ModelExecutionSnapshot, ModelOutputFormat,
-    ProviderToolCallWireBinding, TaskStateUpdate,
+    CompiledInstructionEnvelope, LogicalConversationItem, ModelAttachmentSnapshot,
+    ModelExecutionSnapshot, ModelOutputFormat, ProviderToolCallWireBinding, TaskStateUpdate,
 };
 use aura_tool_contract::ToolSchemaSetSnapshotV1;
 use std::collections::BTreeMap;
@@ -16,7 +15,8 @@ pub struct NativePrefix<'a> {
     hash: ContentHash,
     attachments: BTreeMap<EventId, Vec<&'a ModelAttachmentSnapshot>>,
     bindings: BTreeMap<ToolCallId, &'a ProviderToolCallWireBinding>,
-    state_updates: std::iter::Peekable<std::slice::Iter<'a, TaskStateUpdate>>,
+    state_updates: std::borrow::Cow<'a, [TaskStateUpdate]>,
+    next_update: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -58,8 +58,11 @@ impl<'a> NativePrefix<'a> {
         for attachment in attachments {
             by_event.entry(attachment.source_event_id).or_default().push(attachment);
         }
+        let layout = crate::instruction_envelope_layout(envelope);
+        // TaskState is serialized after the conversation tail on all protocols, so the prefix
+        // preceding any historical assistant turn commits only to the stable instructions,
+        // historical background, tools, and prior conversation items.
         let hash = if let Some(replay) = &envelope.task_state_replay {
-            let layout = crate::instruction_envelope_layout(envelope);
             digest(&(
                 "aura.native_prefix.v3.responses_state",
                 envelope.serializer_version,
@@ -73,10 +76,11 @@ impl<'a> NativePrefix<'a> {
             ))?
         } else {
             digest(&(
-                "aura.native_prefix.v2",
-                CHECKPOINT_INSTRUCTION_SERIALIZER_VERSION,
+                "aura.native_prefix.v4.tail_state",
+                envelope.serializer_version,
                 domain,
-                &envelope.instruction_hash,
+                layout.stable,
+                layout.background,
                 tools,
                 output_format,
             ))?
@@ -89,9 +93,9 @@ impl<'a> NativePrefix<'a> {
             state_updates: envelope
                 .task_state_replay
                 .as_ref()
-                .map_or(&[][..], |replay| replay.updates.as_slice())
-                .iter()
-                .peekable(),
+                .map(|replay| crate::checkpoint_updates(Some(target), replay))
+                .unwrap_or_default(),
+            next_update: 0,
         })
     }
 
@@ -113,10 +117,11 @@ impl<'a> NativePrefix<'a> {
         let bindings: Vec<_> =
             calls.iter().map(|call| self.bindings.get(&call.tool_call_id)).collect();
         self.hash = digest(&(&self.hash, item, self.attachments.get(&event), bindings))?;
-        if self.state_updates.peek().is_some_and(|update| update.after == event)
-            && let Some(update) = self.state_updates.next()
+        if let Some(update) = self.state_updates.get(self.next_update)
+            && update.after == event
         {
             self.hash = digest(&(&self.hash, "developer", &update.content))?;
+            self.next_update += 1;
         }
         Ok(())
     }

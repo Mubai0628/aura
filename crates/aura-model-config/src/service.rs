@@ -1,9 +1,9 @@
 use std::{str::FromStr, sync::Arc};
 
-use crate::validation::{registry_from_document, registry_values};
 use crate::{
     ModelConfigError, endpoint_fingerprint, normalize_base_url, resolve_api_url,
     validate_model_registry,
+    validation::{registry_from_document, registry_values},
 };
 use aura_config::{
     ConfigModule, ConfigModuleBundleEntry, ConfigSource, PreparedConfigBundle, SettingsFacade,
@@ -456,13 +456,7 @@ impl ModelConfigService {
                 "validated Chat endpoint did not resolve output-token and instruction fields",
             ));
         }
-        let credential_binding_is_valid = match endpoint.auth_scheme {
-            EndpointAuthScheme::None => credential_binding.is_none(),
-            EndpointAuthScheme::OpenAiBearerApiKey | EndpointAuthScheme::AnthropicApiKey => {
-                credential_binding.is_some()
-            }
-        };
-        if !credential_binding_is_valid {
+        if credential_binding.is_some() != (endpoint.auth_scheme != EndpointAuthScheme::None) {
             return Err(ModelConfigError::InvalidExecutionCredentialBinding);
         }
         let (credential_id, credential_revision, credential_binding_fingerprint) =
@@ -501,6 +495,7 @@ impl ModelConfigService {
             model_config_revision: config.revision,
             runtime_effective_window_tokens: model.context.runtime_effective_window_tokens,
             historical_snapshot_max_tokens: model.context.summary_target_tokens(),
+            compaction_threshold_percent: model.context.compaction_threshold_percent,
             request_options: crate::request_options::resolve(
                 model,
                 endpoint.api_format,
@@ -513,6 +508,7 @@ impl ModelConfigService {
             context_snapshot_id,
             prompt_bundle_snapshot_id,
             endpoint_fingerprint: endpoint_fingerprint(endpoint)?,
+            upload_limit_bytes_per_minute: provider.upload_limit_bytes_per_minute(),
             created_at: aura_domain_common::UtcTimestamp::now(),
         })
     }

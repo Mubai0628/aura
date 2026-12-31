@@ -167,6 +167,7 @@ impl ModelNetworkExecutor for FakeNetwork {
         _request_plan: &ProviderRequestPlan,
         _attempt_id: TransportAttemptId,
         _client_request_id: NetworkRequestId,
+        _fresh_connection: bool,
     ) -> Result<TransportHttpResponse<Self::Body>, ModelTransportError> {
         let body = self
             .body
@@ -393,6 +394,7 @@ fn snapshot() -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions {
             effective_max_output_tokens: 128,
             temperature: None,
@@ -409,6 +411,8 @@ fn snapshot() -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: ContentHash::blake3(b"transport-binding-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     }
 }
@@ -455,6 +459,7 @@ async fn execute(name: &str) -> (TransportRunTerminal, MemoryStore, ModelStepId)
             initial_compatibility_overrides: BTreeSet::new(),
             cancellation: &ModelCancellationToken::default(),
             events: &events,
+            retry_observer: None,
         })
         .await
         .expect("transport execution");

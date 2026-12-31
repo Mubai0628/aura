@@ -71,7 +71,7 @@ fn typed_params<T: DeserializeOwned>(request: &JsonRpcRequest) -> Option<T> {
 /// How many read-only handlers may run at once.
 pub(crate) const MAX_CONCURRENT_READ_ONLY: usize = 8;
 /// How many read-only handlers may wait for a lane.
-pub(crate) const MAX_QUEUED_READ_ONLY: usize = 32;
+pub(crate) const MAX_QUEUED_READ_ONLY: usize = 64;
 /// How many ordered handlers may wait behind the one that is running.
 pub const MAX_QUEUED_SERIAL: usize = 32;
 /// How many session-bound write handlers may run at once, across all sessions.

@@ -179,6 +179,67 @@ export function attachmentDrafts(
   });
 }
 
+/** Rich attachment preview carried through sending and flight so thumbnails and cards render from frame 0. */
+export type SendingAttachmentPreview =
+  | { id: string; kind: 'image'; name: string; src?: string | undefined }
+  | { id: string; kind: 'file'; name: string; bytes: number };
+
+/** Builds previews matching the landed `MessageAttachments` cards from composer items and captured drafts. */
+export function sendingAttachmentPreviews(
+  attachments: readonly ComposerAttachment[],
+  extraDrafts: readonly AgentAttachmentDraft[] = [],
+): SendingAttachmentPreview[] {
+  const fromComposer: SendingAttachmentPreview[] = attachments.map((attachment) =>
+    attachment.kind === 'image'
+      ? {
+          id: attachment.id,
+          kind: 'image',
+          name: attachment.name,
+          src: `data:${attachment.mediaType};base64,${attachment.dataBase64}`,
+        }
+      : {
+          id: attachment.id,
+          kind: 'file',
+          name: attachment.name,
+          bytes: attachment.bytes,
+        },
+  );
+  const fromDrafts = extraDrafts.flatMap<SendingAttachmentPreview>((draft, index) => {
+    if (draft.kind === 'image') {
+      return [
+        {
+          id: `draft-${index}-${draft.name}`,
+          kind: 'image',
+          name: draft.name,
+          src: `data:${draft.media_type};base64,${draft.data_base64}`,
+        },
+      ];
+    }
+    if (draft.kind === 'text' || draft.kind === 'capture') {
+      return [
+        {
+          id: `draft-${index}-${draft.name}`,
+          kind: 'file',
+          name: draft.name,
+          bytes: new TextEncoder().encode(draft.text).length,
+        },
+      ];
+    }
+    if (draft.kind === 'file') {
+      return [
+        {
+          id: `draft-${index}-${draft.path}`,
+          kind: 'file',
+          name: draft.path.split(/[\\/]/u).at(-1) ?? draft.path,
+          bytes: 0,
+        },
+      ];
+    }
+    return [];
+  });
+  return [...fromComposer, ...fromDrafts];
+}
+
 /** The kinds of file a card's icon tells apart, each with its own colour. */
 export type FileKind =
   | 'pdf'

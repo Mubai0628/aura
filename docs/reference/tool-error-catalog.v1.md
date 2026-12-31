@@ -99,6 +99,7 @@
 | `tool.resource.http_request_invalid` | `validation` | `renderer_and_model_safe` | `never` | `tool_resource_http_request_invalid` | `resource_claim_resolution_failed` |
 | `tool.resource.identity_resolution_failed` | `validation` | `renderer_and_model_safe` | `never` | `tool_resource_identity_resolution_failed` | `resource_claim_resolution_failed` |
 | `tool.resource.lock_key_invalid` | `validation` | `renderer_and_model_safe` | `never` | `tool_resource_lock_key_invalid` | `resource_claim_resolution_failed` |
+| `tool.resource.prior_effect` | `validation` | `renderer_and_model_safe` | `never` | `tool_resource_prior_effect` | `resource_claim_resolution_failed` |
 | `tool.resource.resolver_unavailable` | `validation` | `renderer_and_model_safe` | `never` | `tool_resource_resolver_unavailable` | `resource_claim_resolution_failed` |
 | `tool.resource.scope_resolution_failed` | `validation` | `renderer_and_model_safe` | `never` | `tool_resource_scope_resolution_failed` | `resource_claim_resolution_failed` |
 | `tool.resource.selector_missing` | `validation` | `renderer_and_model_safe` | `never` | `tool_resource_selector_missing` | `resource_claim_resolution_failed` |

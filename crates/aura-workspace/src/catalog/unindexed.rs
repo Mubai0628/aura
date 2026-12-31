@@ -32,7 +32,16 @@ impl PathCatalog {
         directory: &WorkspacePath,
         recursive: bool,
     ) -> Result<UnindexedListing, WorkspaceError> {
-        self.read_unindexed_within(resolver, directory, recursive, MAX_ENTRIES)
+        self.read_unindexed_within(resolver, directory, recursive, MAX_ENTRIES, None)
+    }
+
+    pub fn search_unindexed(
+        &self,
+        resolver: &SecurePathResolver,
+        directory: &WorkspacePath,
+        glob: Option<&str>,
+    ) -> Result<UnindexedListing, WorkspaceError> {
+        self.read_unindexed_within(resolver, directory, true, MAX_ENTRIES, glob)
     }
 
     pub(crate) fn read_unindexed_within(
@@ -41,6 +50,7 @@ impl PathCatalog {
         directory: &WorkspacePath,
         recursive: bool,
         budget: usize,
+        glob: Option<&str>,
     ) -> Result<UnindexedListing, WorkspaceError> {
         let mut queue = if self.build.unindexed(directory)? {
             VecDeque::from([directory.clone()])
@@ -50,6 +60,7 @@ impl PathCatalog {
             // A one-level lookup of an indexed folder holds its unindexed folders as entries.
             VecDeque::new()
         };
+        queue.retain(|folder| super::project_search_includes(folder, directory, glob));
         let mut listing = UnindexedListing::default();
         let started = Instant::now();
         while let Some(folder) = queue.pop_front() {
@@ -68,6 +79,10 @@ impl PathCatalog {
                     continue;
                 }
             };
+            let children: Vec<_> = children
+                .into_iter()
+                .filter(|c| super::project_search_includes(&c.path, directory, glob))
+                .collect();
             if children.len() > room {
                 listing.unfinished.push(folder);
             }

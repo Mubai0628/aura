@@ -31,6 +31,7 @@ fn expired_automatic_tag_is_a_validation_error_with_its_exact_filter_id() {
         .canvas_pull(
             owner,
             GraphPullRequest {
+                interacting: None,
                 session,
                 acknowledge_through: GraphCounter::new(0),
                 base_graph_revision: None,

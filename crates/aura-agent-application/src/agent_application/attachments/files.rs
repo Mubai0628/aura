@@ -9,9 +9,10 @@ pub(super) fn prepare(
     session: SessionId,
     command: CommandInvocationId,
     index: usize,
-    path: &str,
+    selection: (&str, Option<&aura_domain_common::ContentHash>),
     external: &external_grants::ExternalGrantService,
 ) -> anyhow::Result<(PreparedAttachment, Option<external_grants::AttachmentGrant>)> {
+    let (path, expected) = selection;
     let name = file_name(path).to_owned();
     anyhow::ensure!(
         std::path::Path::new(path).is_absolute(),
@@ -28,6 +29,9 @@ pub(super) fn prepare(
         .metadata()
         .map_err(|_| anyhow::anyhow!("agent.attachment_unreadable: 无法读取「{name}」。"))?
         .len();
+    if let Some(expected) = expected {
+        check_selection(file.file_mut(), byte_length, expected)?;
+    }
     let listing = super::zip_listing::listing(path, file.file_mut());
     if let Some(resolver) = resolver {
         resolver.verify_root_identity()?;
@@ -79,6 +83,31 @@ pub(super) fn prepare(
     ))
 }
 
+/// Hash the same verified handle that will be classified. A rename after the
+/// desktop checked the path cannot redirect a retry to different bytes.
+fn check_selection(
+    reader: &mut (impl std::io::Read + std::io::Seek),
+    byte_length: u64,
+    expected: &aura_domain_common::ContentHash,
+) -> anyhow::Result<()> {
+    use aura_agent_domain::MAX_ATTACHED_BYTES;
+    use std::io::Read;
+    const CHANGED: &str = "agent.attachment_changed: 文件已变化或无法核对内容，请重新选择后发送。";
+    anyhow::ensure!(byte_length <= MAX_ATTACHED_BYTES, CHANGED);
+    let mut bytes = Vec::with_capacity(byte_length as usize);
+    reader
+        .take(MAX_ATTACHED_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| anyhow::anyhow!(CHANGED))?;
+    reader.rewind().map_err(|_| anyhow::anyhow!(CHANGED))?;
+    anyhow::ensure!(
+        bytes.len() as u64 == byte_length
+            && aura_domain_common::ContentHash::sha256(&bytes) == *expected,
+        CHANGED
+    );
+    Ok(())
+}
+
 /// A chosen file that could not be opened, as the composer shows it: the reason in the user's
 /// words, never the system's own (English) error text.
 fn unopened(name: &str, error: &std::io::Error) -> anyhow::Error {
@@ -98,6 +127,19 @@ fn unopened(name: &str, error: &std::io::Error) -> anyhow::Error {
 #[cfg(test)]
 mod tests {
     use super::unopened;
+
+    #[test]
+    fn selected_link_checks_the_actual_reader_before_admission_and_rewinds_for_listing() {
+        let mut source = std::io::Cursor::new(b"abc");
+        let expected = aura_domain_common::ContentHash::sha256(b"abc");
+        super::check_selection(&mut source, 3, &expected).expect("unchanged selected file");
+        assert_eq!(source.position(), 0);
+        let changed = super::check_selection(&mut std::io::Cursor::new(b"abd"), 3, &expected)
+            .expect_err("changed attached file");
+        assert!(changed.to_string().contains("agent.attachment_changed"));
+        assert!(super::check_selection(&mut source, 2, &expected).is_err());
+        assert!(super::check_selection(&mut source, u64::MAX, &expected).is_err());
+    }
     use std::io::{Error, ErrorKind};
 
     /// The composer shows Core's sentence as it is, so the system's own

@@ -68,6 +68,18 @@ const FILES: &[(&str, &str)] = &[
             "../../../../resources/skills/write-aura-plugin/examples/fake-chat/plugin/service/main.py"
         ),
     ),
+    (
+        "write-aura-skill/SKILL.md",
+        include_str!("../../../../resources/skills/write-aura-skill/SKILL.md"),
+    ),
+    (
+        "write-aura-mcp/SKILL.md",
+        include_str!("../../../../resources/skills/write-aura-mcp/SKILL.md"),
+    ),
+    (
+        "write-aura-hook/SKILL.md",
+        include_str!("../../../../resources/skills/write-aura-hook/SKILL.md"),
+    ),
 ];
 
 /// A start's early reading and its runtime may both list at once; one writes at a time.

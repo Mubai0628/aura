@@ -72,7 +72,7 @@ mod process_children;
 // The model's deletions go to the Recycle Bin, never for good.
 mod recycle;
 pub use process_children::child_process_identities;
-pub use recycle::{RecycleOutcome, move_to_recycle_bin};
+pub use recycle::{RecycleOutcome, move_to_recycle_bin, suppress_recycle_error_dialogs};
 mod security;
 mod system_cmd;
 mod system_path;
@@ -191,9 +191,11 @@ pub use private_folder::{
 #[cfg(feature = "restricted-user-runtime")]
 pub use process::process_account_sid;
 pub use process::{
-    ProcessIdentity, ProcessWorkingSet, RetainedProcess, current_process_thread_count,
-    current_process_working_set, named_pipe_client_identity, named_pipe_server_identity,
-    retain_process, snapshot_process, validate_named_pipe_client, validate_named_pipe_server,
+    ProcessIdentity, ProcessWorkingSet, RetainedProcess, RunningProcessInfo,
+    current_process_thread_count, current_process_working_set, named_pipe_client_identity,
+    named_pipe_server_identity, retain_process, running_process_creation_time,
+    running_process_info, snapshot_process, terminate_process_if_matches,
+    validate_named_pipe_client, validate_named_pipe_server,
 };
 pub use release_trust::{
     AuthenticatedActiveCoreIdentity, authenticate_active_core_identity,

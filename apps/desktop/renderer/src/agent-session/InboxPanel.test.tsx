@@ -1,8 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { AgentInboxProjection, AgentPendingMessage } from '@aura/contracts/generated';
 import { InboxPanel } from './InboxPanel';
+import { endSending, resetSendingForTests, startSending } from './sending';
 
 // A message sent while a task runs waits in the queue; there it can be
 // appended to the running task at once, edited or deleted.
@@ -25,7 +26,10 @@ beforeEach(() => {
     value: { v1: { mutateAgentInbox: mutate } },
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetSendingForTests();
+});
 
 const item = (text: string) => screen.getByText(text).closest('li') as HTMLElement;
 
@@ -196,4 +200,34 @@ test('queued messages name their buttons and open in place to read', async () =>
   );
   await user.click(first);
   expect(first.closest('li')?.querySelector('.agent-inbox-full')).toBeNull();
+});
+
+test('suppresses transient idle inbox matching an active send, reveals once ended or paused', () => {
+  const transient = inbox([message('t1', '刚发的消息')]);
+  const { rerender } = render(
+    <InboxPanel inbox={transient} activeTurn={undefined} onChanged={vi.fn()} />,
+  );
+  expect(screen.getByRole('region', { name: '消息队列' })).toBeTruthy();
+
+  act(() => {
+    startSending('ses_1', { text: '刚发的消息', files: [] });
+  });
+  expect(screen.queryByRole('region', { name: '消息队列' })).toBeNull();
+
+  rerender(
+    <InboxPanel
+      inbox={{ ...transient, paused: true, pause_reason: 'agent.store_busy' }}
+      activeTurn={undefined}
+      onChanged={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('region', { name: '消息队列' })).toBeTruthy();
+
+  rerender(<InboxPanel inbox={transient} activeTurn={undefined} onChanged={vi.fn()} />);
+  expect(screen.queryByRole('region', { name: '消息队列' })).toBeNull();
+
+  act(() => {
+    endSending('ses_1');
+  });
+  expect(screen.getByRole('region', { name: '消息队列' })).toBeTruthy();
 });

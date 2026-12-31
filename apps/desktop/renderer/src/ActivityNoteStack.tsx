@@ -101,9 +101,7 @@ export function ActivityNoteStack({
 }: ActivityNoteStackProps) {
   const activityRef = useRef<HTMLElement>(null);
   const entryRef = useRef<HTMLButtonElement>(null);
-  const [display, setDisplay] = useState<'full' | 'compact'>(() =>
-    combinedSidebarWidthRatio >= MAX_COMBINED_SIDEBAR_WIDTH_RATIO ? 'compact' : 'full',
-  );
+  const [display, setDisplay] = useState<'full' | 'compact'>();
   const [cardWidth, setCardWidth] = useState(FULL_CARD_MAX_WIDTH);
   const [expanded, setExpanded] = useState(false);
   /** Set while the card is closing, so the re-rendered entry takes the focus. */
@@ -120,14 +118,20 @@ export function ActivityNoteStack({
   // from the actual window, never padded with placeholder activity.
   const liveCard = episode !== undefined;
 
+  // The keyed conversation owns the viewport. Its ref is attached after the card's
+  // layout effects, so wait for the mount before deciding whether to fetch details.
   useEffect(() => {
     if (!liveCard) return;
     const viewport = viewportRef.current;
     const conversationColumn = conversationColumnRef.current;
-    if (viewport === null || conversationColumn === null) return;
     const updateVisibility = () => {
-      const viewportRect = viewport.getBoundingClientRect();
-      if (viewportRect.width <= 0) return;
+      const viewportRect = viewport?.getBoundingClientRect();
+      if (!viewportRect || !conversationColumn || viewportRect.width <= 0) {
+        setDisplay(
+          combinedSidebarWidthRatio >= MAX_COMBINED_SIDEBAR_WIDTH_RATIO ? 'compact' : 'full',
+        );
+        return;
+      }
       // The conversation column is centered between both sidebars, so the space
       // right of it already accounts for the left sidebar, the right panel and
       // any card the panel itself occupies.
@@ -147,6 +151,7 @@ export function ActivityNoteStack({
       setCardWidth(FULL_CARD_MAX_WIDTH);
     };
     updateVisibility();
+    if (!viewport || !conversationColumn) return;
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', updateVisibility);
       return () => window.removeEventListener('resize', updateVisibility);
@@ -338,7 +343,7 @@ export function ActivityNoteStack({
       {error ? <p role="alert">{error}</p> : null}
     </div>
   );
-  const collapsed = display === 'compact' && !expanded;
+  const collapsed = display !== 'full' && !expanded;
   const progress = todoProgress(taskList);
   const entry =
     display === 'compact' && !expanded ? (
@@ -392,6 +397,7 @@ export function ActivityNoteStack({
         {summary ? (
           <ActivitySummary
             {...summary}
+            shown={!collapsed}
             computer={computer}
             agents={agents}
             goal={goal}

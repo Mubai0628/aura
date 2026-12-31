@@ -5,7 +5,12 @@ import type {
   ReasoningEffort,
 } from '@aura/contracts/generated';
 import { useState } from 'react';
-import { profileFieldIssues, type ProfileField } from '../model-profile-fields';
+import {
+  DEFAULT_COMPACTION_THRESHOLD_PERCENT,
+  maxOutputTokensForWindow,
+  profileFieldIssues,
+  type ProfileField,
+} from '../model-profile-fields';
 import type { NotificationInput } from '../notification-center-store';
 import { modelFailureText } from '../provider-connection/model-failure-words';
 import { levelToSend } from '../reasoning-effort';
@@ -52,6 +57,9 @@ export function useModelProfile({
   const contextWindow = contextEdit ?? effectiveWindow ?? '';
   const [maxOutputTokens, setMaxOutputTokens] = useState<number | ''>(
     profile?.request_defaults.max_output_tokens ?? '',
+  );
+  const [compactionThresholdPercent, setCompactionThresholdPercent] = useState<number | ''>(
+    profile?.context.compaction_threshold_percent ?? DEFAULT_COMPACTION_THRESHOLD_PERCENT,
   );
   const [historicalTokens, setHistoricalTokens] = useState(
     profile?.context.historical_snapshot_max_tokens ?? 1024,
@@ -115,6 +123,7 @@ export function useModelProfile({
     enabled,
     summaryMode,
     historicalTokens,
+    compactionThresholdPercent,
     maxOutputTokens,
     temperature,
     topP,
@@ -131,9 +140,14 @@ export function useModelProfile({
   const [edited, setEdited] = useState<ReadonlySet<ProfileField>>(() => new Set());
   const markEdited = (field: ProfileField) =>
     setEdited((current) => (current.has(field) ? current : new Set(current).add(field)));
+  const resolvedWindow =
+    typeof contextWindow === 'number' && contextWindow > 0 ? contextWindow : (effectiveWindow ?? 0);
+  const maxOutputLimit = resolvedWindow > 0 ? maxOutputTokensForWindow(resolvedWindow) : undefined;
   const issues = profileFieldIssues({
+    compactionThresholdPercent,
     contextWindow,
     displayName,
+    effectiveWindow,
     historicalTokens: summaryMode === 'auto' ? suggestedTokens : historicalTokens,
     maxOutputTokens,
     providerModelName,
@@ -155,74 +169,135 @@ export function useModelProfile({
     const changedWindow =
       profile !== undefined && contextEdit !== undefined && contextEdit !== effectiveWindow;
     const windowOnly = changedWindow && !fieldsChanged;
-    const result = windowOnly
-      ? undefined
-      : profile === undefined
-        ? await window.aura.v1.createModelProfile({
-            expected_revision: settings.models_revision,
-            input: {
-              context_window_tokens: contextWindow === '' ? null : contextWindow,
-              display_name: displayName,
-              endpoint_id: endpoint.id,
-              notes: notes === '' ? null : notes,
-              provider_model_name: providerModelName,
-            },
-          })
-        : await window.aura.v1.updateModelProfile({
-            display_name: displayName,
-            enabled,
-            expected_revision: settings.models_revision,
-            summary_length_mode: summaryMode,
-            historical_snapshot_max_tokens: summaryMode === 'auto' ? 1024 : historicalTokens,
-            model_profile_id: profile.id,
-            notes: notes === '' ? null : notes,
-            request_defaults: {
-              chat_instruction_role: profile.request_defaults.chat_instruction_role ?? null,
-              chat_output_token_field: profile.request_defaults.chat_output_token_field ?? null,
-              max_output_tokens: maxOutputTokens === '' ? null : maxOutputTokens,
-              temperature: temperature === '' ? null : temperature,
-              top_p: topP === '' ? null : topP,
-              reasoning_effort: reasoningEffort,
-              ...(ownList === null ? {} : { reasoning_efforts: ownList }),
-              image_input: imageInput,
-              allow_speed_modes: allowSpeed,
-              // A mode the profile named before each turn chose its own goes with the save.
-              speed_mode: null,
-            },
-          });
-    if (result && !result.ok) {
-      setBusy(false);
-      notifyFailure(onNotify, '模型配置未保存', result.error);
-      return false;
-    }
-    let revision = result?.value.revision ?? settings.models_revision;
-    if (changedWindow) {
+    const targetWindow =
+      changedWindow && profile !== undefined
+        ? contextEdit === ''
+          ? (profile.context.catalog_window_tokens ?? 128_000)
+          : contextEdit
+        : (effectiveWindow ?? 0);
+    const growWindowFirst =
+      changedWindow &&
+      fieldsChanged &&
+      targetWindow > (effectiveWindow ?? 0) &&
+      typeof maxOutputTokens === 'number' &&
+      maxOutputTokens > maxOutputTokensForWindow(effectiveWindow ?? 0);
+
+    const writeWindow = async (expectedRevision: string) => {
+      if (!changedWindow || profile === undefined)
+        return { ok: true as const, revision: expectedRevision };
       const written =
         contextEdit === ''
           ? await window.aura.v1.clearModelContextWindowOverride({
-              expected_revision: revision,
+              expected_revision: expectedRevision,
               model_profile_id: profile.id,
             })
           : await window.aura.v1.correctModelContextWindow({
-              expected_revision: revision,
+              expected_revision: expectedRevision,
               model_profile_id: profile.id,
               window_tokens: contextEdit,
             });
       if (!written.ok) {
+        return { ok: false as const, error: written.error };
+      }
+      return { ok: true as const, revision: written.value.revision };
+    };
+
+    const writeProfile = async (expectedRevision: string) => {
+      if (windowOnly) return { ok: true as const, revision: expectedRevision, value: undefined };
+      const result =
+        profile === undefined
+          ? await window.aura.v1.createModelProfile({
+              expected_revision: expectedRevision,
+              input: {
+                context_window_tokens: contextWindow === '' ? null : contextWindow,
+                display_name: displayName,
+                endpoint_id: endpoint.id,
+                notes: notes === '' ? null : notes,
+                provider_model_name: providerModelName,
+              },
+            })
+          : await window.aura.v1.updateModelProfile({
+              compaction_threshold_percent:
+                compactionThresholdPercent === ''
+                  ? DEFAULT_COMPACTION_THRESHOLD_PERCENT
+                  : compactionThresholdPercent,
+              display_name: displayName,
+              enabled,
+              expected_revision: expectedRevision,
+              summary_length_mode: summaryMode,
+              historical_snapshot_max_tokens: summaryMode === 'auto' ? 1024 : historicalTokens,
+              model_profile_id: profile.id,
+              notes: notes === '' ? null : notes,
+              request_defaults: {
+                chat_instruction_role: profile.request_defaults.chat_instruction_role ?? null,
+                chat_output_token_field: profile.request_defaults.chat_output_token_field ?? null,
+                max_output_tokens: maxOutputTokens === '' ? null : maxOutputTokens,
+                temperature: temperature === '' ? null : temperature,
+                top_p: topP === '' ? null : topP,
+                reasoning_effort: reasoningEffort,
+                ...(ownList === null ? {} : { reasoning_efforts: ownList }),
+                image_input: imageInput,
+                allow_speed_modes: allowSpeed,
+                // A mode the profile named before each turn chose its own goes with the save.
+                speed_mode: null,
+              },
+            });
+      if (!result.ok) {
+        return { ok: false as const, error: result.error };
+      }
+      return { ok: true as const, revision: result.value.revision, value: result.value.value };
+    };
+
+    let revision = settings.models_revision;
+    let savedValue = profile;
+    if (growWindowFirst) {
+      const win = await writeWindow(revision);
+      if (!win.ok) {
         setBusy(false);
         await onSaved();
         onNotify({
-          dedupeKey: `上下文窗口未保存:${written.error.code}`,
-          message: (windowOnly ? '' : '其他设置已保存。') + modelFailureText(written.error),
+          dedupeKey: `上下文窗口未保存:${win.error.code}`,
+          message: modelFailureText(win.error),
           title: '上下文窗口未保存',
           tone: 'danger',
         });
         return false;
       }
-      revision = written.value.revision;
+      revision = win.revision;
+      const prof = await writeProfile(revision);
+      if (!prof.ok) {
+        setBusy(false);
+        await onSaved();
+        notifyFailure(onNotify, '模型配置未保存', prof.error);
+        return false;
+      }
+      revision = prof.revision;
+      savedValue = prof.value ?? savedValue;
+    } else {
+      const prof = await writeProfile(revision);
+      if (!prof.ok) {
+        setBusy(false);
+        notifyFailure(onNotify, '模型配置未保存', prof.error);
+        return false;
+      }
+      revision = prof.revision;
+      savedValue = prof.value ?? savedValue;
+      const win = await writeWindow(revision);
+      if (!win.ok) {
+        setBusy(false);
+        await onSaved();
+        onNotify({
+          dedupeKey: `上下文窗口未保存:${win.error.code}`,
+          message: (windowOnly ? '' : '其他设置已保存。') + modelFailureText(win.error),
+          title: '上下文窗口未保存',
+          tone: 'danger',
+        });
+        return false;
+      }
+      revision = win.revision;
     }
     await onSaved();
-    const saved = result?.value.value ?? profile!;
+    const saved = savedValue!;
     setBusy(false);
     onNotify({
       dedupeKey: `model-profile-saved:${saved.id}:${revision}`,
@@ -265,6 +340,9 @@ export function useModelProfile({
     setContextEdit,
     maxOutputTokens,
     setMaxOutputTokens,
+    maxOutputLimit,
+    compactionThresholdPercent,
+    setCompactionThresholdPercent,
     historicalTokens,
     setHistoricalTokens,
     summaryMode,

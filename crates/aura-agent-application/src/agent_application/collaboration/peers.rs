@@ -83,19 +83,9 @@ impl AgentApplication {
                 let app = Arc::clone(self);
                 let directory = self
                     .store
-                    .run_critical(
-                        StoreStep::operation("peers.list"),
-                        StoreAccess::Read,
-                        move || {
-                            let journal = app.execution.journal.lock()?;
-                            app.peer_directory(
-                                journal.database.connection(),
-                                sender.session_id,
-                                workspace,
-                                &sessions,
-                            )
-                        },
-                    )
+                    .read_snapshot(StoreStep::operation("peers.list"), move |db| {
+                        app.peer_directory(db, sender.session_id, workspace, &sessions)
+                    })
                     .await?;
                 serde_json::to_value(directory)?
             }
@@ -345,12 +335,13 @@ fn delivery_view(
     include_result: bool,
 ) -> StoreResult<PeerDeliveryView> {
     use PeerDeliveryState as State;
+    let latest = peer_input::current_run(db, d)?;
     let mut view = PeerDeliveryView {
         delivery_id: d.id,
         kind: d.kind,
         source_session_id: d.sender.session_id,
         target_session_id: d.target,
-        target_run_id: d.target_run,
+        target_run_id: latest,
         state: State::Queued,
         reason: None,
         result: None,
@@ -358,8 +349,19 @@ fn delivery_view(
         next_source_cursor: None,
         source_catalog_issue: None,
     };
-    if let Some(run) = d.target_run {
-        let turn = turns::load(db, turns::load_run(db, run)?.turn_task_id)?;
+    if let Some(run) = latest {
+        let Some(loaded_run) = turns::try_load_run(db, run)? else {
+            view.target_run_id = None;
+            view.state = State::Unknown;
+            view.reason = Some("目标会话或轮次已删除。".into());
+            return Ok(view);
+        };
+        let Some(turn) = turns::try_load(db, loaded_run.turn_task_id)? else {
+            view.target_run_id = None;
+            view.state = State::Unknown;
+            view.reason = Some("目标会话或轮次已删除。".into());
+            return Ok(view);
+        };
         if turn.root_user_event_id != d.id || turn.session_id != d.target {
             return Err(Error::Conflict);
         }
@@ -404,8 +406,14 @@ pub(in crate::agent_application) fn unseen_results(
 ) -> StoreResult<Vec<AgentPeerResultNotice>> {
     let mut notices = Vec::new();
     for (requester, id) in dispatch::unseen_results(db)? {
+        if aura_persistence_v2::workspace::session(db, requester)?.is_none() {
+            continue;
+        }
         let Some(d) = dispatch::load(db, id)? else { continue };
         let view = delivery_view(db, &d, false)?;
+        if view.target_run_id.is_none() {
+            continue;
+        }
         let state = match view.state {
             PeerDeliveryState::Completed => AgentPeerResultState::Completed,
             PeerDeliveryState::Failed => AgentPeerResultState::Failed,

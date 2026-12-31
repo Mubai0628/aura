@@ -22,11 +22,12 @@ pub fn modules() -> Vec<SchemaModule> {
 }
 
 /// What a later version adds to a 0.1.9 store.
-pub const INDEXES: [&str; 4] = [
+pub const INDEXES: [&str; 5] = [
     "artifacts_by_object",
     "execution_results_by_receipt",
     "operation_artifact_links_by_artifact",
     "terminal_output_segments_by_artifact",
+    "tool_batches_session",
 ];
 
 /// Turns the current store at `database` into the store 0.1.9 would have written.

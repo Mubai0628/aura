@@ -112,6 +112,7 @@
         "tool.resource.http_request_invalid",
         "tool.resource.identity_resolution_failed",
         "tool.resource.lock_key_invalid",
+        "tool.resource.prior_effect",
         "tool.resource.resolver_unavailable",
         "tool.resource.scope_resolution_failed",
         "tool.resource.selector_missing",
@@ -264,8 +265,8 @@
       "items": {
         "$ref": "#/$defs/ToolErrorCatalogEntryV1"
       },
-      "maxItems": 153,
-      "minItems": 153,
+      "maxItems": 154,
+      "minItems": 154,
       "type": "array"
     }
   },

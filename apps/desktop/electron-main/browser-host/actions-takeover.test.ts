@@ -24,8 +24,8 @@ describe("the user's takeover of the model's page, as the model learns of it", (
       message: expect.stringContaining('browser.request_user'),
     });
     expect((await execute(deps, look)).outcome).toMatchObject({
-      outcome: 'completed',
-      result: { notice: expect.stringContaining('已接管') },
+      outcome: 'refused',
+      message: expect.stringContaining('已接管'),
     });
     expect(tools.methods()).not.toContain('Input.dispatchMouseEvent');
   });

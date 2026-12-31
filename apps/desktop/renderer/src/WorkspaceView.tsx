@@ -3,13 +3,14 @@ import type { useSecurityControl } from './security-control-store';
 import { RuntimeReadinessCard } from './RuntimeReadinessCard';
 import { ProjectionCompatibilityNotice } from './ProjectionCompatibilityNotice';
 import type { PermissionMode, PermissionModeTransition } from '@aura/contracts/generated';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { AppIcon } from './app-icons';
 import { CoreWaitingNotice } from './core-waiting';
 import type { SessionNavigationItem, WorkspaceNavigationItem } from './app-shell-types';
 import { otherConversations } from './composer-references/conversations';
 import { Conversation } from './agent-session/Conversation';
+import type { BranchMade } from './agent-session/branch';
 import { ActivityNoteStack } from './ActivityNoteStack';
 import { keepSidebarRatio } from './activity/sidebar-ratio';
 import { useAgentSession } from './agent-session/useAgentSession';
@@ -39,15 +40,19 @@ import { desktopState, useComputerControlling } from './computer/useComputerCont
 import './agent-session/agent-session.css';
 import { useModelProjectionError, useScopedModelProjection } from './model-projection-store';
 import type { NotificationInput } from './notification-center-store';
+import { continuationHeads } from './agent-session/turn-continuation';
 import { ResizableComposer } from './ResizableComposer';
 import { RightWorkspace } from './RightWorkspace';
 import { GoalDock } from './goal/GoalDock';
 import { TodoDock } from './todo/TodoDock';
 import { AgentToolActivityCard } from './AgentToolActivityCard';
 import { useUiSettings } from './ui-settings-store';
+import { DIVIDER_WIDTH } from './pane-slide';
+import { MIN_RIGHT_PANEL_WIDTH, readWorkspaceLayoutPreferences } from './ui-preferences';
 import { rightSidebarNeedsFullArea } from './workspace-layout-state';
 import { WorkspaceSplitPane } from './WorkspaceSplitPane';
 import { useToolShortcuts } from './right-workspace/useToolShortcuts';
+import { useWindowShortcuts } from './shortcuts/useShortcut';
 import { toolTabs, useToolTabs, type ToolKind } from './right-workspace/tool-tabs';
 import { FileLinkContext } from './files/file-links';
 import { carriedByName } from './files/carried-menu';
@@ -120,7 +125,13 @@ export function WorkspaceView({
   workspaces,
 }: WorkspaceViewProps) {
   const conversationViewportRef = useRef<HTMLDivElement>(null);
+  const [conversationViewport, setConversationViewport] = useState<HTMLDivElement | null>(null);
+  const attachConversationViewport = useCallback((node: HTMLDivElement | null) => {
+    conversationViewportRef.current = node;
+    setConversationViewport(node);
+  }, []);
   const conversationCanvasRef = useRef<HTMLDivElement>(null);
+  const [flightHost, setFlightHost] = useState<HTMLDivElement | null>(null);
   const conversationColumnRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   useComposerDockClearance(dockRef, conversationViewportRef);
@@ -139,7 +150,8 @@ export function WorkspaceView({
     [focusedSession, selectedSession.id],
   );
   /** The conversation's latest turn: when it ended, and what the 近期活动 card reads again on. */
-  const lastTurn = agent.projection?.turns.at(-1);
+  const fullTurns = agent.fullTurns ?? agent.projection?.turns;
+  const lastTurn = agent.latestTurn ?? agent.projection?.turns.at(-1);
   const [toolCompletion, setToolCompletion] = useState('');
   const latestInspection = useLatestInspection(agent.projection);
   const active = agent.projection?.active;
@@ -147,7 +159,20 @@ export function WorkspaceView({
   const [stopRequest, setStopRequest] = useState<{ run: string; waiting: boolean }>();
   /** The active run while its 停止 is under way; nothing once that run has ended. */
   const stopping = active && stopRequest?.run === active.run.agent_run_id ? stopRequest : undefined;
-  const [compactTools, setCompactTools] = useState(false);
+  const [compactTools, setCompactTools] = useState(() => {
+    if (typeof document === 'undefined') return false;
+    const existingMain = document.querySelector<HTMLElement>('.workspace-shell > .workspace-main');
+    let stageWidth = existingMain?.clientWidth ?? 0;
+    if (stageWidth <= 0) {
+      const rootWidth = document.documentElement.clientWidth;
+      if (rootWidth > 0) {
+        const prefs = readWorkspaceLayoutPreferences();
+        stageWidth = rootWidth - (prefs.leftPanelOpen ? prefs.leftPanelWidth + DIVIDER_WIDTH : 0);
+      }
+    }
+    if (stageWidth <= 0) return false;
+    return rightSidebarNeedsFullArea(false, stageWidth - MIN_RIGHT_PANEL_WIDTH - DIVIDER_WIDTH);
+  });
   const [combinedSidebarWidthRatio, setCombinedSidebarWidthRatio] = useState(0);
   const selectorRoute = useMemo(
     () =>
@@ -297,6 +322,17 @@ export function WorkspaceView({
   );
   const promptInspector = inspection?.projection;
   useToolShortcuts(openRightPanel);
+  useWindowShortcuts({
+    stopTask: () => {
+      if (active && !stopping?.waiting) void stop();
+    },
+    focusComposer: () => {
+      document.getElementById('aura-composer')?.focus();
+    },
+    openContextInspector: () => {
+      openLatest();
+    },
+  });
   // A link in the conversation ("查看终端") shows its tab in the sidebar, opening the sidebar.
   useEffect(
     () =>
@@ -308,29 +344,54 @@ export function WorkspaceView({
   // The review page can fill the main area while it is the sidebar's open tab; so can the browser
   // and the 多 Agent page.
   const [expandedPanel, setExpandedPanel] = useState<string>();
-  // A file outside the workspace a message carried, which the model names by its name.
-  const carried = useMemo(
-    // A turn read in part may not list its messages yet.
-    () =>
-      carriedByName(
-        (agent.projection?.turns ?? []).flatMap(
-          (turn) => (turn.user_messages as typeof turn.user_messages | undefined) ?? [],
+  // Keep FileLinkContext stable across 250ms polling and paging so InlineCode/VisibleLink never
+  // churn on every tick; look up attachments and zips lazily from the latest loaded turns.
+  const fullTurnsRef = useRef(fullTurns);
+  useLayoutEffect(() => {
+    fullTurnsRef.current = fullTurns;
+  }, [fullTurns]);
+  const carriedCacheRef = useRef<{
+    turns: typeof fullTurns;
+    named: Map<string, string>;
+  }>({ turns: undefined, named: new Map() });
+  const zipCacheRef = useRef<{
+    sessionId: string;
+    turns: typeof fullTurns;
+    finder: ((link: string) => Promise<string | undefined>) | undefined;
+  }>({ sessionId, turns: undefined, finder: undefined });
+  const attachmentNamed = useCallback((name: string) => {
+    const turns = fullTurnsRef.current;
+    if (carriedCacheRef.current.turns !== turns) {
+      carriedCacheRef.current = {
+        turns,
+        named: carriedByName(
+          (turns ?? []).flatMap(
+            (turn) => (turn.user_messages as typeof turn.user_messages | undefined) ?? [],
+          ),
         ),
-      ),
-    [agent.projection?.turns],
+      };
+    }
+    return carriedCacheRef.current.named.get(name);
+  }, []);
+  const zipEntryNamed = useCallback(
+    async (link: string) => {
+      const turns = fullTurnsRef.current;
+      if (zipCacheRef.current.sessionId !== sessionId || zipCacheRef.current.turns !== turns) {
+        const zips = carriedZips(
+          (turns ?? []).flatMap(
+            (turn) => (turn.user_messages as typeof turn.user_messages | undefined) ?? [],
+          ),
+        );
+        zipCacheRef.current = {
+          sessionId,
+          turns,
+          finder: zipEntryFinder(zips, sessionId),
+        };
+      }
+      return zipCacheRef.current.finder?.(link);
+    },
+    [sessionId],
   );
-  const attachmentNamed = useCallback((name: string) => carried.get(name), [carried]);
-  // A file inside a zip a message carried from outside the workspace.
-  const zips = useMemo(
-    () =>
-      carriedZips(
-        (agent.projection?.turns ?? []).flatMap(
-          (turn) => (turn.user_messages as typeof turn.user_messages | undefined) ?? [],
-        ),
-      ),
-    [agent.projection?.turns],
-  );
-  const zipEntryNamed = useMemo(() => zipEntryFinder(zips, sessionId), [zips, sessionId]);
   const fileLinks = useMemo(
     () => ({
       session: sessionId,
@@ -350,6 +411,24 @@ export function WorkspaceView({
   const handleResponsiveCandidateWidth = useCallback(
     (width: number) => setCompactTools((previous) => rightSidebarNeedsFullArea(previous, width)),
     [],
+  );
+  const handleConversationBranched = useCallback(
+    (made: BranchMade) => {
+      if (!onOpenSession) return;
+      void onOpenSession(made.session_id, false);
+      if (made.modelNotKept)
+        publishNotification({
+          dedupeKey: `branch-model:${made.session_id}`,
+          title: '分支没有沿用原来的模型',
+          message: BRANCH_MODEL_NOT_KEPT,
+          tone: 'warning',
+        });
+    },
+    [onOpenSession, publishNotification],
+  );
+  const handleConversationOpenSession = useCallback(
+    (id: string) => onOpenSession?.(id, true) ?? false,
+    [onOpenSession],
   );
 
   return (
@@ -419,9 +498,12 @@ export function WorkspaceView({
         <div
           className="conversation-canvas"
           inert={focusedMember !== undefined}
-          ref={conversationCanvasRef}
+          ref={(node) => {
+            conversationCanvasRef.current = node;
+            setFlightHost(node);
+          }}
         >
-          <div className="conversation-scroll" ref={conversationViewportRef}>
+          <div className="conversation-scroll" ref={attachConversationViewport}>
             {runtimeNotice === undefined ? null : (
               <div className={`runtime-notice notice-${runtimeNotice.tone}`} role="alert">
                 <AppIcon name="activity" />
@@ -450,28 +532,27 @@ export function WorkspaceView({
                     sessionId={selectedSession.id}
                     onToolCompleted={setToolCompletion}
                     projection={agent.projection}
+                    latestTurn={lastTurn}
                     loading={agent.loading}
                     error={agent.error}
                     viewportRef={conversationViewportRef}
+                    viewportElement={conversationViewport}
+                    flightHost={flightHost}
                     onChanged={agent.refresh}
+                    onWatchTurnMemory={demoMode ? undefined : agent.watchTurnMemory}
                     loadOlder={agent.loadOlder}
+                    loadNewer={agent.loadNewer}
+                    hasNewerTurns={agent.hasNewerTurns}
+                    newerCursor={agent.newerCursor}
+                    jumpToLatest={agent.jumpToLatest}
+                    totalTurnsCount={agent.totalTurnsCount}
+                    windowStart={agent.windowStart}
                     loadTurnOlder={agent.loadTurnOlder}
+                    dynamicallyLoadedSteps={agent.dynamicallyLoadedSteps}
+                    dynamicallyLoadedUsers={agent.dynamicallyLoadedUsers}
                     title={selectedSession.title}
-                    onBranched={
-                      onOpenSession && !demoMode
-                        ? (made) => {
-                            void onOpenSession(made.session_id, false);
-                            if (made.modelNotKept)
-                              publishNotification({
-                                dedupeKey: `branch-model:${made.session_id}`,
-                                title: '分支没有沿用原来的模型',
-                                message: BRANCH_MODEL_NOT_KEPT,
-                                tone: 'warning',
-                              });
-                          }
-                        : undefined
-                    }
-                    onOpenSession={onOpenSession ? (id) => onOpenSession(id, true) : undefined}
+                    onBranched={onOpenSession && !demoMode ? handleConversationBranched : undefined}
+                    onOpenSession={onOpenSession ? handleConversationOpenSession : undefined}
                   />
                 </StoppingRunContext.Provider>
               </FileLinkContext.Provider>
@@ -516,11 +597,11 @@ export function WorkspaceView({
               todo={
                 <TodoDock
                   sessionId={selectedSession.id}
-                  todo={agent.projection?.turns.at(-1)?.todo}
+                  todo={lastTurn?.todo}
                   running={lastTurn?.turn.state.state === 'running'}
                 />
               }
-              taskList={agent.projection?.turns.at(-1)?.todo}
+              taskList={lastTurn?.todo}
               summary={
                 workspaceId
                   ? {
@@ -649,9 +730,10 @@ export function WorkspaceView({
               ) : null}
               <ResizableComposer
                 key={`composer:${selectedSession.id}`}
-                lastTurn={lastTurn}
+                lastTurn={continuationHeads(fullTurns ?? []).size > 1 ? undefined : lastTurn}
                 sessionId={selectedSession.id}
                 activeTurn={active?.turn.turn_task_id}
+                latestTurnId={lastTurn?.turn.turn_task_id}
                 preparation={{
                   prepare: async () => selectedSession.id,
                   accepted: (id, text) => {

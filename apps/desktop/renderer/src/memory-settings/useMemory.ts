@@ -1,5 +1,5 @@
 import { userMessage } from '../agent-session/user-message';
-import { MemoryRequestFailed, failureOf, type MemoryFailure } from './memory-words';
+import { MemoryRequestFailed, codeOf, failureOf, type MemoryFailure } from './memory-words';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   MemoryDesktopSnapshot,
@@ -52,8 +52,12 @@ export function useMemory(coreReady: boolean, workspaceId: WorkspaceId | undefin
       const current = () =>
         !signal?.aborted && activeView.current === view && generation === vaultGeneration.current;
       try {
-        const snapshot = await call('memory.vaults.get', {
-          workspace_id: view.workspaceId ?? null,
+        const read = () => call('memory.vaults.get', { workspace_id: view.workspaceId ?? null });
+        // A cold index build can outlive the first read's budget. Rejoin it once for
+        // this view only. Mutations and authorization failures must never be retried.
+        const snapshot = await read().catch((cause: unknown) => {
+          if (!current() || codeOf(failureOf(cause)) !== 'memory.timeout') throw cause;
+          return read();
         });
         if (current()) setVaults({ view, snapshot });
       } catch (cause) {

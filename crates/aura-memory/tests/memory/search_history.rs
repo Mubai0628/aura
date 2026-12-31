@@ -2,7 +2,7 @@ use crate::support::actor;
 use aura_domain_common::WorkspaceId;
 use aura_memory::{
     MemoryDocument, MemoryMetadata, MemoryScope, MemoryService, MemoryStatus, MemoryWorkspace,
-    VaultRoots, render,
+    VaultRoots, WriteActor, render,
 };
 use serde_json::{Value, json};
 
@@ -14,8 +14,9 @@ fn explicit_history_search_only_references_verified_replacements() {
     std::fs::create_dir(&workspace.root).expect("workspace");
     let service =
         MemoryService::new(VaultRoots::new(temp.path().join("global"), temp.path().join("cache")));
+    let writer = WriteActor { session_id: Some(aura_domain_common::SessionId::new()), ..actor() };
     let invoke = |name: &str, args: Value| {
-        service.invoke(name, &args, &workspace, &actor()).expect("memory tool")
+        service.invoke(name, &args, &workspace, &writer).expect("memory tool")
     };
     let create = |path: &str, body: &str, supersedes_ids: Vec<Value>| {
         invoke(
@@ -33,12 +34,15 @@ fn explicit_history_search_only_references_verified_replacements() {
         vec![old["id"].clone()],
     );
     let find_old = || {
-        invoke("memory.search", json!({"scope":"project","query":"cobalt","include_inactive":true}))
-            ["hits"][0]
+        invoke("memory.search", json!({"scope":"project","queries":[{"fields":["body"],"query":"cobalt","status":"superseded"}]}))
+            ["results"][0]["hits"][0]
             .clone()
     };
-    let default = invoke("memory.search", json!({"scope":"project","query":"cobalt"}));
-    assert_eq!(default["hits"], json!([]));
+    let default = invoke(
+        "memory.search",
+        json!({"scope":"project","queries":[{"fields":["body"],"query":"cobalt"}]}),
+    );
+    assert_eq!(default["results"][0]["hits"], json!([]));
     let result = find_old();
     assert_eq!(result["metadata"]["status"], "superseded");
     assert_eq!(
@@ -48,9 +52,11 @@ fn explicit_history_search_only_references_verified_replacements() {
             "version":new["hash"], "status":"active"
         }])
     );
-    let active =
-        invoke("memory.search", json!({"scope":"project","query":"amber","include_inactive":true}));
-    assert!(active["hits"][0].get("superseded_by").is_none());
+    let active = invoke(
+        "memory.search",
+        json!({"scope":"project","queries":[{"fields":["body"],"query":"amber","status":"active"}]}),
+    );
+    assert!(active["results"][0]["hits"][0].get("superseded_by").is_none());
 
     let target = json!({"kind":"path","scope":"project","path":"rules/b.md"});
     invoke("memory.forget", json!({"scope":"project","targets":[{"kind":"id","id":new["id"]}]}));
@@ -97,15 +103,15 @@ fn a_historical_result_withholds_the_identity_of_a_sensitive_replacement() {
     let result = service
         .invoke_native(
             "memory.search",
-            &json!({"scope":"global","query":"mauve","include_inactive":true}),
+            &json!({"scope":"global","queries":[{"fields":["body"],"query":"mauve","status":"superseded"}]}),
             &workspace,
             &writer,
         )
         .expect("history search");
-    assert_eq!(result["incomplete"], false);
-    assert_eq!(result["hits"].as_array().expect("source matches").len(), 1);
-    assert_eq!(result["hits"][0]["path"], "old.md");
-    assert!(result["hits"][0].get("superseded_by").is_none());
-    assert_eq!(result["withheld_for_credentials"], 1);
+    assert_eq!(result["results"][0]["incomplete"], false);
+    assert_eq!(result["results"][0]["hits"].as_array().expect("source matches").len(), 1);
+    assert_eq!(result["results"][0]["hits"][0]["path"], "old.md");
+    assert!(result["results"][0]["hits"][0].get("superseded_by").is_none());
+    assert_eq!(result["results"][0]["withheld_for_credentials"], 1);
     assert!(!result.to_string().contains("revised.md"));
 }

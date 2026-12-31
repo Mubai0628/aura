@@ -18,6 +18,7 @@ pub use display::origin;
 pub(crate) use display::{
     carried_activity, carried_result, carried_text, carried_turn_ids, carried_view,
 };
+pub(super) use import::ensure_editable;
 pub use import::{BranchImport, FirstBatch, SourceSnapshot, begin, import};
 pub(crate) use model::context_prefix;
 pub use model::{ModelPrefix, carried_user_text, history_sequences, model_prefix};

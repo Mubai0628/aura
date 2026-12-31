@@ -78,3 +78,14 @@ fn too_many_files_are_refused() {
     }
     assert_eq!(scan_package(root.path()).expect_err("too many"), HookPackageError::TooLarge);
 }
+
+#[test]
+fn cumulative_size_over_limit_is_refused_before_buffering_everything() {
+    let root = package();
+    let chunk = 8 * 1024 * 1024;
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        let file = fs::File::create(root.path().join(name)).expect("file");
+        file.set_len(chunk).expect("len");
+    }
+    assert_eq!(scan_package(root.path()).expect_err("too large"), HookPackageError::TooLarge);
+}

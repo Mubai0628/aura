@@ -35,6 +35,14 @@ function keep(key: string, calls: ReadonlyMap<string, AgentToolActivityEntry>): 
   if (directories.size > REMEMBERED) directories.delete(directories.keys().next().value!);
 }
 
+function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) return false;
+  }
+  return true;
+}
+
 /** Fetch visible identities; terminal calls are stable. Scope includes the Core
  * instance. Unfinished calls refresh independently of streamed characters. `settled`: the
  * conversation's latest turn is over, so a call Core still has no record of never ran. */
@@ -50,15 +58,17 @@ export function useToolCallDirectory(
   const [directory, setDirectory] = useState<Directory>();
   useEffect(() => {
     if (!sessionId || !visible) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let calls = directories.get(key) ?? EMPTY;
     let pending = visible.split(',').filter((id) => !calls.get(id)?.summary.outcome);
+    if (!pending.length) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const missing = new Set<string>();
     const refresh = async () => {
       if (!pending.length) return;
       const unreadable = new Set<string>();
       const updated = new Map(calls);
+      let callsChanged = false;
       for (let index = 0; index < pending.length; index += 100) {
         const ids = pending.slice(index, index + 100);
         try {
@@ -70,11 +80,18 @@ export function useToolCallDirectory(
           });
           if (!alive) return;
           if (result.ok && result.value.session_id === sessionId) {
-            for (const entry of result.value.calls) updated.set(entry.summary.tool_call_id, entry);
+            for (const entry of result.value.calls) {
+              const id = entry.summary.tool_call_id;
+              const prev = updated.get(id);
+              if (!prev || JSON.stringify(prev) !== JSON.stringify(entry)) {
+                updated.set(id, entry);
+                callsChanged = true;
+              }
+            }
             for (const id of result.value.unreadable_call_ids ?? []) unreadable.add(id);
             const returned = new Set(result.value.calls.map((entry) => entry.summary.tool_call_id));
             for (const id of ids) {
-              if (!returned.has(id)) updated.delete(id);
+              if (!returned.has(id) && updated.delete(id)) callsChanged = true;
               if (returned.has(id) || unreadable.has(id)) missing.delete(id);
               else missing.add(id);
             }
@@ -85,13 +102,26 @@ export function useToolCallDirectory(
         }
         for (const id of ids) {
           unreadable.add(id);
-          updated.delete(id);
+          if (updated.delete(id)) callsChanged = true;
           missing.delete(id);
         }
       }
-      calls = updated;
-      keep(key, calls);
-      setDirectory({ key, calls, unreadable, missing: new Set(missing) });
+      if (callsChanged) {
+        calls = updated;
+        keep(key, calls);
+      }
+      const nextMissing = new Set(missing);
+      setDirectory((prev) => {
+        if (
+          prev?.key === key &&
+          prev.calls === calls &&
+          setsEqual(prev.unreadable, unreadable) &&
+          setsEqual(prev.missing, nextMissing)
+        ) {
+          return prev;
+        }
+        return { key, calls, unreadable, missing: nextMissing };
+      });
       pending = pending.filter(
         (id) =>
           unreadable.has(id) || (!calls.get(id)?.summary.outcome && !(settled && missing.has(id))),

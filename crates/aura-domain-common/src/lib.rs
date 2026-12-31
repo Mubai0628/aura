@@ -48,7 +48,7 @@ pub use id::{
 };
 pub use id::{
     CompletionReviewId, HookInvocationId, NaturalCompletionRecordId, NormalCompletionRecordId,
-    SourceReadReceiptId, TaskLineageRelationId, TodoItemId, UserQueryId,
+    SourceReadReceiptId, TaskBriefId, TaskLineageRelationId, TodoItemId, UserQueryId,
 };
 pub use nonce::SecretNonce;
 pub use revision::{ExpectedRevision, Revision, RevisionParseError, SessionSequence};

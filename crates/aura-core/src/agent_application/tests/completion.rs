@@ -9,10 +9,14 @@ mod memory_archive_watermark;
 mod memory_assist_recall;
 #[path = "memory_association/mod.rs"]
 mod memory_association;
+#[path = "memory_auto_organize.rs"]
+mod memory_auto_organize;
 #[path = "memory_conflict_recall.rs"]
 mod memory_conflict_recall;
 #[path = "memory_fixture.rs"]
 mod memory_fixture;
+#[path = "memory_maintenance_retry.rs"]
+mod memory_maintenance_retry;
 #[path = "memory_recall_answers.rs"]
 mod memory_recall_answers;
 #[path = "memory_recall_failure.rs"]
@@ -49,7 +53,8 @@ fn the_protocol_reminder_states_the_route_of_the_effective_mode() {
         let reminder = super::context::protocol_completion_reminder(mode, false);
         let text = reminder["instruction"].as_str().expect("reminder text");
         assert!(text.contains("stays active across turns"), "{mode:?}: {text}");
-        assert!(text.contains("normal.complete with the user-visible answer"), "{mode:?}: {text}");
+        assert!(text.contains("a complete final answer ends this single turn"), "{mode:?}: {text}");
+        assert!(text.contains("or you may call normal.complete explicitly"), "{mode:?}: {text}");
         assert!(!text.contains("a complete normal answer ends the turn"), "{mode:?}: {text}");
     }
     let plan_tool = super::context::protocol_completion_reminder(AgentTaskMode::Plan, false);
@@ -97,7 +102,7 @@ async fn a_normal_greeting_completes_from_its_own_final_response() {
     let request = greeting.first_request_body.as_deref().expect("one real model request");
     assert!(
         request.contains(
-            "a complete end of your response that carries the user-visible answer finishes the turn"
+            "A complete end of your response that carries the user-visible answer finishes the current turn"
         ),
         "the Normal request states that its own answer ends the turn"
     );
@@ -161,6 +166,22 @@ async fn reasoning_cut_off_at_the_output_limit_is_named_in_the_reminder() {
     );
     assert!(second.contains("ended without a usable final answer"), "{second}");
     assert!(matches!(greeting.state, TurnTaskState::Completed { .. }));
+}
+
+#[tokio::test]
+async fn repeated_empty_output_limit_steps_halt_after_three_steps() {
+    let greeting = greeting(provider_fixture::Scenario::ThinkingCutOffForever).await;
+    assert!(greeting.natural.is_empty(), "cut-off reasoning never completes a turn");
+    assert_eq!(greeting.requests, 3, "circuit breaker halts after 3 empty output-limit steps");
+    assert!(
+        matches!(
+            &greeting.state,
+            TurnTaskState::RecoveryRequired { reason }
+                if reason == "agent.output_limit_exhausted"
+        ),
+        "unexpected state: {:?}",
+        greeting.state
+    );
 }
 
 #[tokio::test]

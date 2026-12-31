@@ -8,6 +8,46 @@ use super::*;
 
 pub(super) const ROUTES: &[RouteDescriptor] = &[
     route!(
+        "storage.checkpoints.list",
+        Agent,
+        Main,
+        TrustedRenderer,
+        "CheckpointQuery",
+        "CheckpointReport",
+        ReadOnly,
+        None
+    ),
+    route!(
+        "storage.checkpoints.list",
+        Agent,
+        Core,
+        AuthenticatedMain,
+        "CheckpointQuery",
+        "CheckpointReport",
+        ReadOnly,
+        None
+    ),
+    route!(
+        "storage.checkpoints.apply",
+        Agent,
+        Main,
+        TrustedRenderer,
+        "CheckpointCommand",
+        "CheckpointResult",
+        CommandInvocation,
+        None
+    ),
+    route!(
+        "storage.checkpoints.apply",
+        Agent,
+        Core,
+        AuthenticatedMain,
+        "CheckpointCommand",
+        "CheckpointResult",
+        CommandInvocation,
+        None
+    ),
+    route!(
         "storage.overview",
         Agent,
         Main,

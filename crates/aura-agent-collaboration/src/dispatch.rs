@@ -178,7 +178,21 @@ pub fn receivers(db: &Connection) -> StoreResult<Vec<SessionId>> {
 
 /// Terminal deliveries whose requestor has not opened the result yet.
 pub fn unseen_results(db: &Connection) -> StoreResult<Vec<(SessionId, EventId)>> {
-    let mut stmt = db.prepare("SELECT c.source_session_id,d.id FROM agent_collaboration_deliveries d JOIN agent_collaboration_dispatches c USING(call_id) LEFT JOIN agent_collaboration_result_seen s ON s.delivery_id=d.id WHERE s.delivery_id IS NULL AND d.target_run_id IS NOT NULL ORDER BY d.rowid DESC LIMIT 64")?;
+    let mut stmt = db.prepare(
+        "SELECT c.source_session_id, d.id \
+         FROM agent_collaboration_deliveries d \
+         JOIN agent_collaboration_dispatches c USING(call_id) \
+         JOIN sessions src ON src.id = c.source_session_id \
+         LEFT JOIN agent_collaboration_result_seen s ON s.delivery_id = d.id \
+         WHERE s.delivery_id IS NULL \
+           AND d.target_run_id IS NOT NULL \
+           AND EXISTS ( \
+             SELECT 1 FROM agent_runs r \
+             JOIN turn_tasks t ON t.id = r.turn_task_id \
+             WHERE r.id = d.target_run_id \
+           ) \
+         ORDER BY d.rowid DESC LIMIT 64",
+    )?;
     stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
         .map(|row| {
             let (session, id) = row?;

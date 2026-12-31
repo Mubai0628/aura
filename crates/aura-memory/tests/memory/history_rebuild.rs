@@ -227,7 +227,9 @@ fn check_cache_upgrade(legacy_version: i32) {
     }
     if legacy_version < 6 {
         db.execute_batch(
-            "DROP INDEX memory_entries_standing; ALTER TABLE memory_entries DROP COLUMN standing;",
+            "DROP INDEX IF EXISTS memory_entries_high_priority_prefs;
+             DROP INDEX memory_entries_standing;
+             ALTER TABLE memory_entries DROP COLUMN standing;",
         )
         .expect("older caches did not index the standing property");
     }

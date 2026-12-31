@@ -1,6 +1,7 @@
 //! The setup program's and the uninstaller's windows: one window whose pages follow the work,
 //! drawn by `aura-pixel-window`. Quiet runs never come here.
 mod choose;
+mod coordinate;
 pub(crate) mod finish;
 pub mod pages;
 
@@ -14,6 +15,7 @@ use std::{
 use anyhow::Result;
 use aura_launcher::read_install_state;
 use aura_pixel_window::{Action, Page, PixelWindow, Progress, choose_folder};
+use aura_windows_platform::installer::reserve_installation;
 
 use crate::{
     data_choice::{self, DataChoice},
@@ -86,7 +88,7 @@ fn wait_until_closed(
         match host.running_in(root) {
             Ok(running) if running.is_empty() => return Ok(true),
             Ok(_) => {}
-            Err(_) => return Ok(true),
+            Err(error) => return Err(error.into()),
         }
         let mut asked = page.clone();
         if window.show(&mut asked)? != Action::Button("retry") {
@@ -121,14 +123,31 @@ pub fn install(host: &(dyn Host + Sync), program: &Path, outside: &dyn Outside) 
     let (mut window, chosen) = chosen;
     let plan = chosen.plan.clone();
     let shortcut = chosen.shortcut;
-    if !wait_until_closed(
-        &mut window,
-        host,
-        &plan.root,
-        &pages::running(pages::running_frame(&plan.kind, &version)),
-    )? {
-        return Ok(());
-    }
+    let guards = match reserve_installation(&plan.root).and_then(|guard| {
+        Ok((guard, chosen.move_to.as_ref().map(|r| reserve_installation(&r.to)).transpose()?))
+    }) {
+        Ok(guards) => guards,
+        Err(error) => {
+            return tell(
+                &mut window,
+                pages::failed(&plan.kind, &version, &error.to_string(), None),
+            );
+        }
+    };
+    let decision = match coordinate::negotiate(&mut window, host, &plan, &release, &mut archive) {
+        Ok(decision) => decision,
+        Err(error) => {
+            return tell(
+                &mut window,
+                pages::failed(&plan.kind, &version, &format!("{error:#}"), None),
+            );
+        }
+    };
+    let meeting = match decision {
+        coordinate::Decision::Later => return Ok(()),
+        coordinate::Decision::Closed => None,
+        coordinate::Decision::Approved(meeting) => Some(meeting),
+    };
     let options =
         Options { desktop_shortcut: plan.kind == Kind::Fresh && shortcut, while_running: false };
     let progress = Progress::default();
@@ -137,7 +156,7 @@ pub fn install(host: &(dyn Host + Sync), program: &Path, outside: &dyn Outside) 
         &working,
         |page| *page = pages::working(&plan.kind, &version, &progress.snapshot()),
         || {
-            install::install(
+            install::install_reserved(
                 host,
                 program,
                 &mut archive,
@@ -148,9 +167,11 @@ pub fn install(host: &(dyn Host + Sync), program: &Path, outside: &dyn Outside) 
                     progress.set_total(total);
                     progress.set_done(done);
                 },
+                meeting.as_deref(),
             )
         },
     );
+    drop(meeting);
     match result {
         Ok(()) => {
             let notes = match carry_out(&mut window, host, &plan.kind, &version, &chosen) {
@@ -162,6 +183,7 @@ pub fn install(host: &(dyn Host + Sync), program: &Path, outside: &dyn Outside) 
                     );
                 }
             };
+            drop(guards);
             finish::finish(&mut window, host, outside, (&plan.kind, &version), notes, chosen.root())
         }
         Err(error) if error.is::<AuraIsRunning>() => tell(
@@ -179,7 +201,7 @@ pub fn install(host: &(dyn Host + Sync), program: &Path, outside: &dyn Outside) 
                 &plan.kind,
                 &version,
                 &format!("{error:#}"),
-                Some("已安装的 Aura 没有改变。"),
+                Some("请检查安装位置和版本状态后重试。"),
             ),
         ),
     }
@@ -285,7 +307,13 @@ pub fn relocate(
         }
         return Ok(());
     }
-    match carry_out(&mut window, host, &Kind::Relocate, &version, &chosen) {
+    let guards = (
+        reserve_installation(root)?,
+        chosen.move_to.as_ref().map(|r| reserve_installation(&r.to)).transpose()?,
+    );
+    let moved = carry_out(&mut window, host, &Kind::Relocate, &version, &chosen);
+    drop(guards);
+    match moved {
         Ok(notes) => finish::finish(
             &mut window,
             host,

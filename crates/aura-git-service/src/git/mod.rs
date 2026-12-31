@@ -1,4 +1,6 @@
 //! Native Git reads over the approved repository and config scope. No private snapshots.
+mod checkpoint;
+pub use checkpoint::GitFileCheckpoint;
 mod config;
 mod envelope;
 pub use config::DETAIL_LABEL;

@@ -12,12 +12,15 @@
 }
 .agent-graph-attention {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   flex: 0 1 auto;
   align-content: start;
   gap: 8px;
   min-height: 0;
   max-height: 40%;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .agent-graph-attention > .agent-team-attention {
   max-height: none;
@@ -36,11 +39,14 @@
 }
 .agent-graph-groups {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   align-content: start;
   flex: 1;
   gap: 12px;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .agent-graph-team {
   display: grid;

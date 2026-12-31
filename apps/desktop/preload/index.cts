@@ -8,12 +8,14 @@ import {
 import { mainRoute } from '../shared/generated/routes.js';
 import { projectionCompatibilityBridge } from './projection-compatibility.js';
 import { mainErrorsBridge } from './main-errors.js';
+import { onInstallerExit } from './installer-exit.js';
 import { projectionListeners } from './projection-listeners.js';
 import { isIpcErrorEnvelope, preloadError } from './errors.js';
 import { toolCredentialBridge } from './tool-credentials.js';
 import { agentBridge } from './agent.js';
 import { appUpdateBridge } from './app-updates.js';
 import { notificationsBridge } from './notifications.js';
+import { uiStateBridge } from './ui-state.js';
 import { gitBridge } from './git.js';
 import { packageBridge } from './package.js';
 import { memoryBridge } from './memory.js';
@@ -131,6 +133,7 @@ const api: AuraApiV1 = Object.freeze({
     isIpcErrorEnvelope,
   ),
   mainErrors: mainErrorsBridge(),
+  onInstallerExit,
   git: gitBridge(
     (command, params) => ipcRenderer.invoke(INVOKE_CHANNEL, { command, params }),
     preloadError,
@@ -161,6 +164,7 @@ const api: AuraApiV1 = Object.freeze({
 
   ...appUpdateBridge(),
   notifications: notificationsBridge(),
+  uiState: uiStateBridge(),
   ...agentBridge(
     invokeRegistered,
     (code, message) => preloadError(code, message),
@@ -437,6 +441,8 @@ const api: AuraApiV1 = Object.freeze({
     invokeP05('models.provider.rename', request),
   setModelProviderConnections: (request: P05MainParams['models.provider.set_connections']) =>
     invokeP05('models.provider.set_connections', request),
+  setModelProviderUploadLimit: (request: P05MainParams['models.provider.set_upload_limit']) =>
+    invokeP05('models.provider.set_upload_limit', request),
   replaceModelCredential: (
     request: P05MainParams['models.endpoint.replace_credential'],
     secret: Uint8Array,

@@ -2,13 +2,17 @@ import { ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   NOTIFICATION_FOREGROUND_CHANNEL,
+  NOTIFICATION_IN_APP_CHANNEL,
   NOTIFICATION_OPEN_CHANNEL,
   NOTIFICATION_PREFERENCES_CHANNEL,
   NOTIFICATION_UNSEEN_CHANNEL,
+  NOTIFICATION_UNSEEN_DETAILS_CHANNEL,
   isNotificationPreferencesCommand,
+  readInAppNotice,
   readNotificationPreferences,
   readNotificationTarget,
   readUnseen,
+  readUnseenDetails,
   type NotificationsApiV1,
 } from '../shared/notifications.js';
 import { mainSentence } from '../shared/main-sentence.js';
@@ -57,6 +61,33 @@ export function notificationsBridge(): NotificationsApiV1 {
         .catch(() => undefined);
       return () => {
         ipcRenderer.off(NOTIFICATION_UNSEEN_CHANNEL, received);
+      };
+    },
+    onUnseenDetails(listener) {
+      let changed = false;
+      const received = (_event: IpcRendererEvent, value: unknown) => {
+        changed = true;
+        listener(readUnseenDetails(value));
+      };
+      ipcRenderer.on(NOTIFICATION_UNSEEN_DETAILS_CHANNEL, received);
+      void ipcRenderer
+        .invoke(NOTIFICATION_UNSEEN_DETAILS_CHANNEL)
+        .then((value: unknown) => {
+          if (!changed) listener(readUnseenDetails(value));
+        })
+        .catch(() => undefined);
+      return () => {
+        ipcRenderer.off(NOTIFICATION_UNSEEN_DETAILS_CHANNEL, received);
+      };
+    },
+    onInAppNotice(listener) {
+      const received = (_event: IpcRendererEvent, value: unknown) => {
+        const notice = readInAppNotice(value);
+        if (notice !== undefined) listener(notice);
+      };
+      ipcRenderer.on(NOTIFICATION_IN_APP_CHANNEL, received);
+      return () => {
+        ipcRenderer.off(NOTIFICATION_IN_APP_CHANNEL, received);
       };
     },
   };

@@ -3,6 +3,7 @@
 //! the name itself. Such an answer for a name that is not a local one is the system's route to
 //! the public internet, so it is reached as a public address would be. A local name, or an
 //! address written out in the URL, keeps the class of its address.
+use aura_security_contract::NetworkDestinationClass;
 use std::net::IpAddr;
 
 /// Name endings that never reach the public internet; their answers keep their own classes.
@@ -37,8 +38,18 @@ pub(crate) fn tun_answers(host: &str, answers: &[IpAddr]) -> Option<Vec<IpAddr>>
             IpAddr::V4(address) if matches!(address.octets(), [198, 18 | 19, _, _]) => {
                 routed.push(*answer);
             }
-            // The same proxy answers IPv6 with a unique local address; its IPv4 one is used.
-            IpAddr::V6(address) if (address.segments()[0] & 0xfe00) == 0xfc00 => {}
+            IpAddr::V6(address) => {
+                let classes = crate::resolver::classify_ip(&IpAddr::V6(*address));
+                // Dual-stack resolvers may return verified public IPv6 records alongside the TUN
+                // IPv4 answer, or a TUN unique-local address; metadata, loopback, link-local and
+                // reserved IPv6 addresses still reject the whole answer set.
+                let is_public_v6 = classes.as_slice() == [NetworkDestinationClass::Public];
+                let is_tun_ula = (address.segments()[0] & 0xfe00) == 0xfc00
+                    && classes.as_slice() == [NetworkDestinationClass::Private];
+                if !is_public_v6 && !is_tun_ula {
+                    return None;
+                }
+            }
             _ => return None,
         }
     }
@@ -95,7 +106,11 @@ mod tests {
             ips(&["198.20.0.1"]),
             ips(&["10.0.0.5"]),
             ips(&["fc00::7"]),
-            ips(&["198.18.0.5", "2001:4860::1"]),
+            ips(&["198.18.0.89", "fd00:ec2::254"]),
+            ips(&["198.18.0.89", "::1"]),
+            ips(&["198.18.0.89", "fe80::1"]),
+            ips(&["198.18.0.89", "2001:db8::1"]),
+            ips(&["198.18.0.89", "10.0.0.1"]),
             vec![],
         ] {
             assert_eq!(tun_answers("api.example.com", &answers), None, "{answers:?}");
@@ -104,6 +119,17 @@ mod tests {
             tun_answers("198.18.0.5", &ips(&["198.18.0.5"])),
             None,
             "an address written out"
+        );
+    }
+
+    #[test]
+    fn a_tun_answer_accepts_verified_public_ipv6_alongside_fake_ipv4() {
+        assert_eq!(
+            tun_answers(
+                "opencode.ai",
+                &ips(&["198.18.0.89", "2606:4700::6812:a42", "2606:4700::6812:b42"])
+            ),
+            Some(ips(&["198.18.0.89"]))
         );
     }
 }

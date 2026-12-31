@@ -36,7 +36,7 @@ fn openai_cache() -> RequestRules {
     RequestRules {
         routing_key: Some(RoutingKey::PromptPrefixField { name: "prompt_cache_key".to_owned() }),
         aura_user_agent: false,
-        state_before_conversation: true,
+        state_before_conversation: false,
         cache_breakpoints: false,
         store_off: false,
         encrypted_reasoning: false,

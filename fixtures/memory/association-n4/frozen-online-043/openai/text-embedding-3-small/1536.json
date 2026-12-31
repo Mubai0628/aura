@@ -1,0 +1,27 @@
+{
+  "input_version": "association-query-320/utf8-paragraph-v1",
+  "protocol_sha256": "36f9cb24bd825daf6d6b40c43d2cabb509cf53ee40710edbdf425e685e1a5c1d",
+  "development_sha256": "9b8c86c726cfcbeca9cd96256b8dbb297272afc25834e1cf4ac085de58db4e01",
+  "development_recording_sha256": "22dec941a5310f7d1b2f57d06ac4fd9bd634cff3f77845f751286d2931ddc22e",
+  "holdout_sha256": "a6e953ba92f2bac566a62eaeb5e7e9acbb5b512e165ef9682d0f8136a7c9f4af",
+  "identity": {
+    "catalog_provider_id": "openai",
+    "catalog_model_id": "text-embedding-3-small",
+    "model": "text-embedding-3-small",
+    "endpoint_fingerprint": {
+      "algorithm": "sha256",
+      "hex": "ec5de0ef28028972039d3cfa1949e5a468b7e69009720b1353e44228fa11b4f1"
+    },
+    "space_id": {
+      "algorithm": "sha256",
+      "hex": "370e10aa023b3237ce4fa9a25f42e94ce323d8b14d9b24b413fb1e97404df3d9"
+    },
+    "dimensions": 1536,
+    "max_input_bytes": 8191
+  },
+  "retrieval": {
+    "minimum_cosine": 0.48,
+    "rrf_k": 60,
+    "aggregation": "maximum"
+  }
+}

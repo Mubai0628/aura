@@ -1,3 +1,7 @@
+/* Avoid fading/sliding a full-height native textarea, which flashes the outer scrollbar and snaps ClearType AA on Windows Chromium. */
+.personal-instructions.settings-page {
+  animation: none;
+}
 .page-editor {
   display: block;
   width: 100%;

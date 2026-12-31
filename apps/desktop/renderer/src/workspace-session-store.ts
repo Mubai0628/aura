@@ -81,7 +81,7 @@ class WorkspaceSessionStore {
     if (incomingRevision <= currentRevision) return;
     if (incomingRevision !== currentRevision + 1) {
       this.#queuedChange = undefined;
-      this.#setState({ loading: true });
+      this.#setState({ ...this.#state, loading: true });
       void this.#requestSnapshot();
       return;
     }

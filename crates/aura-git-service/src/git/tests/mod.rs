@@ -1,3 +1,4 @@
+mod checkpoint;
 mod costs;
 mod hardening;
 mod isolation;

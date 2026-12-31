@@ -415,7 +415,7 @@ pub struct StoreCounters {
     pub(crate) failed: u64,
     pub(crate) unavailable: u64,
     /// Reads really served by the read-only connection.
-    pub(crate) reads_on_reader: u64,
+    pub reads_on_reader: u64,
     /// Reads served by the write connection because no reader could be opened.
     pub(crate) reads_on_writer: u64,
     /// Writes that really committed.
@@ -1022,6 +1022,6 @@ impl AgentStore {
         }
     }
 }
-
+mod snapshot_reads;
 #[cfg(test)]
 mod tests;

@@ -82,10 +82,15 @@ fn rewrite_ref(reference: &str) -> String {
         .map_or_else(|| reference.to_owned(), |rest| format!("#/$defs/{rest}"))
 }
 
-fn convert(schema: &Value) -> Value {
+const MAX_SCHEMA_DEPTH: usize = 64;
+
+fn convert(schema: &Value, depth: usize) -> Result<Value, String> {
+    if depth > MAX_SCHEMA_DEPTH {
+        return Err(format!("inputSchema 嵌套层级超过 {MAX_SCHEMA_DEPTH} 层"));
+    }
     let Some(object) = schema.as_object() else {
         // `true`/`false` schemas and anything odd pass through for the validator to judge.
-        return schema.clone();
+        return Ok(schema.clone());
     };
     let mut out = Map::new();
     for (key, value) in object {
@@ -102,32 +107,36 @@ fn convert(schema: &Value) -> Value {
             // Draft-07 tuple validation: `items: [..]` is `prefixItems`, `additionalItems`
             // is the 2020-12 `items`.
             "items" if value.is_array() => {
-                out.insert(
-                    "prefixItems".into(),
-                    Value::Array(value.as_array().into_iter().flatten().map(convert).collect()),
-                );
+                let mut converted = Vec::new();
+                for item in value.as_array().into_iter().flatten() {
+                    converted.push(convert(item, depth + 1)?);
+                }
+                out.insert("prefixItems".into(), Value::Array(converted));
             }
             "additionalItems" => {
                 if object.get("items").is_some_and(Value::is_array) {
-                    out.insert("items".into(), convert(value));
+                    out.insert("items".into(), convert(value, depth + 1)?);
                 }
             }
             key if ONE.contains(&key) => {
-                out.insert(key.into(), convert(value));
+                out.insert(key.into(), convert(value, depth + 1)?);
             }
             key if MANY.contains(&key) => {
                 if let Some(map) = value.as_object() {
-                    out.insert(
-                        key.into(),
-                        Value::Object(
-                            map.iter().map(|(name, s)| (name.clone(), convert(s))).collect(),
-                        ),
-                    );
+                    let mut converted = Map::new();
+                    for (name, s) in map {
+                        converted.insert(name.clone(), convert(s, depth + 1)?);
+                    }
+                    out.insert(key.into(), Value::Object(converted));
                 }
             }
             key if LIST.contains(&key) => {
                 if let Some(list) = value.as_array() {
-                    out.insert(key.into(), Value::Array(list.iter().map(convert).collect()));
+                    let mut converted = Vec::with_capacity(list.len());
+                    for item in list {
+                        converted.push(convert(item, depth + 1)?);
+                    }
+                    out.insert(key.into(), Value::Array(converted));
                 }
             }
             "format" => {
@@ -149,12 +158,22 @@ fn convert(schema: &Value) -> Value {
         };
         out.insert("description".into(), Value::String(description));
     }
-    Value::Object(out)
+    Ok(Value::Object(out))
 }
 
 /// The schema in Aura's dialect; the root must stay an object schema.
 pub fn input_schema(schema: &Value) -> Result<Value, String> {
-    let converted = convert(schema);
+    if !schema.is_object() {
+        return Err("inputSchema 必须是 object schema".into());
+    }
+    let mut converted = convert(schema, 0)?;
+    if let Some(object) = converted.as_object_mut() {
+        let has_combinator =
+            ["oneOf", "anyOf", "allOf", "$ref", "not"].iter().any(|key| object.contains_key(*key));
+        if !object.contains_key("type") && !has_combinator {
+            object.insert("type".into(), Value::String("object".into()));
+        }
+    }
     if converted.get("type").and_then(Value::as_str) != Some("object") {
         return Err("inputSchema 的 type 必须是 object".into());
     }

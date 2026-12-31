@@ -297,6 +297,11 @@
       "type_name": "TransportAttemptId"
     },
     {
+      "prefix": "tbr",
+      "owner_crate": "aura-domain-common",
+      "type_name": "TaskBriefId"
+    },
+    {
       "prefix": "tbt",
       "owner_crate": "aura-domain-common",
       "type_name": "ToolBatchId"

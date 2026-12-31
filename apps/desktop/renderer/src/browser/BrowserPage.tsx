@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { MODEL_PAGE_ID, type BrowserUserCommand } from '../../../shared/browser-api';
 import { AppIcon } from '../app-icons';
 import { browserApi } from './bridge';
+import { SitePrivacy } from './SitePrivacy';
 import { BrowserHome } from './BrowserHome';
 import { browserStore, useBrowserPage } from './browser-store';
 import { useNativeView } from './useNativeView';
@@ -37,10 +38,22 @@ export function BrowserPage({
   /** Why the address typed into the bar was not opened; cleared by the next edit. */
   const [refusal, setRefusal] = useState('');
   // The model drives its own page and any page the user handed to it.
-  const model = pageId === MODEL_PAGE_ID || state?.handedAs !== undefined;
+  const model = pageId === MODEL_PAGE_ID || state?.handedAs !== undefined || !!state?.priorHandoff;
 
   const run = (kind: Plain) => {
-    void browserApi()?.command({ kind, sessionId, pageId } as BrowserUserCommand);
+    void (async () => {
+      const invoke = (action: Plain) =>
+        browserApi()?.command({ kind: action, sessionId, pageId } as BrowserUserCommand);
+      if (kind === 'release-control' && state?.priorHandoff) {
+        const reply = await invoke('hand-over');
+        if (!reply?.ok) {
+          setRefusal(reply?.message ?? '暂时无法交还此页。');
+          return;
+        }
+      }
+      const result = await invoke(kind);
+      if (result && !result.ok) setRefusal(result.message);
+    })();
   };
   const open = () => {
     const api = browserApi();
@@ -134,32 +147,34 @@ export function BrowserPage({
         >
           <AppIcon name="home" />
         </button>
-        <form className="browser-address" onSubmit={navigate}>
-          <label className="sr-only" htmlFor={addressId}>
-            地址
-          </label>
-          <input
-            autoComplete="off"
-            id={addressId}
-            onBlur={() => setDraft(undefined)}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setRefusal('');
-            }}
-            onFocus={(event) => {
-              setDraft(url);
-              event.currentTarget.select();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                setDraft(undefined);
-                event.currentTarget.blur();
-              }
-            }}
-            spellCheck={false}
-            value={draft ?? url}
-          />
-        </form>
+        <SitePrivacy state={state} visible={visible}>
+          <form className="browser-address" onSubmit={navigate}>
+            <label className="sr-only" htmlFor={addressId}>
+              地址
+            </label>
+            <input
+              autoComplete="off"
+              id={addressId}
+              onBlur={() => setDraft(undefined)}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setRefusal('');
+              }}
+              onFocus={(event) => {
+                setDraft(url);
+                event.currentTarget.select();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setDraft(undefined);
+                  event.currentTarget.blur();
+                }
+              }}
+              spellCheck={false}
+              value={draft ?? url}
+            />
+          </form>
+        </SitePrivacy>
         <button
           aria-label="开发者工具"
           className="icon-button"

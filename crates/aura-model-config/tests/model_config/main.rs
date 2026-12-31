@@ -8,5 +8,6 @@ mod official_endpoint_catalog;
 mod p05_config;
 mod speed_modes;
 mod subagent_models;
+mod upload_limits;
 
 mod support;

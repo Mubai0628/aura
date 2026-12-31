@@ -150,6 +150,15 @@ export const isP05MainParams = <Command extends P05MainCommand>(
         value.backup_endpoint_ids.every((id) => isAuraId(id, 'end')) &&
         new Set(value.backup_endpoint_ids).size === value.backup_endpoint_ids.length
       );
+    case 'models.provider.set_upload_limit':
+      return (
+        exactRecord(value, ['expected_revision', 'provider_id', 'upload_limit_mib_per_minute']) &&
+        isRevision(value.expected_revision) &&
+        isAuraId(value.provider_id, 'prv') &&
+        isSafeUnsigned(value.upload_limit_mib_per_minute) &&
+        value.upload_limit_mib_per_minute >= 16 &&
+        value.upload_limit_mib_per_minute <= 4096
+      );
     case 'models.provider.delete':
       return isRevisionIdRequest(value, 'provider_id', 'prv');
     case 'models.endpoint.create':
@@ -435,12 +444,18 @@ const isProfileUpdateRequest = (value: unknown): boolean =>
       'model_profile_id',
       'request_defaults',
     ],
-    ['notes', 'summary_length_mode'],
+    ['notes', 'summary_length_mode', 'compaction_threshold_percent'],
   ) &&
   typeof value.display_name === 'string' &&
   typeof value.enabled === 'boolean' &&
   isRevision(value.expected_revision) &&
   isSafeUnsigned(value.historical_snapshot_max_tokens) &&
+  (value.compaction_threshold_percent === undefined ||
+    value.compaction_threshold_percent === null ||
+    (typeof value.compaction_threshold_percent === 'number' &&
+      Number.isInteger(value.compaction_threshold_percent) &&
+      value.compaction_threshold_percent >= 50 &&
+      value.compaction_threshold_percent <= 95)) &&
   (value.summary_length_mode === undefined ||
     value.summary_length_mode === null ||
     value.summary_length_mode === 'auto' ||

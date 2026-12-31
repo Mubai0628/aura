@@ -38,6 +38,23 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 const SPACE_MARGIN_PERCENT: u64 = 10;
 const CHUNK: usize = 4 * 1024 * 1024;
 
+/// The stores and journals that must be free of other writers at the installation boundary.
+pub fn backup_sources(data_root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    GROUPS.iter().flat_map(|(_, names)| *names).map(|name| data_root.join(name))
+}
+
+/// The upper bound the installer checks before asking a running desktop to close. The actual
+/// migration decision still belongs to the new version's Core when the writer has exited.
+pub fn backup_space(data_root: &Path) -> io::Result<u64> {
+    let mut total = 0_u64;
+    for path in backup_sources(data_root) {
+        if path.try_exists()? {
+            total = total.saturating_add(fs::metadata(path)?.len());
+        }
+    }
+    Ok(total)
+}
+
 fn backups(data_root: &Path) -> PathBuf {
     data_root.join("backups")
 }

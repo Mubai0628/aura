@@ -89,9 +89,17 @@ export function readWorkspaceLayoutPreferences(): WorkspaceLayoutPreferences {
   }
 }
 
+let pending: WorkspaceLayoutPreferences | undefined;
+export function flushWorkspaceLayout(): void {
+  if (pending === undefined) return;
+  window.localStorage.setItem(WORKSPACE_LAYOUT_KEY, JSON.stringify(pending));
+  pending = undefined;
+}
+
 export function writeWorkspaceLayoutPreferences(preferences: WorkspaceLayoutPreferences): void {
+  pending = preferences;
   try {
-    window.localStorage.setItem(WORKSPACE_LAYOUT_KEY, JSON.stringify(preferences));
+    flushWorkspaceLayout();
   } catch {
     // UI preferences are best-effort and never affect Core-owned state.
   }

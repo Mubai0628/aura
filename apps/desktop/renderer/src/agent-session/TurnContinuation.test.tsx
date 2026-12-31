@@ -53,6 +53,33 @@ function show(turns: unknown[], active: unknown = null) {
 
 const cutOff = { state: 'recovery_required', reason: 'agent.core_restarted' };
 
+test.each(['cancelled', 'failed'])(
+  'resumes a %s turn using the original revision, never another message',
+  async (state) => {
+    show([
+      turn(
+        'original',
+        { state, reason: 'interrupted' },
+        {
+          turn: {
+            ...turn('original', { state, reason: 'interrupted' }).turn,
+            root_user_event_id: 'root',
+          },
+        },
+      ),
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: '继续' }));
+    await waitFor(() =>
+      expect(continueAgent).toHaveBeenCalledWith({
+        session_id: 'session',
+        turn_task_id: 'original',
+        expected_revision: '3',
+        root_user_event_id: 'root',
+      }),
+    );
+  },
+);
+
 test('the last turn a restart cut off has 继续, which asks Core to continue that turn', async () => {
   show([turn('cut', cutOff)]);
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
@@ -71,7 +98,7 @@ test('a 继续 Core refused says why, that the turn stays, and what to do', asyn
   show([turn('cut', cutOff)]);
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
   await waitFor(() =>
-    expect(document.querySelector('.agent-continue [role="alert"]')?.textContent).toBe(
+    expect(document.querySelector('.agent-turn-footer-notices [role="alert"]')?.textContent).toBe(
       '这一轮没有可以接着做的位置，请在输入框说明下一步。',
     ),
   );
@@ -83,7 +110,7 @@ test('a 继续 Core refused says why, that the turn stays, and what to do', asyn
   show([turn('cut', cutOff)]);
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
   await waitFor(() =>
-    expect(document.querySelector('.agent-continue [role="alert"]')?.textContent).toBe(
+    expect(document.querySelector('.agent-turn-footer-notices [role="alert"]')?.textContent).toBe(
       '没能继续，任务仍停在这里；可以再点“继续”，或在输入框说明下一步。',
     ),
   );
@@ -119,4 +146,47 @@ test('a restart on another day names the day', () => {
   const now = new Date(2026, 9, 29, 9, 5);
   expect(restartTime(new Date(2026, 9, 28, 21, 7).toISOString(), now)).toBe('10月28日 21:07');
   expect(restartTime(new Date(2026, 9, 29, 8, 3).toISOString(), now)).toBe('08:03');
+});
+
+test('an interrupted delivery keeps the sender and uses the original delivery identity', async () => {
+  const original = turn(
+    'received',
+    { state: 'recovery_required', reason: 'agent.core_restarted' },
+    {
+      peer_input: {
+        delivery_id: 'delivery',
+        source_session_id: 'sender',
+        source_session_title: '发起人',
+        text: '查看待办并回复',
+      },
+    },
+  );
+  show([{ ...original, turn: { ...original.turn, root_user_event_id: 'delivery' } }]);
+  expect(screen.getByText('来自 发起人')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '继续' }));
+  await waitFor(() =>
+    expect(continueAgent).toHaveBeenCalledWith({
+      session_id: 'session',
+      turn_task_id: 'received',
+      root_user_event_id: 'delivery',
+      expected_revision: '3',
+    }),
+  );
+});
+
+test.each([true, false])('recipient stop receipt gates the peer action (%s)', (local) => {
+  const original = turn(
+    'stopped',
+    { state: 'cancelled' },
+    {
+      peer_input: {
+        delivery_id: 'delivery',
+        source_session_id: 'sender',
+        text: '验收',
+        recipient_stopped: local,
+      },
+    },
+  );
+  show([{ ...original, turn: { ...original.turn, root_user_event_id: 'delivery' } }]);
+  expect(Boolean(screen.queryByRole('button', { name: '继续' }))).toBe(local);
 });

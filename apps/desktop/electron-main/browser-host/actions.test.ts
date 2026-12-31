@@ -191,10 +191,10 @@ describe("carrying out Core's command on the model page", () => {
       message: expect.stringContaining('交还 Aura'),
     });
     expect(tools.methods()).not.toContain('Input.dispatchMouseEvent');
-    // Reading the page is still fine while the user has it.
+    // Takeover also protects the contents of the user's page.
     expect(
       (await execute(deps, command({ kind: 'snapshot', max_chars: 12_000 }))).outcome.outcome,
-    ).toBe('completed');
+    ).toBe('refused');
   });
 
   it('never types into a password field', async () => {

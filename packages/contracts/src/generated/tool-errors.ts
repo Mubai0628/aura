@@ -96,6 +96,7 @@ export const TOOL_ERROR_CODES_V1 = [
   "tool.resource.http_request_invalid",
   "tool.resource.identity_resolution_failed",
   "tool.resource.lock_key_invalid",
+  "tool.resource.prior_effect",
   "tool.resource.resolver_unavailable",
   "tool.resource.scope_resolution_failed",
   "tool.resource.selector_missing",
@@ -919,6 +920,14 @@ export const TOOL_ERROR_CATALOG_V1 = {
       "visibility": "renderer_and_model_safe",
       "retry_class": "never",
       "safe_message_key": "tool_resource_lock_key_invalid",
+      "suggested_not_executed_reason": "resource_claim_resolution_failed"
+    },
+    {
+      "code": "tool.resource.prior_effect",
+      "category": "validation",
+      "visibility": "renderer_and_model_safe",
+      "retry_class": "never",
+      "safe_message_key": "tool_resource_prior_effect",
       "suggested_not_executed_reason": "resource_claim_resolution_failed"
     },
     {

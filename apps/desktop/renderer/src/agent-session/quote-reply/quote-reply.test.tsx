@@ -245,6 +245,28 @@ test('while an input method composes, Enter and Escape are its own', async () =>
   expect(quotes()).toEqual([]);
 });
 
+test.each([
+  { key: 'Enter', keyCode: 229 },
+  { key: 'Escape', keyCode: 229 },
+  { key: 'Enter', repeat: true },
+])(
+  'an unfinished IME key or a held key keeps the quote draft open ($key, $keyCode, $repeat)',
+  async (event) => {
+    const user = userEvent.setup();
+    show();
+    select(await screen.findByText(PASSAGE));
+    await user.click(await screen.findByRole('button', { name: '回复' }));
+    const box = screen.getByRole('textbox', { name: '回复' });
+    await user.type(box, '先别发');
+    fireEvent.keyDown(box, event);
+    expect(screen.getByRole('dialog', { name: '引用回复' })).toBeTruthy();
+    expect(quotes()).toEqual([]);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(quotes()).toHaveLength(1);
+    expect(quotes()[0]?.reply).toBe('先别发');
+  },
+);
+
 test('Escape cancels and gives the selection back; so does a press outside the card', async () => {
   const user = userEvent.setup();
   show();

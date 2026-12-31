@@ -33,7 +33,7 @@ impl AgentApplication {
             }
             let committed = {
                 let _waiting = busy::wait_for_store();
-                follow(&self.store, receipt, deadline).await
+                follow(&self.store, receipt, deadline, &cancel).await
             };
             append_core_log(
                 "agent.late_write_followed",
@@ -44,23 +44,45 @@ impl AgentApplication {
             }
         }
     }
+
+    pub(in crate::agent_application) async fn follow_late_write(
+        &self,
+        run: Option<AgentRunId>,
+        receipt: u64,
+        cancel: &ModelCancellationToken,
+    ) -> Option<bool> {
+        let deadline = tokio::time::Instant::now() + FOLLOW_WITHIN;
+        let committed = {
+            let _waiting = busy::wait_for_store();
+            follow(&self.store, receipt, deadline, cancel).await
+        };
+        append_core_log(
+            "agent.late_write_followed",
+            serde_json::json!({ "agent_run_id": run, "committed": committed }),
+        );
+        committed
+    }
 }
 
 /// The receipt of a write that started and did not answer within its caller's wait.
-fn late_write(error: &anyhow::Error) -> Option<u64> {
+pub(in crate::agent_application) fn late_write(error: &anyhow::Error) -> Option<u64> {
     match error.downcast_ref::<StoreError>()? {
         StoreError::Unknown { receipt, .. } => *receipt,
         _ => None,
     }
 }
 
-/// Whether the write committed, once it really ended; `None` when it has not by `deadline`.
+/// Whether the write committed, once it really ended; `None` when cancelled or past `deadline`.
 async fn follow(
     store: &agent_store::AgentStore,
     receipt: u64,
     deadline: tokio::time::Instant,
+    cancel: &ModelCancellationToken,
 ) -> Option<bool> {
     loop {
+        if cancel.is_cancelled() {
+            return None;
+        }
         match store.receipt(receipt).map(|entry| entry.state) {
             Some(ReceiptState::Settled { committed, .. }) => return Some(committed),
             Some(ReceiptState::InFlight) if tokio::time::Instant::now() < deadline => {

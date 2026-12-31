@@ -1,10 +1,8 @@
 /*
- * The startup screen (linked from index.html; the app's CSP allows only same-origin stylesheets,
- * so it is a file). A lake in characters with rain falling on it and the name decoding over the water, drawn on
- * the canvas by src/splash/start-splash.ts as soon as the first script runs. The app takes the
- * screen over (src/startup-splash.ts): it leaves once Core is ready and the intro has played,
- * at once when Core cannot start, and hands over after a long wait. The caption is in the
- * interface's pixel face, declared here too because this file loads before the app's styles.
+ * Startup screen linked from index.html (same-origin stylesheet allowed by CSP).
+ * Renders the wireframe Aura contour, geometric wordmark, and pixel-stepped backdrop on
+ * src/splash/start-splash.ts; lifecycle timing stays in src/startup-splash.ts.
+ * Transitions stay strictly on GPU-composited opacity/transform properties.
  */
 @font-face {
   font-family: 'Fusion Pixel 12';
@@ -17,21 +15,21 @@
   position: fixed;
   inset: 0;
   z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   overflow: hidden;
   color: #1c1c1b;
   background: radial-gradient(120% 90% at 50% 44%, #ffffff 0%, #f7f7f6 56%, #efefed 100%);
   font-family:
     'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Microsoft YaHei UI', 'PingFang SC',
     sans-serif;
-  transition:
-    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
-    filter 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
 }
 #aura-splash.is-leaving {
   opacity: 0;
-  transform: scale(1.035);
-  filter: blur(6px);
   pointer-events: none;
 }
 .splash-lake {
@@ -41,39 +39,116 @@
   width: 100%;
   height: 100%;
 }
-.splash-caption {
+.splash-lockup {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin-top: -16px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+}
+.splash-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(136px, 18vmin, 172px);
+  height: clamp(136px, 18vmin, 172px);
+  will-change: transform;
+  transform: translate3d(0, 14px, 0) scale(0.76);
+}
+.splash-icon svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/* Hidden until the first script sets stroke-dasharray/offset so the contour never flashes whole. */
+#aura-splash-outline {
+  opacity: 0;
+}
+.splash-wordmark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(228px, 30vmin, 286px);
+  height: 56px;
+  margin-top: 16px;
+}
+.splash-wordmark svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.splash-wm-char {
+  opacity: 0;
+  will-change: transform, opacity;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+/* Hidden by default so a fast start that finishes inside the intro never shows waiting text. */
+.splash-loading {
   position: absolute;
   right: 0;
-  bottom: 9%;
+  bottom: 10%;
   left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.splash-caption {
   min-height: 18px;
-  color: #8a8a86;
+  color: #6f6f6b;
   font-family: 'Fusion Pixel 12', 'Microsoft YaHei UI', sans-serif;
   font-size: 12px;
+  letter-spacing: 0.2em;
   text-align: center;
-  opacity: 0;
-  animation: splash-appear 400ms ease-out 900ms forwards;
 }
-.splash-caption::after {
+.splash-loading.is-waiting .splash-caption::after {
   display: inline-block;
-  width: 1.2em;
+  width: 1.5em;
   text-align: left;
   content: '';
-  animation: splash-dots 1.5s steps(4, end) 1100ms infinite;
+  animation: splash-dots 1.5s steps(4, end) infinite;
 }
-/* The interface did not load: why, and the button that loads it again (public/startup-guard.js). */
-#aura-splash[data-failed='true'] .splash-lake {
+.splash-pixel-loader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.splash-px-blk {
+  width: 4px;
+  height: 4px;
+  background: #1c1c1b;
+  opacity: 0.14;
+}
+/* Interface failed to load: show the reason and reload button (public/startup-guard.js). */
+#aura-splash[data-failed='true'] .splash-lake,
+#aura-splash[data-failed='true'] .splash-lockup,
+#aura-splash[data-failed='true'] .splash-pixel-loader {
   display: none;
 }
-#aura-splash[data-failed='true'] .splash-caption {
+#aura-splash[data-failed='true'] .splash-loading {
   bottom: 50%;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+#aura-splash[data-failed='true'] .splash-caption {
   padding: 0 24px 12px;
   color: #1c1c1b;
   font-family: inherit;
   font-size: 14px;
+  letter-spacing: 0;
   line-height: 1.7;
-  animation: none;
-  opacity: 1;
 }
 #aura-splash[data-failed='true'] .splash-caption::after {
   content: none;
@@ -97,11 +172,6 @@
   outline: 2px solid #1c1c1b;
   outline-offset: 2px;
 }
-@keyframes splash-appear {
-  to {
-    opacity: 1;
-  }
-}
 @keyframes splash-dots {
   0% {
     content: '';
@@ -118,15 +188,15 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #aura-splash,
-  #aura-splash * {
-    animation: none !important;
-    transition: opacity 200ms ease-out !important;
+  .splash-loading.is-waiting .splash-caption::after {
+    transition: none;
+    animation: none;
   }
-  #aura-splash.is-leaving {
-    transform: none;
-    filter: none;
+  .splash-icon {
+    transform: translate3d(0, -10px, 0) scale(1);
   }
-  .splash-caption {
+  #aura-splash-outline,
+  .splash-wm-char {
     opacity: 1;
   }
 }

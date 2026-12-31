@@ -29,8 +29,14 @@ fn queue(
         reasoning_effort: None,
         speed_mode: None,
         attachments: vec![
-            AgentAttachmentDraft::File { path: "C:/synthetic/local.zip".to_owned() },
-            AgentAttachmentDraft::File { path: "D:/Attachments/external.zip".to_owned() },
+            AgentAttachmentDraft::File {
+                path: "C:/synthetic/local.zip".to_owned(),
+                expected_hash: None,
+            },
+            AgentAttachmentDraft::File {
+                path: "D:/Attachments/external.zip".to_owned(),
+                expected_hash: None,
+            },
         ],
         references: Vec::new(),
     };

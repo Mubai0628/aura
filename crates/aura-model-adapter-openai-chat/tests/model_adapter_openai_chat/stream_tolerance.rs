@@ -41,6 +41,7 @@ fn snapshot() -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions {
             effective_max_output_tokens: 512,
             temperature: None,
@@ -57,6 +58,8 @@ fn snapshot() -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: ContentHash::blake3(b"chat-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     }
 }
@@ -267,6 +270,28 @@ fn thinking_as_reasoning_content_is_left_unmarked() {
     let block = &output.reasoning_blocks[0];
     assert_eq!(block.text, "Reading the file first.");
     assert_eq!(block.provider_reference.as_ref().and_then(|r| r.block_id.as_deref()), None);
+}
+
+#[test]
+fn thinking_under_reasoning_on_opencode_chat_is_replayable_as_reasoning_content() {
+    let mut opencode = snapshot();
+    opencode.model_name = "deepseek-v4.1-flash".to_owned();
+    opencode.base_url = "https://opencode.ai/inference/go/openai/v1".to_owned();
+    opencode.resolved_request_url =
+        "https://opencode.ai/inference/go/openai/v1/chat/completions".to_owned();
+    let mut decoder = OpenAiChatCompletionsAdapter.create_stream_decoder(&opencode);
+    for chunk in thinking_chunks(json!({"reasoning": "Inspecting EP10 references first."})) {
+        decoder.push_frame(frame(&chunk)).expect("decode opencode reasoning chunk");
+    }
+    decoder.push_frame(done()).expect("decode done");
+    let output = decoder.finish().expect("finish opencode stream");
+    let block = &output.reasoning_blocks[0];
+    assert_eq!(block.text, "Inspecting EP10 references first.");
+    assert_eq!(
+        block.provider_reference.as_ref().and_then(|r| r.block_id.as_deref()),
+        None,
+        "opencode Chat thinking replays back in reasoning_content"
+    );
 }
 
 #[test]

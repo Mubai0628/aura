@@ -146,6 +146,7 @@ define_id!(SourceReadReceiptId, "srr");
 define_id!(NormalCompletionRecordId, "ncp");
 define_id!(NaturalCompletionRecordId, "ncr");
 define_id!(TodoItemId, "tdo");
+define_id!(TaskBriefId, "tbr");
 define_id!(UserQueryId, "uqr");
 define_id!(AgentRunId, "agt");
 define_id!(ModelStepId, "stp");
@@ -222,6 +223,7 @@ register_id_types!(
     NormalCompletionRecordId,
     NaturalCompletionRecordId,
     TodoItemId,
+    TaskBriefId,
     UserQueryId,
     AgentRunId,
     ModelStepId,

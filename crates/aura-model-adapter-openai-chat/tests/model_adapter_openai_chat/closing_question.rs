@@ -54,6 +54,7 @@ fn snapshot() -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions::output_only(512),
         historical_tool_call_wire_bindings: Vec::new(),
         credential_id: None,
@@ -62,6 +63,8 @@ fn snapshot() -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: ContentHash::blake3(b"chat-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     }
 }
@@ -227,7 +230,7 @@ fn the_question_is_a_user_message_after_the_task_state_and_names_no_tool_choice(
     let (before, now) = (messages(&sent), messages(&compaction));
     assert_eq!(
         before.last().expect("the task state"),
-        &json!({"role":"system","content":"<TaskState>TaskState</TaskState>"})
+        &json!({"role":"user","content":"<TaskState>TaskState</TaskState>"})
     );
     assert_eq!(now.len(), before.len() + 1, "{now:?}");
     assert_eq!(&now[..before.len()], before.as_slice(), "the step's request, unchanged");

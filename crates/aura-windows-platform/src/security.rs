@@ -233,7 +233,12 @@ pub(crate) fn kernel_object_dacl_sddl(handle: HANDLE) -> io::Result<String> {
 }
 
 pub(crate) fn current_logon_sid_string() -> io::Result<String> {
-    let aligned = current_process_token_information(TokenLogonSid)?;
+    // SAFETY: the pseudo handle is valid throughout this call.
+    process_logon_sid(unsafe { GetCurrentProcess() })
+}
+
+pub(crate) fn process_logon_sid(process: HANDLE) -> io::Result<String> {
+    let aligned = process_token_information(process, TokenLogonSid)?;
     // SAFETY: TokenLogonSid returns TOKEN_GROUPS with one valid SID entry for
     // the lifetime of `aligned`.
     let groups = unsafe { &*aligned.as_ptr().cast::<TOKEN_GROUPS>() };
@@ -245,7 +250,8 @@ pub(crate) fn current_logon_sid_string() -> io::Result<String> {
 
 /// The SID of the user this process runs as.
 pub(crate) fn current_user_sid_string() -> io::Result<String> {
-    let aligned = current_process_token_information(TokenUser)?;
+    // SAFETY: the pseudo handle is valid throughout this call.
+    let aligned = process_token_information(unsafe { GetCurrentProcess() }, TokenUser)?;
     // SAFETY: TokenUser returns TOKEN_USER and the SID it points to, both
     // inside `aligned` for its lifetime.
     let user = unsafe { &*aligned.as_ptr().cast::<TOKEN_USER>() };
@@ -257,11 +263,14 @@ pub(crate) fn current_user_sid_string() -> io::Result<String> {
 
 /// One class of the process token's information, in storage aligned for the
 /// structure Windows writes into it.
-fn current_process_token_information(class: TOKEN_INFORMATION_CLASS) -> io::Result<Vec<usize>> {
+fn process_token_information(
+    process: HANDLE,
+    class: TOKEN_INFORMATION_CLASS,
+) -> io::Result<Vec<usize>> {
     let mut token: HANDLE = ptr::null_mut();
-    // SAFETY: the pseudo handle is valid in this process and `token` is a
+    // SAFETY: the caller retains the process handle and `token` is a
     // writable output pointer. The resulting real token handle is owned below.
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
         return Err(io::Error::last_os_error());
     }
     let token = OwnedHandle::from_raw(token)?;

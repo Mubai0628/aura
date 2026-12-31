@@ -29,6 +29,7 @@ pub struct SseParser {
     line: Vec<u8>,
     /// A `\r` ended the last line; a following `\n` belongs to it.
     after_cr: bool,
+    seen_any: bool,
     data: Option<String>,
     event: Option<String>,
     id: Option<String>,
@@ -37,7 +38,15 @@ pub struct SseParser {
 impl SseParser {
     #[must_use]
     pub fn new(limit: usize) -> Self {
-        Self { limit, line: Vec::new(), after_cr: false, data: None, event: None, id: None }
+        Self {
+            limit,
+            line: Vec::new(),
+            after_cr: false,
+            seen_any: false,
+            data: None,
+            event: None,
+            id: None,
+        }
     }
 
     /// Feeds bytes and returns the events they complete.
@@ -69,7 +78,30 @@ impl SseParser {
         Ok(events)
     }
 
+    /// Finalizes any trailing unterminated line and pending `data` event at stream EOF.
+    pub fn finish(&mut self) -> Result<Option<SseEvent>, SseTooLarge> {
+        let mut flushed = None;
+        if !self.line.is_empty() {
+            let line = std::mem::take(&mut self.line);
+            flushed = self.line_done(&line)?;
+        }
+        if flushed.is_some() {
+            return Ok(flushed);
+        }
+        Ok(self.data.take().map(|data| SseEvent {
+            event: self.event.take(),
+            data,
+            id: self.id.clone(),
+        }))
+    }
+
     fn line_done(&mut self, line: &[u8]) -> Result<Option<SseEvent>, SseTooLarge> {
+        let line = if !self.seen_any {
+            self.seen_any = true;
+            line.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(line)
+        } else {
+            line
+        };
         if line.is_empty() {
             let event = self.data.take().map(|data| SseEvent {
                 event: self.event.take(),

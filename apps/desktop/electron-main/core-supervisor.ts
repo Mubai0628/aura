@@ -512,6 +512,7 @@ export class CoreSupervisor {
     params: AgentMainParams[Command],
     onRequestId?: (id: CorrelationId) => void,
     onQueuedOpening?: (cancelIfUnsent: () => boolean) => void,
+    submissionId?: CommandInvocationId,
   ): Promise<AgentMainResult[Command]> {
     return requestAgentCommand(
       command,
@@ -519,26 +520,14 @@ export class CoreSupervisor {
       (options) => this.#commands.run(options),
       onRequestId,
       onQueuedOpening,
+      submissionId,
     );
   }
 
-  /**
-   * The longest caller budget `requestWithBudget` accepts.
-   *
-   * Deliberately the same number as `CoreTransport.request`'s own 15 s default and never larger: a
-   * caller-budget seam that could outlive the production default would be a second, silent default.
-   */
+  /** Explicit budgets may only shorten the transport's default timeout. */
   static readonly MAX_CALLER_BUDGET_MS = 15_000;
 
-  /**
-   * One authenticated request with an explicit caller budget.
-   *
-   * Additive and narrow on purpose: it is the ONLY way the acceptance layer can shorten a single
-   * designated request's wait. It goes through `CoreTransport.request` - the same authentication,
-   * ledger, claim, router, reply and outcome-confirmation path as every product request. Only the
-   * original reply budget changes; confirmation retains its own existing bounded policy. There is
-   * no priority change, retry, replay or new wire method. The production default stays 15 s.
-   */
+  /** Confirmation keeps its own budget. Changing the reply deadline never retries a request. */
   async requestWithBudget(
     method: string,
     params: unknown,
@@ -560,13 +549,6 @@ export class CoreSupervisor {
     });
   }
 
-  /**
-   * Send the existing `aura.cancel` for one real correlation id.
-   *
-   * The transport has always been able to send this; nothing reached it, so the runtime's own
-   * "cancellation accepted" answer was unreachable from Main. This delegates to that one method
-   * instead of inventing a second cancellation path.
-   */
   /** The authenticated channel; without one a request is refused before anything is sent. */
   #activeTransport(): CoreTransport {
     const transport = this.#transport;
@@ -753,6 +735,17 @@ export class CoreSupervisor {
     const stopped = this.#process.whenStopped();
     this.stop();
     await stopped;
+  }
+
+  /** After the committed exit receipt, disconnect and observe the actual child. Never signal it. */
+  async finishInstallerExit(): Promise<void> {
+    const child = this.#child;
+    if (!child || child.exitCode !== null || this.#stopping) throw new Error('Core 已改变');
+    this.#stopping = true;
+    this.#clearTimers();
+    this.#connection.close();
+    await this.#process.whenStopped();
+    if (child.exitCode !== 0 || child.signalCode !== null) throw new Error('Core 未正常退出');
   }
 
   /**

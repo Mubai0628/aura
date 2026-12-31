@@ -133,9 +133,9 @@ async fn tight_request(
     let before = provider.requests.lock().expect("baseline request").len();
     let pristine = provider.requests.lock().expect("baseline request")[0].clone();
 
-    // The base fits with the growth reserve. The association uses only a tenth of the remainder.
-    let usable = baseline + 4_096 + remainder;
-    let window = (usable * 100).div_ceil(95).max(usable + 4_096);
+    // The base fits inside the 85% threshold. The association uses only a tenth of the remainder.
+    let input_budget = baseline + remainder;
+    let window = (input_budget * 100).div_ceil(85);
     resize(&fixture.runtime, fixture.model, window, 4_096).await;
     seed(&fixture.project_vault(), &query);
 
@@ -190,7 +190,12 @@ fn assert_unchanged_outside_association(tight: &Value, pristine: &Value) {
             .as_array()
             .expect("messages")
             .iter()
-            .filter(|message| message["role"] == "user")
+            .filter(|message| {
+                message["role"] == "user"
+                    && !message["content"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("<Current-Task-State>"))
+            })
             .cloned()
             .collect::<Vec<_>>()
     };

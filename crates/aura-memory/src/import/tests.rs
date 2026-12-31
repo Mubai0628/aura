@@ -2,7 +2,17 @@ use super::*;
 use aura_domain_common::WorkspacePath;
 use std::fs;
 
+mod preview_baseline;
+mod robustness;
+mod scanning;
 mod timing;
+
+fn aura_note(body: impl AsRef<str>) -> String {
+    let mut meta = MemoryMetadata::new(MemoryScope::Global, "experience".into());
+    meta.id = MemoryId::new();
+    let doc = MemoryDocument { metadata: meta, body: body.as_ref().to_owned() };
+    render(&doc).expect("valid Aura v1 note")
+}
 
 struct Fixture {
     _temp: tempfile::TempDir,
@@ -27,20 +37,63 @@ impl Fixture {
         MemoryService::new(self.roots.clone())
     }
 
+    fn write_aura(&self, name: &str, body: impl AsRef<str>) {
+        self.write(name, aura_note(body));
+    }
+
     fn request(&self) -> MemoryImportPrepare {
         MemoryImportPrepare {
             vault: MemoryVaultRequest { scope: MemoryScope::Global, workspace_id: None },
             kind: MemoryImportKind::Folder,
+            mode: MemoryImportMode::AuraNative,
             paths: vec![self.source.to_str().expect("UTF-8 fixture").into()],
         }
     }
 
+    fn request_mode(&self, mode: MemoryImportMode) -> MemoryImportPrepare {
+        MemoryImportPrepare {
+            vault: MemoryVaultRequest { scope: MemoryScope::Global, workspace_id: None },
+            kind: MemoryImportKind::Folder,
+            mode,
+            paths: vec![self.source.to_str().expect("UTF-8 fixture").into()],
+        }
+    }
+
+    fn preview_mode(
+        &self,
+        memory: &MemoryService,
+        vault: &Vault,
+        mode: MemoryImportMode,
+    ) -> MemoryImportView {
+        let mut view = memory
+            .prepare_import(vault, &self.request_mode(mode))
+            .expect("read selected notes")
+            .task
+            .expect("task");
+        while view.phase == MemoryImportPhase::Scanning {
+            view = memory
+                .scan_import(vault, view.task_id, 0)
+                .expect("check one batch")
+                .task
+                .expect("task");
+        }
+        view
+    }
+
     fn preview(&self, memory: &MemoryService, vault: &Vault) -> MemoryImportView {
-        memory
+        let mut view = memory
             .prepare_import(vault, &self.request())
             .expect("read selected notes")
             .task
-            .expect("task")
+            .expect("task");
+        while view.phase == MemoryImportPhase::Scanning {
+            view = memory
+                .scan_import(vault, view.task_id, 0)
+                .expect("check one batch")
+                .task
+                .expect("task");
+        }
+        view
     }
 
     fn confirm(&self, vault: &Vault, preview: &MemoryImportView, include: Vec<u32>) {
@@ -92,7 +145,7 @@ fn imports_keep_source_bytes_and_preview_similar_duplicates_credentials_and_date
     fixture.write("07-encoding.txt", [0xff, 0xff, 0x00]);
     fixture.write("08-big.txt", vec![b'q'; MAX_NOTE_BYTES + 1]);
     let ingest_start = UtcTimestamp::now();
-    let preview = fixture.preview(&memory, &vault);
+    let preview = fixture.preview_mode(&memory, &vault, MemoryImportMode::OtherAgent);
     let rows = &preview.entries;
     assert!(rows[0].duplicate && !rows[0].selected);
     assert!(rows[1].similar && !rows[1].duplicate && rows[1].selected);
@@ -108,30 +161,12 @@ fn imports_keep_source_bytes_and_preview_similar_duplicates_credentials_and_date
     }
     let before = fs::read(fixture.source.join("04-ordinary.txt")).expect("source");
     fixture.confirm(&vault, &preview, vec![2]);
-    let saved = memory.advance_import(&vault, preview.task_id).expect("save");
-    assert_eq!(saved.task.expect("task").imported, 3);
+    let status = vault.import_status(None).expect("confirmed other_agent task").task.expect("task");
+    assert_eq!(status.phase, MemoryImportPhase::Running);
+    assert_eq!(status.selected, 3);
     assert_eq!(fs::read(fixture.source.join("04-ordinary.txt")).expect("untouched source"), before);
-    let history = vault
-        .timeline(&Default::default())
-        .expect("timeline")
-        .entries
-        .into_iter()
-        .filter(|item| item.event.action == "import")
-        .collect::<Vec<_>>();
-    assert_eq!(history.len(), 3);
-    let item = history
-        .iter()
-        .find(|h| h.import_source.as_ref().is_some_and(|s| s.filename == "04-ordinary.txt"))
-        .expect("ordinary import");
-    let note = vault.read_id(item.event.id.expect("new id")).expect("imported note").note;
-    assert_eq!(note.metadata.category, "experience");
-    assert!(note.metadata.tags.is_empty());
-    assert_eq!(note.body.trim(), "Minute stone gates.");
-    assert_eq!(note.title(), "04-ordinary");
-    let receipt = vault
-        .search(&MemorySearch { query: "private ledger".into(), ..Default::default() })
-        .expect("tool search");
-    assert!(receipt.hits.is_empty() && receipt.withheld_for_credentials == 1);
+    // In OtherAgent mode, synchronous advance_import refuses so the model organizer owns commits.
+    assert!(memory.advance_import(&vault, preview.task_id).is_err());
 }
 
 #[test]
@@ -154,9 +189,9 @@ fn preview_recognizes_chinese_paraphrases_and_changes_at_the_end() {
             &WriteActor::default(),
         )
         .expect("existing note");
-    fixture.write("01-paraphrase.md", format!("# 发布规程\n{shared}，数据库迁移必须可回滚。"));
-    fixture.write("02-extension.md", format!("{existing}通知值班同事。"));
-    fixture.write("03-unrelated.md", "# 夏季苗圃\n扦插薄荷需遮阴，根部保湿，清晨移栽到花盆。");
+    fixture.write_aura("01-paraphrase.md", format!("# 发布规程\n{shared}，数据库迁移必须可回滚。"));
+    fixture.write_aura("02-extension.md", format!("{existing}通知值班同事。"));
+    fixture.write_aura("03-unrelated.md", "# 夏季苗圃\n扦插薄荷需遮阴，根部保湿，清晨移栽到花盆。");
 
     let rows = fixture.preview(&memory, &vault).entries;
     assert_eq!(
@@ -170,13 +205,13 @@ fn preview_recognizes_chinese_paraphrases_and_changes_at_the_end() {
 fn an_import_skips_only_the_source_that_changed_since_preview() {
     let fixture = Fixture::new();
     for name in ["01-lantern.md", "02-compass.md", "03-canopy.txt"] {
-        fixture.write(name, format!("Original field notes for {name}."));
+        fixture.write_aura(name, format!("Original field notes for {name}."));
     }
     let memory = fixture.memory();
     let vault = memory.global_vault().expect("destination");
     let preview = fixture.preview(&memory, &vault);
     fixture.confirm(&vault, &preview, vec![]);
-    fixture.write("02-compass.md", "The source was edited after approval.");
+    fixture.write_aura("02-compass.md", "The source was edited after approval.");
 
     let complete = memory
         .advance_import(&vault, preview.task_id)
@@ -218,9 +253,9 @@ fn folder_preview_lists_unreadable_files_with_their_reasons() {
     use std::os::windows::fs::OpenOptionsExt;
 
     let fixture = Fixture::new();
-    fixture.write("01-ordinary.md", "Harbor notebooks for lunar cartography.");
-    fixture.write("02-linked.md", "Linked record.");
-    fixture.write("03-busy.txt", "Open with exclusive access.");
+    fixture.write_aura("01-ordinary.md", "Harbor notebooks for lunar cartography.");
+    fixture.write_aura("02-linked.md", "Linked record.");
+    fixture.write_aura("03-busy.txt", "Open with exclusive access.");
     fs::hard_link(fixture.source.join("02-linked.md"), fixture._temp.path().join("other.md"))
         .expect("multiple links");
     let _exclusive = fs::OpenOptions::new()
@@ -248,7 +283,7 @@ fn folder_preview_lists_unreadable_files_with_their_reasons() {
 fn unfinished_receipt_survives_reopening_and_cancels_remaining_batches() {
     let fixture = Fixture::new();
     for i in 0..BATCH + 3 {
-        fixture.write(&format!("{i:03}.md"), format!("# Source {i}\nUnique value {i}."));
+        fixture.write_aura(&format!("{i:03}.md"), format!("# Source {i}\nUnique value {i}."));
     }
     let task_id;
     {
@@ -295,7 +330,7 @@ fn import_refuses_vault_sources_skips_hidden_subdirectories_and_honours_capacity
     let project = fixture.source.join("project/.memories");
     fs::create_dir_all(&project).expect("another Vault");
     fs::write(project.join("other.md"), "do not import").expect("other Vault source");
-    fixture.write("ordinary.md", "Safe content.");
+    fixture.write_aura("ordinary.md", "Safe content.");
     fs::create_dir(&fixture.roots.global).expect("destination");
     for i in 0..MAX_USER_NOTES {
         fs::write(fixture.roots.global.join(format!("{i}.md")), "").expect("counted user file");
@@ -346,7 +381,7 @@ fn import_does_not_invoke_a_configured_loopback_encoder() {
         },
     };
     let fixture = Fixture::new();
-    fixture.write("ordinary.md", "# Imported witness\nIsolated synthetic text.");
+    fixture.write_aura("ordinary.md", "# Imported witness\nIsolated synthetic text.");
     let memory = fixture.memory();
     let socket = TcpListener::bind(("127.0.0.1", 0)).expect("loopback server");
     socket.set_nonblocking(true).expect("only inspect already recorded requests");

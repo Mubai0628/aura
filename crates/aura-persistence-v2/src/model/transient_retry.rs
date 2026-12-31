@@ -203,7 +203,13 @@ pub fn run_retries(
     ))
 }
 
-fn retried(db: &Connection, step: ModelStepId) -> StoreResult<bool> {
+/// Whether `step` failed for a transient reason and was immediately superseded by an automatic
+/// retry step.
+pub fn was_retried(db: &Connection, step: ModelStepId) -> StoreResult<bool> {
+    retried(db, step)
+}
+
+pub(crate) fn retried(db: &Connection, step: ModelStepId) -> StoreResult<bool> {
     Ok(db
         .query_row(
             "SELECT 1 FROM events WHERE owner=?1 AND kind=?2 LIMIT 1",

@@ -22,6 +22,34 @@ test('the private documentation archive stays out of the public tree, including 
   );
 });
 
+test('isolated browser and import harnesses stay local alongside the desktop scripts they call', () => {
+  const desktop = (name) => ['apps', 'desktop', 'tests', name].join('/');
+  const launcher = (name) => ['crates', 'aura-launcher', 'src', name].join('/');
+  const production = launcher('data_backup.rs');
+  const unit = launcher('data_backup_tests.rs');
+  const ordinary = desktop('memory-import.spec.ts');
+  const paths = [
+    production,
+    unit,
+    ordinary,
+    launcher('data_backup_browser_tests.rs'),
+    desktop('browser-site-controls.spec.mjs'),
+    desktop('memory-release-import.spec.mjs'),
+  ];
+  const exported = selectPublicFiles(paths.map((path) => [path, path]));
+  assert.deepEqual([...exported.keys()], [production, unit, ordinary]);
+
+  const paired = '#[cfg(test)]\n#[path = "data_backup_browser_tests.rs"]\nmod browser_tests;\n';
+  const remaining = '#[cfg(test)]\n#[path = "data_backup_tests.rs"]\nmod tests;\n';
+  for (const eol of ['\n', '\r\n']) {
+    const source = ('fn restore() {}\n' + paired + remaining).replaceAll('\n', eol);
+    assert.equal(
+      TRANSFORMS[production](source, new Set(exported.keys())),
+      ('fn restore() {}\n' + remaining).replaceAll('\n', eol),
+    );
+  }
+});
+
 test('the exported size baseline keeps the ceilings of exported files and the crate ceilings', () => {
   const baseline = {
     adopted_on: '2026-10-10',

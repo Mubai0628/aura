@@ -1,7 +1,20 @@
 import type { AgentMessageTextSource } from '@aura/contracts/generated';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { MarkdownBlocks } from '../markdown-body';
-import { pageCacheKey, readPageCache, writePageCache } from './message-text-cache';
+import {
+  COLLAPSED_PREVIEW_THRESHOLD,
+  sliceCollapsedMarkdownPrefix,
+  UserCollapsedRenderContext,
+} from './collapsed-text-preview';
+import { cachedBody, pageCacheKey, queueId, sourceId, writePageCache } from './message-text-cache';
 import { messageTextQueue } from './message-text-queue';
 import { MentionContext, mentionOf } from '../files/mention-context';
 import { failedAction } from './failure-text';
@@ -22,34 +35,12 @@ const BODY_NEXT = '已显示的部分不受影响；点“重新读取正文”�
 /** A viewport margin so a body just below the fold loads before it is read. */
 const VIEWPORT_MARGIN = '600px';
 
-const sourceId = (source: AgentMessageTextSource): string => {
-  if (source.kind === 'user') return source.event_id;
-  if (source.kind === 'completion') return source.turn_task_id;
-  return source.model_step_id;
-};
-
-/** One queue id per immutable source, unique across sessions. */
-const queueId = (sessionId: string, source: AgentMessageTextSource): string =>
-  `${sessionId}:${source.kind}:${sourceId(source)}`;
-
 /** Confirms a page belongs to the same immutable source. A page whose source
  *  changed is rejected instead of being appended to another body. */
 const matchesSource = (page: AgentMessageTextSource, source: AgentMessageTextSource): boolean =>
   page.kind === source.kind && sourceId(page) === sourceId(source);
 
 const pageBytes = (text: string): number => new TextEncoder().encode(text).length;
-
-/** The caller has already keyed the cache by the authoritative sealed revision.
- *  The size and preview also have to agree; a prefix alone is never an identity. */
-const cachedBody = (
-  cached: string | undefined,
-  preview: string,
-  totalBytes: number,
-): string | undefined => {
-  if (cached === undefined) return undefined;
-  if (pageBytes(cached) === totalBytes && cached.startsWith(preview)) return cached;
-  return undefined;
-};
 
 /** Preview and subsequent pages all refer to the same immutable source, or to
  *  the same live body while the step is still running. */
@@ -90,6 +81,11 @@ export function MessageText({
     bodyId,
     sealedRevision,
   });
+  const collapsedPreview = useContext(UserCollapsedRenderContext);
+  const renderText =
+    role === 'user' && collapsedPreview && text.length > COLLAPSED_PREVIEW_THRESHOLD
+      ? sliceCollapsedMarkdownPrefix(text)
+      : text;
   const plain = PLAIN_ROLES.includes(role);
   // Plain text keeps the existing `className` exactly where it always was: on
   // the text element itself. A Markdown body carries its own block container,
@@ -113,13 +109,13 @@ export function MessageText({
         {plain ? (
           <p className={className ?? 'agent-message-text'}>{text}</p>
         ) : body === undefined ? (
-          <MarkdownBlocks programs={role === 'user'} streaming={streaming} text={text} />
+          <MarkdownBlocks programs={role === 'user'} streaming={streaming} text={renderText} />
         ) : (
           <MarkdownBlocks
             className={body}
             programs={role === 'user'}
             streaming={streaming}
-            text={text}
+            text={renderText}
           />
         )}
       </div>
@@ -176,8 +172,7 @@ function useProgressiveBody({
   const sealedKey =
     !partial && sealedRevision ? pageCacheKey(id, sealedRevision, totalBytes) : undefined;
   const initialBody = (): LoadedBody => {
-    const cached = sealedKey === undefined ? undefined : readPageCache(sealedKey);
-    const text = cachedBody(cached, preview, totalBytes) ?? preview;
+    const text = cachedBody(sealedKey, preview, totalBytes) ?? preview;
     return {
       bodyId,
       blocked: false,

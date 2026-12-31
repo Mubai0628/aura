@@ -153,6 +153,7 @@ impl CoreHttpClientGateway {
                 Err(super::user_proxy::HopSendError {
                     error: NetworkControlError::UserProxyFailure(failure),
                     request_not_started: true,
+                    ..
                 }) if proxy.is_some() => {
                     // Owner clarification: an unavailable proxy behaves as disabled. Only a
                     // proved pre-HTTP failure permits this direct attempt; never replay Unknown.

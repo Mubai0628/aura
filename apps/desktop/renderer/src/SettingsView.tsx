@@ -2,7 +2,7 @@ import { SettingsBoundary } from './ui/unsaved-settings';
 import { useSettingsLeave } from './ui/setting-drafts';
 import { ConfigRecoveryPanel } from './settings-recovery/ConfigRecoveryPanel';
 import { ProjectionCompatibilityNotice } from './ProjectionCompatibilityNotice';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AppIcon } from './app-icons';
 import type { CoreStatusPresentation, SettingsSection } from './app-shell-types';
@@ -14,6 +14,7 @@ import { AdvancedSettings } from './advanced-settings/AdvancedSettings';
 import { ArchiveSettings } from './session-lifecycle/ArchiveSettings';
 import { MemorySettings } from './memory-settings/MemorySettings';
 import { PersonalInstructionsSettings } from './personal-instructions/PersonalInstructionsSettings';
+import { prefetchPersonalInstructions } from './personal-instructions/instructions-cache';
 import { CommandSettings } from './command-settings/CommandSettings';
 import { AgentTeamSettings } from './agent-settings/AgentTeamSettings';
 import { HookSettings } from './hook-settings/HookSettings';
@@ -22,6 +23,9 @@ import { PluginSettings } from './plugin-settings/PluginSettings';
 import { SkillSettings } from './skill-settings/SkillSettings';
 import { AboutUpdates } from './app-updates/AboutUpdates';
 import { StorageSettings } from './storage-settings/StorageSettings';
+import { ShortcutSettings } from './shortcut-settings/ShortcutSettings';
+import { useShortcuts } from './shortcuts/shortcut-store';
+import { useWindowShortcuts } from './shortcuts/useShortcut';
 import type { WorkspaceId } from '@aura/contracts/generated';
 import { useSecurityControl } from './security-control-store';
 import type { NotificationInput } from './notification-center-store';
@@ -33,7 +37,7 @@ interface SettingsViewProps {
   coreReady: boolean;
   coreStatus: CoreStatusPresentation;
   onChangeSection: (section: SettingsSection) => void;
-  onClose: () => void;
+  onClose: (trigger?: HTMLElement | null) => void;
   onNotify: (notification: NotificationInput) => void;
   /** Withdraws the notices a state raised once it is fine again (key prefix). */
   onWithdrawNotice: (prefix: string) => void;
@@ -61,20 +65,43 @@ function SettingsContent({
   workspaceId,
 }: SettingsViewProps) {
   const leave = useSettingsLeave();
+  const [initialSection] = useState(section);
+  const [sectionSwitched, setSectionSwitched] = useState(false);
+  if (!sectionSwitched && section !== initialSection) {
+    setSectionSwitched(true);
+  }
   const select = (next: SettingsSection) => {
     if (next !== section) leave(() => onChangeSection(next));
   };
   const [query, setQuery] = useState('');
   const pane = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const shortcuts = useShortcuts();
+  useWindowShortcuts({
+    searchSettings: () => {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    },
+  });
   // Every section opens at its top, however far the last one was scrolled.
   useLayoutEffect(() => {
     if (pane.current) pane.current.scrollTop = 0;
   }, [section]);
+  useEffect(() => {
+    if (coreReady) prefetchPersonalInstructions();
+  }, [coreReady]);
   return (
-    <main className="settings-workspace">
+    <main className="settings-workspace" data-initial-entry={!sectionSwitched ? 'true' : undefined}>
       <header className="settings-header">
         <div className="settings-header-leading">
-          <button className="settings-back-button" onClick={() => leave(onClose)} type="button">
+          <button
+            className="settings-back-button"
+            onClick={(event) => {
+              const trigger = event.currentTarget;
+              leave(() => onClose(trigger));
+            }}
+            type="button"
+          >
             <AppIcon name="arrow-left" size={16} />
             返回会话
           </button>
@@ -89,10 +116,11 @@ function SettingsContent({
             <input
               onChange={(event) => setQuery(event.target.value)}
               placeholder="搜索设置"
+              ref={searchRef}
               type="search"
               value={query}
             />
-            <kbd>Ctrl+F</kbd>
+            {shortcuts.searchSettings ? <kbd>{shortcuts.searchSettings}</kbd> : null}
           </label>
           <span
             className={`settings-core-status state-${coreStatus.tone}`}
@@ -123,6 +151,7 @@ function SettingsContent({
           ) : null}
           {section === 'tools' ? <ToolSettings /> : null}
           {section === 'advanced' ? <AdvancedSettings coreReady={coreReady} /> : null}
+          {section === 'shortcuts' ? <ShortcutSettings coreReady={coreReady} /> : null}
           {section === 'archive' ? <ArchiveSettings /> : null}
           {section === 'storage' ? <StorageSettings coreReady={coreReady} /> : null}
           {section === 'personal-instructions' ? (

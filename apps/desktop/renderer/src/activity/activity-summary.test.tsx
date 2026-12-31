@@ -242,3 +242,93 @@ test('in a narrow window, 查看审查 opens the review and puts the card away',
   expect(within(slot).getByRole('button', { name: /展开近期活动/u })).toBeTruthy();
   slot.remove();
 });
+
+test.each([0.5, 0.2])(
+  'a collapsed card skips repository and recent action reads until opened at ratio %s',
+  async (ratio) => {
+    const git = window.aura.v1.git;
+    const viewport = document.createElement('div');
+    const column = document.createElement('div');
+    viewport.getBoundingClientRect = () => ({ width: 800, right: 800 }) as DOMRect;
+    column.getBoundingClientRect = () => ({ right: 710 }) as DOMRect;
+    const view = (id: string) => (
+      <ActivityNoteStack
+        combinedSidebarWidthRatio={ratio}
+        conversationColumnRef={{ current: column }}
+        viewportRef={{ current: viewport }}
+        episode={{ ...episode, session_id: id }}
+        summary={{
+          workspaceId: workspace,
+          sessionId: id,
+          running: false,
+          refreshKey: id,
+          onOpenReview: vi.fn(),
+        }}
+      />
+    );
+    const user = userEvent.setup();
+    const shown = render(view('first'));
+    shown.rerender(view('second'));
+    shown.rerender(view('third'));
+    const entry = screen.getByRole('button', { name: /展开近期活动/u });
+    expect(git.runtime).not.toHaveBeenCalled();
+    expect(activity).not.toHaveBeenCalled();
+    await user.click(entry);
+    await screen.findByRole('button', { name: '查看审查' });
+    expect(activity).toHaveBeenCalledTimes(1);
+    expect(activity).toHaveBeenCalledWith(expect.objectContaining({ session_id: 'third' }));
+    expect(git.read).toHaveBeenCalledWith(expect.objectContaining({ session_id: 'third' }));
+    await user.click(screen.getByRole('button', { name: '收起卡片' }));
+    shown.rerender(view('fourth'));
+    expect(git.runtime).toHaveBeenCalledTimes(1);
+    expect(activity).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: /展开近期活动/u }));
+    await waitFor(() =>
+      expect(git.read).toHaveBeenCalledWith(expect.objectContaining({ session_id: 'fourth' })),
+    );
+    expect(activity).toHaveBeenLastCalledWith(expect.objectContaining({ session_id: 'fourth' }));
+  },
+);
+
+test('on a keyed conversation switch the card waits for its parent viewport before reading Git', async () => {
+  const canvas = { current: null as HTMLDivElement | null };
+  const column = { current: null as HTMLDivElement | null };
+  const page = (id: string) => (
+    <div
+      key={id}
+      ref={(node) => {
+        canvas.current = node;
+        if (node) node.getBoundingClientRect = () => ({ width: 820, right: 820 }) as DOMRect;
+      }}
+    >
+      <div
+        ref={(node) => {
+          column.current = node;
+          if (node) node.getBoundingClientRect = () => ({ right: 720 }) as DOMRect;
+        }}
+      />
+      <ActivityNoteStack
+        combinedSidebarWidthRatio={0.2}
+        conversationColumnRef={column}
+        viewportRef={canvas}
+        episode={{ ...episode, session_id: id }}
+        summary={{
+          workspaceId: workspace,
+          sessionId: id,
+          running: false,
+          refreshKey: id,
+          onOpenReview: vi.fn(),
+        }}
+      />
+    </div>
+  );
+  const view = render(page('first'));
+  view.rerender(page('second'));
+  view.rerender(page('third'));
+  expect(window.aura.v1.git.runtime).not.toHaveBeenCalled();
+  expect(activity).not.toHaveBeenCalled();
+  await userEvent.setup().click(screen.getByRole('button', { name: /展开近期活动/u }));
+  await screen.findByRole('button', { name: '查看审查' });
+  expect(window.aura.v1.git.runtime).toHaveBeenCalledTimes(1);
+  expect(activity).toHaveBeenCalledWith(expect.objectContaining({ session_id: 'third' }));
+});

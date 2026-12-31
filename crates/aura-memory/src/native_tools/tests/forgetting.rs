@@ -44,7 +44,10 @@ fn model_forget_and_desktop_restore_update_current_retrieval_hints_and_canvas() 
     let original = direct();
     assert!(original.hits.iter().any(|h| h.note.metadata.id == first));
     let search_visible = || {
-        f.tool("memory.search", json!({"scope":"global","query":"src/alder_latch.rs"}))["hits"]
+        f.tool(
+            "memory.search",
+            json!({"scope":"global","queries":[{"fields":["body"],"query":"src/alder_latch.rs"}]}),
+        )["results"][0]["hits"]
             .as_array()
             .expect("verified search hits")
             .iter()
@@ -65,19 +68,11 @@ fn model_forget_and_desktop_restore_update_current_retrieval_hints_and_canvas() 
         .memory
         .canvas_place_fixture(&key, current, Some(GraphPoint { x: 47., y: 91. }), true)
         .expect("save fixed position");
-    let mut seeds: Vec<_> =
+    let seeds: Vec<_> =
         original.hits.iter().filter(|h| h.note.metadata.id == other).cloned().collect();
     assert_eq!(seeds.len(), 1);
-    let associated = |seeds: &mut Vec<_>| {
-        f.memory.augment_native_recall(
-            f.workspace.workspace_id,
-            std::slice::from_ref(&vault),
-            &search.query,
-            seeds,
-        )
-    };
-    let mut before = seeds.clone();
-    associated(&mut before);
+    let associated = || f.augmented(&vault, &search.query, &seeds);
+    let before = associated();
     assert!(before.iter().any(|h| h.associated && h.note.metadata.id == first));
     assert_eq!(
         f.tool("memory.forget", json!({"scope":"global","targets":["n1"]}))["entries"][0]["state"],
@@ -89,8 +84,7 @@ fn model_forget_and_desktop_restore_update_current_retrieval_hints_and_canvas() 
     assert!(!search_visible() && !standing() && !hints());
     let formerly_cached = recall::search(&[vault.as_ref()], &search, &[], original.cached());
     assert!(!formerly_cached.hits.iter().any(|h| h.note.metadata.id == first));
-    associated(&mut seeds);
-    assert!(seeds.iter().all(|h| h.note.metadata.id != first));
+    assert!(associated().iter().all(|h| h.note.metadata.id != first));
     let hidden = f.settle();
     assert!(hidden.revision > graph.revision && !hidden.nodes.contains_key(&key));
     assert!(hidden.edges.iter().all(|e| e.pair.0 != key && e.pair.1 != key));
@@ -106,8 +100,35 @@ fn model_forget_and_desktop_restore_update_current_retrieval_hints_and_canvas() 
     assert_eq!(position.pin_revision, fixed.pin_revision);
     assert_eq!((position.x, position.y), (47.0, 91.0));
     assert!(restored.edges.iter().any(|e| e.pair.0 == key || e.pair.1 == key));
-    associated(&mut seeds);
-    assert!(seeds.iter().any(|h| h.associated && h.note.metadata.id == first));
+    // Reproduce a watcher batch between publishing a graph and reading its neighbors.
+    // A bounded lock holder makes a blocking regression fail instead of hanging the test.
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let holder = {
+        let vault = vault.clone();
+        std::thread::spawn(move || {
+            let _state = vault.lock();
+            held_tx.send(()).expect("held");
+            let _ = done_rx.recv_timeout(std::time::Duration::from_secs(2));
+        })
+    };
+    held_rx.recv().expect("watcher holds Vault");
+    let mut blocked = seeds.clone();
+    let (_, _, stages) = crate::search_probe::measure(|| {
+        f.memory.augment_native_recall(
+            f.workspace.workspace_id,
+            std::slice::from_ref(&vault),
+            &search.query,
+            &mut blocked,
+        )
+    });
+    done_tx.send(()).expect("optional recall did not wait for a watcher");
+    holder.join().expect("holder released Vault");
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(blocked[0].note.metadata.id, other);
+    println!("restored busy view: seeds={}, stages={stages:?}", blocked.len());
+    assert!(stages.iter().any(|(stage, _)| *stage == "view_busy"));
+    assert!(associated().iter().any(|h| h.associated && h.note.metadata.id == first));
     let pair = GraphLinkId {
         a: GraphNodeId::Global { memory_id: first },
         b: GraphNodeId::Global { memory_id: other },

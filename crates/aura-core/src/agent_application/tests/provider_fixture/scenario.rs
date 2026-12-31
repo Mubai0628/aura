@@ -94,6 +94,12 @@ pub enum Scenario {
     /// The first two requests stream only reasoning that keeps coming back to one paragraph; the
     /// third is answered plainly.
     ReasoningLoopThenText,
+    /// The first request leaks raw DSML tool markup into plain text with end_turn; the second
+    /// answers cleanly.
+    LeakedDsmlThenText,
+    /// The first request pairs a real tool call with leaked DSML markup in assistant text; the
+    /// leaked attempt must be aborted before any tool runs, and the retry answers cleanly.
+    LeakedDsmlMixedThenText,
     /// Plain answers, and a compaction answered the first time it is asked.
     CompactOnPrefix,
     /// A large real file read with a configurable auxiliary summary result.
@@ -101,8 +107,12 @@ pub enum Scenario {
         summary: bool,
     },
     /// Plain answers; every compaction asked on the step's request, which carries its tools, is
-    /// answered with a write that must never run, and one asked the isolated way with a summary.
+    /// answered with a write that must never run.
     CompactToolOnPrefix,
+    /// Plain answers; the first compaction request is answered with a write tool call (and
+    /// reasoning content) that must never run, and once its call is answered on the same prefix
+    /// via closing_exchange, the second compaction request replies with the summary.
+    CompactToolThenSummaryOnPrefix,
     /// Plain answers; a compaction asked on the step's request is answered with a write that must
     /// never run, and once its call is answered, with the summary.
     /// Plain answers; the first compaction's answer breaks off after its first words, and the
@@ -111,6 +121,9 @@ pub enum Scenario {
     /// Eleven reads, of `read-0.txt` to `read-10.txt`, then an answer; the tenth request
     /// is parked until `release_window`, so a test can set the window from its size.
     ClearOldResults,
+    /// Reads near the input limit. Summaries and the first ordinary request after
+    /// local recovery fail with a transient stream error.
+    SummaryOutage,
     /// A Tool call that reads a file larger than the retention budget, then one oversized
     /// response: compaction replaces the call, and the request after it must no longer carry
     /// the call's wire binding.
@@ -178,6 +191,8 @@ pub enum Scenario {
     /// First step reasons until the output limit and is cut off before any answer or
     /// Tool call: the reminder has to say why the response was empty.
     ThinkingCutOff,
+    /// Every step returns only `"We"` reasoning and stops at `MaxOutputTokens`.
+    ThinkingCutOffForever,
     /// Leave one real request interrupted, then complete later tasks without
     /// reactivating the interrupted lineage.
     RecoveredSession,
@@ -258,6 +273,7 @@ impl Scenario {
                 Self::Compact
                     | Self::CompactHold
                     | Self::ClearOldResults
+                    | Self::SummaryOutage
                     | Self::CompactAfterTool
                     | Self::CompactedAddition
                     | Self::BranchingCompaction
@@ -272,7 +288,10 @@ impl Scenario {
     pub const fn compacts_on_prefix(self) -> bool {
         matches!(
             self,
-            Self::CompactOnPrefix | Self::CompactToolOnPrefix | Self::CompactInterruptedOnPrefix
+            Self::CompactOnPrefix
+                | Self::CompactToolOnPrefix
+                | Self::CompactToolThenSummaryOnPrefix
+                | Self::CompactInterruptedOnPrefix
         )
     }
 

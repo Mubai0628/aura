@@ -33,6 +33,12 @@ export const errorCodeLabel = (
       return '超时，未执行';
     case 'chrome.disconnected':
       return 'Chrome 已断开，未执行';
+    case 'fs.checkpoint_full':
+      return tool === 'fs.delete'
+        ? '回退空间已满，未删除。请检查设置 → 存储'
+        : '回退空间已满，未写入。请检查设置 → 存储';
+    case 'fs.checkpoint_unavailable':
+      return tool === 'fs.delete' ? '无法保存回退记录，未删除' : '无法保存回退记录，未写入';
     case 'fs.file_in_use':
       return '文件被别的程序占用，未执行';
     case 'fs.deferred_by_editor_activity':
@@ -94,6 +100,8 @@ export const notExecutedCodeLabel = (
       return '你拒绝了，未执行';
     case 'tool.approval.invalidated':
       return '权限模式已变，未执行';
+    case 'tool.resource.prior_effect':
+      return '已拦截重复操作，请核对原结果';
     case 'tool.hook.blocked':
       return '被 Hook 拦下，未执行';
     case 'tool.network.timed_out':

@@ -23,6 +23,7 @@ export interface InspectorProps {
   readonly onForget: (node: number) => void;
   readonly onHide: (link: number) => void;
   readonly onRemoveLink: (link: number) => void;
+  readonly onRefresh: () => void;
 }
 
 /** The card over the canvas for what is selected: its title, a line with its buttons, the rest. */

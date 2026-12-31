@@ -50,12 +50,17 @@ fn users(request: &Value) -> Vec<String> {
         .collect()
 }
 
-/// A Chat request's instructions, and the task state its system message ends with.
+/// A Chat request's stable instructions and its trailing task state.
 fn instructions_and_state(request: &Value) -> (String, String) {
-    let text = request["messages"][0]["content"].as_str().expect("instructions");
-    let (before, state) = text.split_once("<Current-Task-State>\n").expect("task state");
-    let (state, after) = state.split_once("</Current-Task-State>").expect("end of task state");
-    (format!("{before}{after}"), state.to_owned())
+    let messages = request["messages"].as_array().expect("messages");
+    let instructions = messages[0]["content"].as_str().expect("instructions");
+    assert!(!instructions.contains("<Current-Task-State>"));
+    let tail = messages.last().expect("tail task state");
+    assert_eq!(tail["role"], "user");
+    let text = tail["content"].as_str().expect("tail task state");
+    let (_, state) = text.split_once("<Current-Task-State>\n").expect("task state");
+    let (state, _) = state.split_once("</Current-Task-State>").expect("end of task state");
+    (instructions.to_owned(), state.to_owned())
 }
 
 async fn history(runtime: &crate::RuntimeState, session: SessionId) -> Value {

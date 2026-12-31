@@ -16,7 +16,7 @@ use aura_runtime_contract::{
     ActiveInstallState, BuildComponentKind, BuildComponentManifest, ReleaseDescriptor,
     ReleaseIdentity, ReleaseTrustDomain,
 };
-use aura_windows_platform::installer::RunningProgram;
+use aura_windows_platform::installer::{RunningProgram, reserve_installation};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -24,7 +24,7 @@ use crate::{
     folder_check::{self, Size},
     host::Host,
     marker,
-    payload::{self, Archive, ICON, LAUNCHER},
+    payload::{self, Archive, LAUNCHER},
     private_folder, register,
 };
 
@@ -300,45 +300,6 @@ fn nonce() -> String {
     format!("{}", ReleaseBundleId::new()).to_lowercase()
 }
 
-/// Moves `from` over `to`, keeping what was at `to` beside it until the caller says the move held.
-struct Replaced {
-    kept: Option<PathBuf>,
-    to: PathBuf,
-}
-
-impl Replaced {
-    fn rename(from: &Path, to: &Path, keep_as: PathBuf) -> Result<Self> {
-        let kept = if to.exists() {
-            fs::rename(to, &keep_as)
-                .with_context(|| format!("cannot move {} aside", to.display()))?;
-            Some(keep_as)
-        } else {
-            None
-        };
-        if let Err(error) = fs::rename(from, to) {
-            if let Some(kept) = &kept {
-                let _ = fs::rename(kept, to);
-            }
-            return Err(error).with_context(|| format!("cannot move {} into place", to.display()));
-        }
-        Ok(Self { kept, to: to.to_path_buf() })
-    }
-
-    /// What was moved in goes, and what was there before comes back.
-    fn undo(self) {
-        let _ = fs::remove_dir_all(&self.to).or_else(|_| fs::remove_file(&self.to));
-        if let Some(kept) = self.kept {
-            let _ = fs::rename(kept, &self.to);
-        }
-    }
-
-    fn keep(self) {
-        if let Some(kept) = self.kept {
-            let _ = fs::remove_dir_all(&kept).or_else(|_| fs::remove_file(&kept));
-        }
-    }
-}
-
 /// Installs the release according to `plan`. `program` is this setup program, whose bytes without
 /// the release become the installation's uninstaller when the release names no setup program.
 pub fn install(
@@ -350,12 +311,76 @@ pub fn install(
     options: &Options,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<()> {
+    install_and_hold(host, program, archive, release, plan, options, progress).map(drop)
+}
+
+/// Quiet mode keeps the same reservation until its optional data and location changes finish.
+pub fn install_and_hold(
+    host: &dyn Host,
+    program: &Path,
+    archive: &mut Archive,
+    release: &Release,
+    plan: &Plan,
+    options: &Options,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<aura_windows_platform::installer::InstallationGuard> {
+    let guard = reserve_installation(&plan.root)?;
+    install_reserved(host, program, archive, release, plan, options, progress, None)?;
+    Ok(guard)
+}
+
+/// The interactive owner holds both installation reservations through an optional relocation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn install_reserved(
+    host: &dyn Host,
+    program: &Path,
+    archive: &mut Archive,
+    release: &Release,
+    plan: &Plan,
+    options: &Options,
+    progress: &mut dyn FnMut(u64, u64),
+    meeting: Option<&crate::coordination::Meeting>,
+) -> Result<()> {
     let root = &plan.root;
     ensure!(plan.kind != Kind::Relocate, "moving an installation installs nothing");
-    if !options.while_running {
+    if let Some(meeting) = meeting {
+        meeting.target.recheck(host)?;
+        crate::coordination::released(host, plan, release, &meeting.target)?;
+    } else if !options.while_running {
         ensure_not_running(host, root)?;
     }
+    aura_launcher::replacement::recover(root)?;
     let namespace = &release.manifest.bundle_namespace;
+    if plan.kind == Kind::Fresh {
+        ensure!(
+            !root.exists() || fs::read_dir(root)?.next().is_none(),
+            "安装目标已改变，请重新选择空目录。"
+        );
+    } else {
+        let installed = read_install_state(root)?;
+        ensure!(
+            installed.release_descriptor.bundle_namespace == *namespace
+                && marker::is_installation_of(root, namespace),
+            "安装标识已改变。"
+        );
+        ensure!(
+            installed.pending.is_none()
+                || (options.while_running && installed.pending.as_ref() == Some(&release.version)),
+            "已有版本等待试运行。请先启动 Aura 完成上次更新。"
+        );
+        if let Kind::Upgrade { from } | Kind::Downgrade { from } = &plan.kind {
+            ensure!(*from == installed.active, "已安装版本改变，请重新确认。");
+        }
+        let locations = aura_data_location::Locations::resolve(
+            &host.roots()?,
+            namespace,
+            &aura_data_location::InstallCopy::of(&installed),
+        )?;
+        ensure!(
+            !locations.fixed_root.join(aura_data_move::JOURNAL_FILE).try_exists()?,
+            "还有数据移动操作没有完成。请先启动 Aura 完成或撤销移动后再安装。"
+        );
+    }
     let state = match &plan.kind {
         Kind::Fresh => ActiveInstallState {
             active: release.version.clone(),
@@ -393,74 +418,45 @@ pub fn install(
     let result = (|| -> Result<()> {
         payload::extract(archive, &staging, progress)?;
         let version_folder = root.join("versions").join(&release.version);
-        // A relay Chrome started from this version before it was left would hold the folder.
-        stop_relays(host, &version_folder)?;
-        let moved = Replaced::rename(
-            &staging.join("versions").join(&release.version),
-            &version_folder,
-            root.join("versions").join(format!(".replaced-{}-{}", release.version, nonce())),
-        )
-        .map_err(|error| in_use(host, &version_folder, error))?;
-        if let Err(error) = resolve_version(root, &release.version, Some(&release.descriptor)) {
-            moved.undo();
-            return Err(error.context(Refusal::FilesMismatch));
-        }
-        // Keep the old version folder until the launcher can open its replacement.
-        if plan.kind == Kind::Repair
-            && let Err(error) = write_install_state(root, &state)
-        {
-            moved.undo();
-            return Err(error);
-        }
-        moved.keep();
-        // The launcher and the uninstaller are copies of the programs the manifest names in the
-        // version folder just checked, never files from the archive's root.
+        let source = resolve_version(&staging, &release.version, Some(&release.descriptor))
+            .context(Refusal::FilesMismatch)?;
         let named = |kind| {
-            release
+            source
                 .manifest
                 .components
                 .iter()
                 .find(|component| component.kind == kind)
-                .map(|component| version_folder.join(&component.relative_path))
+                .map(|component| source.directory.join(&component.relative_path))
         };
         let launcher =
             named(BuildComponentKind::Launcher).context("the release has no launcher")?;
-        fs::copy(&launcher, staging.join(LAUNCHER))?;
-        match named(BuildComponentKind::Setup) {
-            Some(setup) => fs::copy(&setup, staging.join(UNINSTALLER)).map(|_| ())?,
-            None => {
-                fs::write(staging.join(UNINSTALLER), payload::program_without_release(program)?)?
+        fs::copy(launcher, staging.join(LAUNCHER))?;
+        if let Some(setup) = named(BuildComponentKind::Setup) {
+            fs::copy(setup, staging.join(UNINSTALLER))?;
+        } else {
+            fs::write(staging.join(UNINSTALLER), payload::program_without_release(program)?)?;
+        }
+        if let Some(meeting) = meeting {
+            meeting.target.recheck(host)?;
+            crate::coordination::released(host, plan, release, &meeting.target)?;
+        } else {
+            if !options.while_running {
+                ensure_not_running(host, root)?;
             }
+            stop_relays(host, &version_folder)?;
         }
-        Replaced::rename(
-            &staging.join(LAUNCHER),
-            &root.join(LAUNCHER),
-            root.join(format!(".replaced-{}.exe", nonce())),
-        )?
-        .keep();
-        if staging.join(ICON).is_file() {
-            Replaced::rename(
-                &staging.join(ICON),
-                &root.join(ICON),
-                root.join(format!(".replaced-{}.ico", nonce())),
-            )?
-            .keep();
-        }
-        Replaced::rename(
-            &staging.join(UNINSTALLER),
-            &root.join(UNINSTALLER),
-            root.join(format!(".replaced-{}.exe", nonce())),
-        )?
-        .keep();
-        Ok(())
+        marker::write(root, namespace)?;
+        aura_launcher::replacement::publish(
+            root,
+            &staging,
+            &release.version,
+            &state,
+            &release.descriptor,
+        )
+        .map_err(|error| in_use(host, &version_folder, error))
     })();
     let _ = fs::remove_dir_all(&staging);
     result?;
-    marker::write(root, namespace)?;
-
-    if plan.kind != Kind::Repair {
-        write_install_state(root, &state)?;
-    }
     remove_unkept_versions(root, &state);
     register::shortcuts(host, root, namespace, options.desktop_shortcut)?;
     register::entry(host, root, namespace, &release.version)?;
@@ -503,7 +499,10 @@ pub fn apply_update(
 
 /// Lets the previous version wait as a trial for the next start.
 pub fn roll_back(root: &Path) -> Result<String> {
+    let _guard = reserve_installation(root)?;
+    aura_launcher::replacement::recover(root)?;
     let state = read_install_state(root)?;
+    ensure!(state.pending.is_none(), "已有版本等待试运行。");
     let back = aura_launcher::roll_back(&state).context(Refusal::NoPreviousVersion)?;
     resolve_version(root, back.pending.as_deref().unwrap_or_default(), None)
         .context(Refusal::PreviousIncomplete)?;

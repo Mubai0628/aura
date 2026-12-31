@@ -104,6 +104,34 @@ pub fn request_input_budget_v1(
     Ok((safety_reserve_tokens, request_input_budget_tokens))
 }
 
+/// Computes the input budget directly from a model's compaction threshold percentage (default 85%).
+/// The remaining share of the window (e.g. 15%) serves as output and headroom without an extra
+/// safety reserve cut.
+pub fn request_input_budget_for_threshold(
+    runtime_effective_window_tokens: u64,
+    compaction_threshold_percent: u8,
+) -> Result<(u64, u64), ContextBudgetError> {
+    if runtime_effective_window_tokens <= 1 {
+        return Err(ContextBudgetError::RequestBudgetExceeded);
+    }
+    let input_budget = aura_model_domain::compaction_threshold_tokens(
+        runtime_effective_window_tokens,
+        compaction_threshold_percent,
+    );
+    Ok((0, input_budget))
+}
+
+/// Maximum input tokens that still leave minimal room for an outgoing response when no
+/// compressible history can be compacted below the compaction threshold.
+#[must_use]
+pub fn hard_window_input_limit(
+    runtime_effective_window_tokens: u64,
+    configured_max_output_tokens: u64,
+) -> u64 {
+    let min_output = configured_max_output_tokens.clamp(1, 4_096);
+    runtime_effective_window_tokens.saturating_sub(min_output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,5 +153,18 @@ mod tests {
         assert_eq!(utf8_byte_upper_bound("hello"), 5);
         assert_eq!(utf8_byte_upper_bound("你好"), 6);
         assert_eq!(utf8_byte_upper_bound("😀"), 4);
+    }
+
+    #[test]
+    fn threshold_budget_uses_compaction_percentage_without_safety_cut() {
+        assert_eq!(request_input_budget_for_threshold(200_000, 85), Ok((0, 170_000)));
+        assert_eq!(request_input_budget_for_threshold(100_001, 85), Ok((0, 85_000)));
+        assert_eq!(
+            request_input_budget_for_threshold(1, 85),
+            Err(ContextBudgetError::RequestBudgetExceeded)
+        );
+        assert_eq!(hard_window_input_limit(200_000, 64_000), 195_904);
+        assert_eq!(hard_window_input_limit(200_000, 1_024), 198_976);
+        assert_eq!(hard_window_input_limit(10, 0), 9);
     }
 }

@@ -33,7 +33,10 @@ pub fn page(
     turn: &TurnTask,
     cursor: Option<&AgentTurnHistoryCursor>,
 ) -> StoreResult<Messages> {
-    let mut user_ids = vec![turn.root_user_event_id];
+    let mut user_ids = Vec::new();
+    if super::resumption::previous(db, turn.turn_task_id)?.is_none() {
+        user_ids.push(turn.root_user_event_id);
+    }
     user_ids
         .extend(inbox::consumed(db, turn.turn_task_id)?.into_iter().flat_map(|g| g.user_event_ids));
     user_ids.extend(super::query::events(db, turn.turn_task_id)?);
@@ -79,7 +82,15 @@ pub fn page(
             })
         })
         .collect::<StoreResult<_>>()?;
-    let steps = model_context::steps(db, turn.agent_run_id)?;
+    let mut steps = Vec::new();
+    for step in model_context::steps(db, turn.agent_run_id)? {
+        if matches!(step.state, ModelStepState::Failed { .. })
+            && crate::model::transient_retry::was_retried(db, step.model_step_id)?
+        {
+            continue;
+        }
+        steps.push(step);
+    }
     let ids: Vec<_> = steps.iter().map(|s| s.model_step_id).collect();
     let end =
         page_start(&ids, cursor.and_then(|c| c.before_model_step_id.as_ref()), cursor.is_none())?;
@@ -202,7 +213,7 @@ fn parsed<T: serde::de::DeserializeOwned>(raw: Option<String>) -> Option<T> {
     raw.filter(|raw| raw != "null").and_then(|raw| serde_json::from_str(&raw).ok())
 }
 
-/// Older tool results this step's request cleared, with nothing summarized.
+/// Tool bodies now available on demand, without a committed summary.
 fn cleared_before(
     meter: &FrozenMeter,
 ) -> Option<aura_projection_contract::AgentContextClearedView> {
@@ -296,6 +307,39 @@ fn compacting_before(
     .transpose()
 }
 
+fn compaction_failed_before(
+    db: &Connection,
+    step: &ModelStep,
+    session: SessionId,
+    has_compacted: bool,
+    is_compacting: bool,
+    proceeded: bool,
+) -> StoreResult<Option<aura_projection_contract::AgentContextCompactionFailedView>> {
+    if has_compacted || is_compacting || !proceeded {
+        return Ok(None);
+    }
+    let row: Option<(String, String)> = db
+        .query_row(
+            concat!(
+                "SELECT json_extract(payload,'$.code'), created_at ",
+                "FROM events ",
+                "WHERE owner=?1 AND kind='context.compaction_failure' AND version=1 ",
+                "AND json_extract(payload,'$.session_id')=?2 ",
+                "ORDER BY sequence DESC LIMIT 1"
+            ),
+            params![step.model_step_id.to_string(), session.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    row.map(|(code, at)| {
+        Ok(aura_projection_contract::AgentContextCompactionFailedView {
+            code,
+            at: at.parse().map_err(|_| Error::Conflict)?,
+        })
+    })
+    .transpose()
+}
+
 /// When the last attempt of a finished compaction before this step ended, if one did.
 fn compacted_until(
     db: &Connection,
@@ -379,7 +423,19 @@ fn assistant(
         };
     let meter = frozen_context_meter(db, &step.model_step_id.to_string());
     let context_compacted = compacted_before(db, step, session, &meter)?;
-    let context_cleared = cleared_before(&meter);
+    let context_compacting = compacting_before(db, step, session)?;
+    let proceeded = snapshot.is_some() || complete;
+    let context_compaction_failed = compaction_failed_before(
+        db,
+        step,
+        session,
+        context_compacted.is_some(),
+        context_compacting.is_some(),
+        proceeded,
+    )?;
+    // A transient retry rebuilds its draft. Only the completed step becomes
+    // the session's adopted projection. A committed summary is independent.
+    let context_cleared = if complete { cleared_before(&meter) } else { None };
     Ok(AgentAssistantView {
         model_step_id: step.model_step_id,
         model_profile_id: snapshot.as_ref().map(|s| s.model_profile_id).or(meter.model_profile_id),
@@ -394,7 +450,8 @@ fn assistant(
         sealed_revision,
         context_usage: meter.usage,
         context_compaction_running: meter.compaction_running,
-        context_compacting: compacting_before(db, step, session)?,
+        context_compacting,
+        context_compaction_failed,
         compacted_until: if complete { None } else { compacted_until(db, step, session)? },
         context_compacted,
         context_cleared,

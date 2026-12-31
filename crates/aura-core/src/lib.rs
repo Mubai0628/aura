@@ -82,8 +82,7 @@ mod service_rebuild;
 mod tool_credential_service;
 
 use command_claims::{
-    ClaimVerdict, CommandClaim, CommandFlights, CommandOutcomeLedger, CommandReservation,
-    CommandSettlement, claim_verdict, command_invocation_refusal, missing_claim_error,
+    CommandClaim, CommandFlights, CommandOutcomeLedger, CommandReservation, CommandSettlement,
     needs_command_claim, reserve_command_invocation, settle_command_claim,
 };
 
@@ -791,6 +790,9 @@ pub async fn run_core(options: CoreOptions) -> Result<()> {
             json!({ "process_id": state.options.parent_process_id }),
         );
         let served = serve_connection(Arc::clone(&state), server, actual_parent).await;
+        if runtime_lifecycle::committed(&state) {
+            return Ok(());
+        }
         if let Err(ref error) = served {
             append_core_log("pipe_connection_closed", json!({ "reason": error.to_string() }));
             if error.downcast_ref::<PairingInvalidated>().is_some() {
@@ -2528,48 +2530,29 @@ async fn handle_request(
         send_success(queue, request.id, serde_json::to_value(outcome)?).await?;
         return Ok(IpcRequestTerminal::Succeeded);
     }
-    if is_side_effecting_main_method(&request.method) {
-        let Some(command_invocation_id) = request.command_invocation_id else {
-            let error = IpcErrorEnvelope {
-                code: ErrorCode::new("ipc.command_invocation_id_required")?,
-                category: ErrorCategory::Validation,
-                message: "这次请求缺少操作编号，Aura Core 没有执行它；请重试。".to_owned(),
-                retryable: false,
-                correlation_id: request.id,
-                terminal: IpcRequestTerminal::Failed,
-                details: BTreeMap::new(),
-            };
-            send_json(queue, QueuePriority::P0, &JsonRpcResponse::failure(request.id, error))
-                .await?;
-            return Ok(IpcRequestTerminal::Failed);
-        };
-        if needs_command_claim(&request.method) {
-            // One verdict, decided by the ledger: this request owns the live claim
-            // (it may run), or the id belongs to another attempt (the frozen
-            // refusal), or no claim was presented at all (an internal invariant —
-            // every execution path takes its claim through the same entry point).
-            let verdict = {
-                let outcomes = state
-                    .command_outcomes
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("command outcome ledger was poisoned"))?;
-                claim_verdict(&outcomes, request.id, command_invocation_id, owned_claim)
-            };
-            let error = match verdict {
-                ClaimVerdict::Owned => None,
-                ClaimVerdict::Refused(refusal) => {
-                    Some(command_invocation_refusal(request.id, command_invocation_id, refusal)?)
-                }
-                ClaimVerdict::Missing => Some(missing_claim_error(request.id)?),
-            };
-            if let Some(error) = error {
-                send_json(queue, QueuePriority::P0, &JsonRpcResponse::failure(request.id, error))
-                    .await?;
-                return Ok(IpcRequestTerminal::Failed);
-            }
-        }
+    if is_side_effecting_main_method(&request.method)
+        && let Some(error) = command_claims::dispatch_error(
+            &state.command_outcomes,
+            request,
+            needs_command_claim(&request.method),
+            owned_claim,
+        )?
+    {
+        send_json(queue, QueuePriority::P0, &JsonRpcResponse::failure(request.id, error)).await?;
+        return Ok(IpcRequestTerminal::Failed);
     }
+    let Ok(_admission) = runtime_lifecycle::admit(state, &request.method) else {
+        let error = command_claims::paused_error(request.id)?;
+        send_recorded_response(state, queue, request, JsonRpcResponse::failure(request.id, error))
+            .await?;
+        return Ok(IpcRequestTerminal::Failed);
+    };
     match request.method.as_str() {
+        "runtime.installer_exit" => {
+            let report = runtime_lifecycle::installer_exit(state, request.params.clone()).await?;
+            send_success(queue, request.id, report).await?;
+            Ok(IpcRequestTerminal::Succeeded)
+        }
         // Main is quitting. The Store records a normal exit, so the next
         // start checks only its structure first (see `BrokerJournal::prepare_exit`).
         "runtime.prepare_exit" => {

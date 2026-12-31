@@ -35,6 +35,7 @@ fn stream_chunks_are_bounded_and_have_four_credits() {
         );
     }
     let snapshot = Snapshot {
+        pins: None,
         pending: false,
         positions_unavailable: None,
         placement_settings: None,
@@ -77,6 +78,7 @@ fn stream_chunks_are_bounded_and_have_four_credits() {
             .canvas_pull(
                 owner,
                 GraphPullRequest {
+                    interacting: None,
                     session,
                     acknowledge_through: GraphCounter::new(seq),
                     base_graph_revision: rev.map(GraphCounter::new),
@@ -153,6 +155,7 @@ fn scope_switch_and_placement_races_cannot_apply_an_old_request() {
         .canvas_pull(
             owner,
             GraphPullRequest {
+                interacting: None,
                 session,
                 acknowledge_through: GraphCounter::new(0),
                 base_graph_revision: None,
@@ -167,6 +170,7 @@ fn scope_switch_and_placement_races_cannot_apply_an_old_request() {
         .canvas_pull(
             owner,
             GraphPullRequest {
+                interacting: None,
                 session,
                 acknowledge_through: end.sequence,
                 base_graph_revision: Some(graph_revision),
@@ -199,6 +203,7 @@ fn scope_switch_and_placement_races_cannot_apply_an_old_request() {
         .canvas_pull(
             owner,
             GraphPullRequest {
+                interacting: None,
                 session,
                 acknowledge_through: starting.envelopes.last().expect("begin and end").sequence,
                 base_graph_revision: Some(graph_revision),
@@ -219,6 +224,7 @@ fn scope_switch_and_placement_races_cannot_apply_an_old_request() {
         .canvas_pull(
             owner,
             GraphPullRequest {
+                interacting: None,
                 session,
                 acknowledge_through: GraphCounter::new(0),
                 base_graph_revision: None,
@@ -249,7 +255,7 @@ fn cold_canvas_stream_leaves_vault_opening_to_the_background() {
     let memory = MemoryService::new(VaultRoots::new(root, sandbox.path().join("cache")));
     let engine = crate::semantic::SemanticEngine::configured(|| Ok(None));
     // Pause the worker so the test can observe exactly what the request opens.
-    engine.set_canvas_worker(|| false);
+    engine.set_canvas_worker(|_| false);
     memory.install_semantic_engine(engine);
     let owner = IpcChannelId::new();
     let session = memory
@@ -269,6 +275,7 @@ fn cold_canvas_stream_leaves_vault_opening_to_the_background() {
         .canvas_pull(
             owner,
             GraphPullRequest {
+                interacting: None,
                 session,
                 acknowledge_through: GraphCounter::new(0),
                 base_graph_revision: None,
@@ -353,6 +360,7 @@ fn archived_or_offline_projects_never_lend_notes_to_a_view() {
             .canvas_pull(
                 owner,
                 GraphPullRequest {
+                    interacting: None,
                     session: online_session,
                     acknowledge_through: GraphCounter::new(0),
                     base_graph_revision: None,
@@ -447,6 +455,7 @@ fn pin_health_changes_are_delivered_even_without_graph_or_position_changes() {
             .canvas_pull(
                 channel,
                 GraphPullRequest {
+                    interacting: None,
                     session,
                     acknowledge_through: GraphCounter::new(ack),
                     base_graph_revision: base,

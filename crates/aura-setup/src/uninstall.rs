@@ -97,7 +97,9 @@ pub struct Removed {
 }
 
 pub fn uninstall(host: &dyn Host, plan: &UninstallPlan, delete_data: bool) -> Result<Removed> {
+    let _guard = aura_windows_platform::installer::reserve_installation(&plan.root)?;
     ensure_not_running(host, &plan.root)?;
+    aura_launcher::replacement::recover(&plan.root)?;
     let mut removed = Removed::default();
     let mut folders = host.shortcut_folders()?;
     folders.push(host.taskbar_pins()?);

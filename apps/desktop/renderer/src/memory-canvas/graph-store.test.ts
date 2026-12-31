@@ -56,6 +56,39 @@ function transaction(
 }
 
 describe('GraphAssembler', () => {
+  it('rejects a delayed or missing revision even with contiguous envelope numbers', () => {
+    for (const incoming of ['3', '7']) {
+      const assembler = new GraphAssembler(emptyGraph(session));
+      const first = transaction(1, '5', null, [{ kind: 'put_node', node: node(1) }]);
+      first.forEach((envelope) => assembler.apply(envelope));
+      const stale = transaction(first.length + 1, incoming, '5', [
+        { kind: 'remove_node', id: id(1) },
+      ]);
+      expect(assembler.apply(stale[0]!).kind).toBe('resync');
+      expect(assembler.current.revision).toBe('5');
+    }
+  });
+
+  it('checks every chunk identity and keeps unchanged layers on a layout-only update', () => {
+    const assembler = new GraphAssembler(emptyGraph(session));
+    const first = transaction(1, '5', null, [{ kind: 'put_node', node: node(1) }]);
+    first.forEach((envelope) => assembler.apply(envelope));
+    const before = assembler.current;
+    const position = transaction(first.length + 1, '5', '5', [
+      { kind: 'position', id: id(1), position: at(40, 60), expected_pin_revision: '0' },
+    ]).map((item) => ({ ...item, layout_revision: '6' }));
+    position.forEach((envelope) => assembler.apply(envelope));
+    expect(assembler.current.nodes).toBe(before.nodes);
+    expect(assembler.current.links).toBe(before.links);
+    expect(assembler.current.positions.get(nodeKey(id(1)))?.x).toBe(40);
+    const mixed = transaction(first.length + position.length + 1, '6', '5', [
+      { kind: 'remove_node', id: id(1) },
+    ]);
+    assembler.apply(mixed[0]!);
+    expect(assembler.apply({ ...mixed[1]!, graph_generation: 'other' }).kind).toBe('resync');
+    expect(assembler.current.nodes.size).toBe(1);
+  });
+
   it('shows nothing until a snapshot ends, then swaps it in whole', () => {
     const assembler = new GraphAssembler(emptyGraph(session));
     const envelopes = transaction(1, '5', null, [

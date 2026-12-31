@@ -49,7 +49,7 @@ pub(super) fn classify(error: NetworkControlError) -> Failure {
         | E::GrantNotApplicable
         | E::CoreGrantAlreadyConsumed
         | E::CoreGrantBindingMismatch
-        | E::RateLimited
+        | E::RateLimited(_)
         | E::UploadLimitExceeded
         | E::UserProxyFailure(_)
         | E::ProxyUnauthorized

@@ -58,3 +58,30 @@ test('a switch that was not saved goes back to what is in force and says why', a
   expect((await screen.findByRole('alert')).textContent).toBe(words);
   expect(completions.getAttribute('aria-checked')).toBe('true');
 });
+
+test('disables switches while saving and ignores rapid clicks across rows', async () => {
+  let resolveSet!: (value: typeof DEFAULT_NOTIFICATION_PREFERENCES) => void;
+  const preferences = vi.fn((command: NotificationPreferencesCommand) => {
+    if (command.kind === 'get') return Promise.resolve({ ...DEFAULT_NOTIFICATION_PREFERENCES });
+    return new Promise<typeof DEFAULT_NOTIFICATION_PREFERENCES>((resolve) => {
+      resolveSet = resolve;
+    });
+  });
+  Object.defineProperty(window, 'aura', {
+    configurable: true,
+    value: { v1: { notifications: { notificationPreferences: preferences } } },
+  });
+  render(<NotificationTile />);
+  const completions = await screen.findByRole<HTMLButtonElement>('switch', { name: '任务完成' });
+  const approvals = screen.getByRole<HTMLButtonElement>('switch', { name: '需要审批' });
+  fireEvent.click(completions);
+  fireEvent.click(completions);
+  fireEvent.click(approvals);
+  expect(completions.disabled).toBe(true);
+  expect(approvals.disabled).toBe(true);
+  expect(preferences.mock.calls.filter(([cmd]) => cmd.kind === 'set')).toHaveLength(1);
+  resolveSet({ ...DEFAULT_NOTIFICATION_PREFERENCES, completions: false });
+  await vi.waitFor(() => expect(completions.disabled).toBe(false));
+  expect(completions.getAttribute('aria-checked')).toBe('false');
+  expect(approvals.getAttribute('aria-checked')).toBe('true');
+});

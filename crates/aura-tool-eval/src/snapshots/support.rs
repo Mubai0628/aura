@@ -38,6 +38,7 @@ pub(super) fn snapshot() -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions {
             effective_max_output_tokens: 512,
             temperature: None,
@@ -54,6 +55,8 @@ pub(super) fn snapshot() -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::from_bytes([9; 16]),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::from_bytes([9; 16]),
         endpoint_fingerprint: ContentHash::blake3(b"chat-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: "2026-10-12T00:00:00Z".parse().expect("fixed timestamp"),
     }
 }

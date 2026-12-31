@@ -9,6 +9,8 @@ export interface ComposerDraft {
   id: string;
   text: string;
   needsReview: boolean;
+  /** Local edit identity only. It never authorizes a submission to Core. */
+  submittedEdit?: string | undefined;
   workspaceId?: string;
   serverSessionId?: string;
   modelId?: string;
@@ -19,8 +21,48 @@ export interface ComposerDraft {
   extraKinds?: ExtraDraftKind[];
 }
 const listeners = new Set<() => void>();
+const navListeners = new Set<() => void>();
 const pending = new Map<string, number>();
+// An accepted slash command owns only the edit it was sent from. Keep this
+// across remounts, but never persist an in-flight UI lock to disk.
+const commands = new Map<string, { current: boolean }>();
+
+export function claimDraftCommand(id: string) {
+  if (commands.has(id)) return undefined;
+  const claim = { current: true };
+  commands.set(id, claim);
+  return {
+    ownsDraft: () => commands.get(id) === claim && claim.current,
+    release: () => {
+      if (commands.get(id) === claim) commands.delete(id);
+    },
+  };
+}
+export function invalidateDraftCommand(id: string) {
+  const claim = commands.get(id);
+  if (claim) claim.current = false;
+}
 let records: ComposerDraft[] | undefined;
+let navSnapshot: ComposerDraft[] | undefined;
+let navKey = '';
+let unsaved = false;
+function computeNavKey(list: ComposerDraft[]): string {
+  return list
+    .filter((item) => item.workspaceId || item.id.startsWith('draft_'))
+    .map(
+      (item) =>
+        `${item.id}\0${item.workspaceId ?? ''}\0${item.serverSessionId ?? ''}\0${item.needsReview ? '1' : '0'}\0${item.modelId ?? ''}\0${item.permissionMode ?? ''}\0${item.allowSubagents === undefined ? '' : item.allowSubagents ? '1' : '0'}`,
+    )
+    .join('\n');
+}
+function readNav(): ComposerDraft[] {
+  const all = read();
+  if (navSnapshot === undefined) {
+    navKey = computeNavKey(all);
+    navSnapshot = all.filter((item) => item.workspaceId);
+  }
+  return navSnapshot;
+}
 function read(): ComposerDraft[] {
   if (records) return records;
   try {
@@ -33,6 +75,7 @@ function read(): ComposerDraft[] {
             typeof item.id === 'string' &&
             typeof item.text === 'string' &&
             typeof item.needsReview === 'boolean' &&
+            (item.submittedEdit === undefined || typeof item.submittedEdit === 'string') &&
             (item.workspaceId === undefined || typeof item.workspaceId === 'string') &&
             (item.serverSessionId === undefined || typeof item.serverSessionId === 'string') &&
             (item.modelId === undefined || typeof item.modelId === 'string') &&
@@ -66,25 +109,58 @@ const subscribe = (listener: () => void) => {
     listeners.delete(listener);
   };
 };
+const subscribeNav = (listener: () => void) => {
+  navListeners.add(listener);
+  return () => {
+    navListeners.delete(listener);
+  };
+};
 function publish(next: ComposerDraft[]): boolean {
   records = next;
+  const nextNavKey = computeNavKey(next);
+  const navChanged = navSnapshot === undefined || nextNavKey !== navKey;
+  if (navChanged) {
+    navKey = nextNavKey;
+    navSnapshot = next.filter((item) => item.workspaceId);
+  }
   let saved = true;
   try {
     // An untouched local conversation has no durable record.
     localStorage.setItem(KEY, JSON.stringify(next.filter(touched)));
+    unsaved = false;
   } catch {
+    unsaved = true;
     saved = false;
   }
   for (const listener of listeners) listener();
+  if (navChanged) {
+    for (const listener of navListeners) listener();
+  }
   return saved;
 }
 export const getComposerDraft = (id: string) => read().find((item) => item.id === id);
+export const draftCount = () => read().filter(touched).length;
+export function flushComposerDrafts(): void {
+  if (pending.size) throw new Error('草稿附件处理中');
+  if (unsaved) {
+    localStorage.setItem(KEY, JSON.stringify(read().filter(touched)));
+    unsaved = false;
+  }
+}
 export const useComposerDrafts = () => useSyncExternalStore(subscribe, read, read);
+export const useNavigationDrafts = () => useSyncExternalStore(subscribeNav, readNav, readNav);
 export function updateComposerDraft(
   id: string,
   patch: Partial<Omit<ComposerDraft, 'id'>>,
 ): boolean {
-  const next = { text: '', needsReview: false, ...getComposerDraft(id), ...patch, id };
+  const previous = getComposerDraft(id);
+  const next = { text: '', needsReview: false, ...previous, ...patch, id };
+  // Comparing the words alone could clear a new draft with the same message or a
+  // replacement attachment. An edit invalidates ownership even if it is undone later.
+  if (next.text !== (previous?.text ?? '') || 'quotes' in patch || 'extraKinds' in patch) {
+    invalidateDraftCommand(id);
+    delete next.submittedEdit;
+  }
   return publish([...read().filter((item) => item.id !== id), next]);
 }
 export function createLocalConversation(workspaceId: string): string {
@@ -93,10 +169,13 @@ export function createLocalConversation(workspaceId: string): string {
   return id;
 }
 export function removeComposerDraft(id: string): void {
+  invalidateDraftCommand(id);
   publish(read().filter((item) => item.id !== id));
 }
 export function beginComposerDraftWork(id: string, workspaceId?: string): () => void {
+  invalidateDraftCommand(id);
   pending.set(id, (pending.get(id) ?? 0) + 1);
+  if (getComposerDraft(id)?.submittedEdit) updateComposerDraft(id, { submittedEdit: undefined });
   if (workspaceId && !getComposerDraft(id)) updateComposerDraft(id, { workspaceId });
   return () => {
     const remaining = (pending.get(id) ?? 1) - 1;
@@ -112,9 +191,9 @@ export function setDraftExtraPresent(
 ): boolean {
   const old = getComposerDraft(id);
   const kinds = old?.extraKinds ?? [];
-  if (kinds.includes(kind) === present) return true;
+  if (kinds.includes(kind) === present && !old?.submittedEdit) return true;
   return updateComposerDraft(id, {
-    extraKinds: present ? [...kinds, kind] : kinds.filter((entry) => entry !== kind),
+    extraKinds: present ? [...new Set([...kinds, kind])] : kinds.filter((entry) => entry !== kind),
     ...(id.startsWith('draft_') && workspaceId && !old?.workspaceId ? { workspaceId } : {}),
   });
 }
@@ -122,6 +201,10 @@ export function discardEmptyConversations(): void {
   publish(read().filter((item) => !item.workspaceId || touched(item) || pending.has(item.id)));
 }
 export function resetComposerDraftsForTests(): void {
+  unsaved = false;
   records = undefined;
+  navSnapshot = undefined;
+  navKey = '';
   pending.clear();
+  commands.clear();
 }

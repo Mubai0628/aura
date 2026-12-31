@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { resetPictureReadsForTests } from '../composer-attachments/picture-reads';
 import { FileLinkContext } from '../files/file-links';
 import { Conversation } from './Conversation';
-import { openProcesses } from './process-test-helpers';
+import { openProcesses, openProcessSections } from './process-test-helpers';
+import { resetDesktopUiStateForTests } from '../desktop-ui-state';
 import { forgetTurnChoices } from './turn-choices';
 import { forgetToolCallDirectories } from './useToolCallDirectory';
 
@@ -68,7 +69,12 @@ beforeEach(() => {
     },
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetTurnChoices();
+  resetDesktopUiStateForTests();
+  Reflect.deleteProperty(window, 'aura');
+});
 
 const step = (id: string, at: string, extra: Record<string, unknown>) => ({
   model_step_id: id,
@@ -321,7 +327,7 @@ test('while the turn runs only its newest section is open, and a manual choice i
   expect(toggles()[0]!.getAttribute('aria-expanded')).toBe('true');
 });
 
-test('a section with a failed call opens by itself', async () => {
+test('a section with a failed call opens by itself while running, but stays collapsed once ended', async () => {
   activity.mockResolvedValue({
     ok: true,
     value: {
@@ -333,12 +339,132 @@ test('a section with a failed call opens by itself', async () => {
       ],
     },
   });
-  render(<Conversation {...props} projection={turn('completed')} />);
-  await openProcesses();
+  const view = render(<Conversation {...props} projection={turn('running')} />);
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: /读取网页、运行命令/u }).getAttribute('aria-expanded'),
     ).toBe('true'),
+  );
+
+  // Completed turn defaults to folded (and even when opened, its failed section defaults closed).
+  view.rerender(<Conversation {...props} projection={turn('completed')} />);
+  const status = await screen.findByRole('button', { name: /^已完成/u });
+  expect(status.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(status);
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: /读取网页、运行命令/u }).getAttribute('aria-expanded'),
+    ).toBe('false'),
+  );
+});
+
+test('interrupted turns fold by default and two-tier persistence separates recent turns from older history', async () => {
+  const savedTurns: Record<string, Record<string, unknown>> = {};
+  const uiStateApi = {
+    read: vi.fn(async () => ({
+      expandedWorkspaces: null,
+      recentTurnDisclosures: structuredClone(savedTurns),
+    })),
+    setExpandedWorkspaces: vi.fn(async () => ({
+      expandedWorkspaces: [],
+      recentTurnDisclosures: {},
+    })),
+    setTurnDisclosure: vi.fn(async (sid: string, tid: string, disclosure: unknown) => {
+      savedTurns[sid] = { ...(savedTurns[sid] ?? {}), [tid]: structuredClone(disclosure) };
+      return { expandedWorkspaces: null, recentTurnDisclosures: structuredClone(savedTurns) };
+    }),
+    pruneSessionTurns: vi.fn(async () => ({
+      expandedWorkspaces: null,
+      recentTurnDisclosures: structuredClone(savedTurns),
+    })),
+  };
+  Object.defineProperty(window, 'aura', {
+    configurable: true,
+    value: {
+      v1: {
+        uiState: uiStateApi,
+        readAgentToolActivity: activity,
+        browser: { readScreenshot: readPicture },
+        readAgentResult: vi
+          .fn()
+          .mockResolvedValue({ ok: true, value: { text: '', next_offset: null } }),
+      },
+    },
+  });
+
+  const makeTurn = (id: string, state: 'completed' | 'recovery_required') => ({
+    ...turn('completed').turns[0]!,
+    turn: {
+      ...turn('completed').turns[0]!.turn,
+      turn_task_id: id,
+      state:
+        state === 'completed'
+          ? { state: 'completed', final_report: `Done ${id}` }
+          : { state: 'recovery_required', reason: 'agent.execution_interrupted' },
+    },
+    assistant_messages: [
+      step(`${id}-s1`, '2026-10-18T00:00:01Z', {
+        reasoning: `Thinking ${id}`,
+        reasoning_total_bytes: 12,
+        text: `Interim ${id}`,
+        text_total_bytes: 12,
+        tool_call_ids: ['tcl_01HOSTTOOLCALL0000000001'],
+      }),
+    ],
+    final_text_source: null,
+  });
+
+  const projection = {
+    ...turn('completed'),
+    turns: [
+      makeTurn('turn-old', 'recovery_required'),
+      makeTurn('turn-mid', 'completed'),
+      makeTurn('turn-new', 'completed'),
+    ],
+  } as unknown as AgentSessionProjection;
+
+  const first = render(<Conversation {...props} projection={projection} />);
+  await waitFor(() => expect(uiStateApi.read).toHaveBeenCalled());
+
+  // Older interrupted turn folds by default just like recent completed turns.
+  const toggles = () => [...document.querySelectorAll('.agent-turn-toggle')] as HTMLButtonElement[];
+  expect(toggles().map((el) => el.getAttribute('aria-expanded'))).toEqual([
+    'false',
+    'false',
+    'false',
+  ]);
+
+  // Expand both older turn (turn-old) and recent turn (turn-new).
+  fireEvent.click(toggles()[0]!);
+  fireEvent.click(toggles()[2]!);
+  expect(toggles().map((el) => el.getAttribute('aria-expanded'))).toEqual([
+    'true',
+    'false',
+    'true',
+  ]);
+
+  // Unmount & remount within the same app run: BOTH remain expanded from in-memory map.
+  first.unmount();
+  const second = render(<Conversation {...props} projection={projection} />);
+  expect(toggles().map((el) => el.getAttribute('aria-expanded'))).toEqual([
+    'true',
+    'false',
+    'true',
+  ]);
+  expect(savedTurns.session?.['turn-old']).toBeUndefined();
+  expect(savedTurns.session?.['turn-new']).toEqual({ processShown: true });
+  second.unmount();
+
+  // Simulate app restart (clear in-memory cache, keep disk state): recent stays expanded, older resets to collapsed!
+  forgetTurnChoices();
+  resetDesktopUiStateForTests();
+  render(<Conversation {...props} projection={projection} />);
+  await waitFor(() =>
+    expect(toggles().map((el) => el.getAttribute('aria-expanded'))).toEqual([
+      'false',
+      'false',
+      'true',
+    ]),
   );
 });
 
@@ -373,6 +499,7 @@ test('an older refused debugging call has no settings action in a completed turn
   expect(status.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(status);
   await screen.findByText(/Retrying now/u);
+  openProcessSections();
   await screen.findAllByText('检查网页元素');
   expect(screen.queryByRole('button', { name: '允许模型调试网页' })).toBeNull();
 });

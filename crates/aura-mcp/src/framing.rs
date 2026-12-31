@@ -43,6 +43,15 @@ impl LineFramer {
         Ok(lines)
     }
 
+    /// Flushes a trailing non-whitespace line when the stream ends without `\n`.
+    pub fn finish(&mut self) -> Option<Vec<u8>> {
+        let mut line = std::mem::take(&mut self.pending);
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        (!line.iter().all(u8::is_ascii_whitespace)).then_some(line)
+    }
+
     /// Bytes of an unfinished line (for diagnostics only).
     #[must_use]
     pub fn pending_len(&self) -> usize {

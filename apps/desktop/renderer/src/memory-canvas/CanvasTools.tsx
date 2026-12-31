@@ -16,6 +16,8 @@ interface Props {
   readonly onPanel: (panel: ToolPanel | undefined) => void;
   readonly layout: 'canvas' | 'list';
   readonly onLayout: (layout: 'canvas' | 'list') => void;
+  readonly canReset: boolean;
+  readonly onReset: () => void;
   readonly canUndo: boolean;
   readonly onUndo: () => void;
   readonly busy: boolean;
@@ -25,13 +27,14 @@ interface Props {
 export function CanvasTools(props: Props) {
   const open = props.panel;
   const panelId = useId();
+  const expanded = open !== undefined || props.search.length > 0;
   const panel = (which: ToolPanel) => ({
     'aria-expanded': open === which,
     'aria-controls': open === which ? panelId : undefined,
     onClick: () => props.onPanel(open === which ? undefined : which),
   });
   return (
-    <div className="memory-tools memory-card">
+    <div className="memory-tools memory-card" data-expanded={expanded ? '' : undefined}>
       <div className="memory-tools-row" role="toolbar" aria-label="记忆画布工具">
         <label className="memory-search">
           <AppIcon name="search" size={15} />
@@ -75,6 +78,16 @@ export function CanvasTools(props: Props) {
           onClick={() => props.onLayout(props.layout === 'list' ? 'canvas' : 'list')}
         >
           <AppIcon name="list" />
+        </button>
+        <button
+          type="button"
+          className="icon-button memory-tool"
+          aria-label="重置位置"
+          title={props.canReset ? '重置位置' : '当前已是自动布局位置'}
+          disabled={!props.canReset || props.busy}
+          onClick={props.onReset}
+        >
+          <AppIcon name="refresh" />
         </button>
         <button
           type="button"

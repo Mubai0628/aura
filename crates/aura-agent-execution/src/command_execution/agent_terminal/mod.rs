@@ -114,27 +114,23 @@ impl AgentTerminals {
         Ok(records::get(self.journal.lock()?.database.connection(), session, id)?)
     }
     pub fn list(&self, session: SessionId) -> Result<Vec<AgentTerminalRecord>> {
-        Ok(records::list(self.journal.lock()?.database.connection(), Some(session))?)
+        Self::list_on(self.journal.lock()?.database.connection(), session)
+    }
+    pub fn list_on(
+        db: &aura_persistence_core::Connection,
+        session: SessionId,
+    ) -> Result<Vec<AgentTerminalRecord>> {
+        Ok(records::list(db, Some(session))?)
     }
     pub async fn output_page(
         self: &Arc<Self>,
         record: AgentTerminalRecord,
         offset: u64,
     ) -> Result<AgentTerminalResultV1> {
-        let owner = self.clone();
         self.store
-            .run_critical(
-                StoreStep::operation("terminal.history.subscribe"),
-                StoreAccess::Read,
-                move || {
-                    Ok(records::read(
-                        owner.journal.lock()?.database.connection(),
-                        &record,
-                        offset,
-                        65536,
-                    )?)
-                },
-            )
+            .read_anyhow(StoreStep::operation("terminal.history.subscribe"), move |db| {
+                Ok(records::read(db, &record, offset, 65536)?)
+            })
             .await
     }
     async fn publish(&self, view: &TerminalViewV1) -> Result<()> {

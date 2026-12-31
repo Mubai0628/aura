@@ -126,7 +126,8 @@ fn sources(
         "WITH recent AS (
              SELECT c.payload FROM context_compactions c WHERE c.session_id=?1 AND c.state='completed'
              AND NOT EXISTS (SELECT 1 FROM agent_collaboration_deliveries d
-                 WHERE d.target_run_id=json_extract(c.payload,'$.agent_run_id'))
+                 WHERE d.target_run_id=json_extract(c.payload,'$.agent_run_id')
+                UNION ALL SELECT 1 FROM events peer WHERE peer.kind='agent.peer_attempt' AND peer.owner=json_extract(c.payload,'$.agent_run_id'))
              ORDER BY c.rowid DESC LIMIT 8
          ), covered AS (
              SELECT DISTINCT x.value AS id FROM recent r,json_each(CASE WHEN json_valid(r.payload) THEN r.payload END,'$.excluded_event_ids') x
@@ -143,7 +144,8 @@ fn sources(
          JOIN sessions s ON s.id=b.session_id
          JOIN supported d ON d.tool_id=json_extract(c.payload,'$.call.definition_ref.tool_id')
          WHERE e.kind='tool.call_completed' AND b.session_id=?1 AND s.workspace_id=?2
-         AND NOT EXISTS (SELECT 1 FROM agent_collaboration_deliveries d WHERE d.target_run_id=source.id)
+         AND NOT EXISTS (SELECT 1 FROM agent_collaboration_deliveries d WHERE d.target_run_id=source.id
+                UNION ALL SELECT 1 FROM events peer WHERE peer.kind='agent.peer_attempt' AND peer.owner=source.id)
          AND (?3 OR e.event_id IN (SELECT id FROM covered))
          ORDER BY e.sequence DESC LIMIT 24",
     )?;
@@ -183,6 +185,11 @@ fn project(name: &str, value: &Value, query: &QueryTerms, id: &str, at: &str) ->
     let (key, score, local, mut evidence) = match name {
         "fs.read" if value["external"].is_null() && value["source"].as_str() == Some("disk") => {
             let path = WorkspacePath::parse(value["path"].as_str()?).ok()?;
+            // A matching file hash cannot establish that a note is active.
+            // Automatic excerpts from a Vault must pass current recall policy.
+            if aura_memory::VaultRoots::is_project_entry(&path) {
+                return None;
+            }
             let disk_hash: ContentHash = serde_json::from_value(value["disk_hash"].clone()).ok()?;
             let text = value["text"].as_str()?;
             let hit = query.passage(path.as_str(), text, EXCERPT_CHARACTERS)?;
@@ -270,6 +277,24 @@ fn public_source(url: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generic_recovery_cannot_reintroduce_vault_text_after_compaction() {
+        let query = QueryTerms::new("GP-742 correction");
+        let mut read = json!({
+            "text": "GP-742 correction for this report", "source": "disk", "external": null,
+            "disk_hash": ContentHash::blake3(b"body"),
+            "returned_range": {"range_kind":"full"},
+        });
+        for path in [".memories/rules/old.md", ".MEMORIES/facts/hidden.md", ".memories/README.md"] {
+            read["path"] = path.into();
+            assert!(project("fs.read", &read, &query, "call", "now").is_none(), "{path}");
+        }
+        for path in [".memories-export/rules/note.md", "test/.memories/example.md", "notes.md"] {
+            read["path"] = path.into();
+            assert!(project("fs.read", &read, &query, "call", "now").is_some(), "{path}");
+        }
+    }
 
     #[test]
     fn a_matching_tail_preserves_the_start_of_the_previously_read_range() {

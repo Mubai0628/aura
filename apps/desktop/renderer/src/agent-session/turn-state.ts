@@ -20,6 +20,7 @@ export function turnStatus(
   if (state === 'awaiting_approval') return '等待授权';
   if (state === 'awaiting_query') return '等待回答';
   if (state === 'pending') return '准备开始';
+  if (item.model_retrying) return '正在重试连接';
   const latest = item.assistant_messages.at(-1);
   if (latest?.partial && latest.context_compacting) return '正在压缩上下文';
   if (

@@ -82,6 +82,13 @@ impl Vault {
             at: UtcTimestamp::now(),
             import_source: None,
         }];
+        let before_recall_rev = Some(
+            state
+                .index
+                .source_revision()
+                .wrapping_add(self.recall_updates.load(std::sync::atomic::Ordering::Acquire)),
+        );
+        let old_hash = read.hash.clone();
         let change = VaultChange {
             path: path.clone(),
             expected_hash: Some(read.hash),
@@ -107,6 +114,8 @@ impl Vault {
             &[],
             &history,
         );
+        drop(state);
+        self.rebind_vectors_for_metadata_edit(path.as_str(), &old_hash, &hash, before_recall_rev);
         Ok(Edit::Applied { hash, changed: true })
     }
 }

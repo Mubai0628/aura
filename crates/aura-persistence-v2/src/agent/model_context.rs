@@ -137,6 +137,11 @@ fn load_history(
             &mut wire_bindings,
         )?;
     }
+    // On the first request the immutable input is supplied by CurrentTurnWorkingSet.
+    // Keep all verified results, additions and interruption notes in history.
+    if initial && super::resumption::previous(db, turn.turn_task_id)?.is_some() {
+        items.retain(|item| !matches!(item, LogicalConversationItem::User {source_event_id,..} if *source_event_id == turn.root_user_event_id));
+    }
     wire_bindings.sort_by_key(|b| b.tool_call_id);
     let cutoff: i64 =
         db.query_row("SELECT COALESCE(MAX(sequence),0) FROM events", [], |r| r.get(0))?;
@@ -189,7 +194,9 @@ pub(crate) fn turn_items(
                     })
                 });
         Some((peer.id, super::peer_input::working_set(db, &peer, valid.then_some(&peer.origin))?))
-    } else if selection.omits(previous.root_user_event_id) {
+    } else if selection.omits(previous.root_user_event_id)
+        || super::resumption::previous(db, previous.turn_task_id)?.is_some()
+    {
         None
     } else {
         let user = session::user_message(db, previous.session_id, previous.root_user_event_id)?;

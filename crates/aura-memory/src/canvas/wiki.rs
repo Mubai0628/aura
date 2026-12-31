@@ -1,8 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{Excluded, Unbounded};
 
-const REFERRERS_PER_ROUND: usize = 64;
-
 #[derive(Default)]
 pub(super) struct WikiReferences {
     referrers: BTreeMap<String, BTreeSet<String>>,
@@ -38,7 +36,7 @@ impl WikiReferences {
         self.pending.clear();
     }
 
-    pub fn page(&self) -> Option<(String, Vec<String>)> {
+    pub fn page(&self, limit: usize) -> Option<(String, Vec<String>)> {
         let (target, cursor) = self.pending.first_key_value()?;
         let after = cursor.as_deref().map_or(Unbounded, Excluded);
         let paths = self
@@ -46,14 +44,14 @@ impl WikiReferences {
             .get(target)
             .into_iter()
             .flat_map(|paths| paths.range::<str, _>((after, Unbounded)))
-            .take(REFERRERS_PER_ROUND)
+            .take(limit)
             .cloned()
             .collect();
         Some((target.clone(), paths))
     }
 
-    pub fn complete(&mut self, target: String, paths: &[String]) {
-        if paths.len() < REFERRERS_PER_ROUND {
+    pub fn complete(&mut self, target: String, paths: &[String], limit: usize) {
+        if paths.len() < limit {
             self.pending.remove(&target);
         } else {
             self.pending.insert(target, paths.last().cloned());

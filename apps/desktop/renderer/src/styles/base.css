@@ -50,7 +50,10 @@
   --success-dot: #4c8a5f;
   --warning-soft: #f6efe0;
   --warning-line: #e3d3ae;
-  --warning-dot: #b58a3a;
+  --warning-dot: #c6852a;
+  --complete-soft: #edf4f8;
+  --complete-line: #bdd6e3;
+  --complete-dot: #3d7fa3;
   --danger-soft: #f6e8e8;
   --danger-line: #e5c5c5;
   --danger-shade: #f0dada;

@@ -1173,6 +1173,17 @@
           ],
           "description": "The context is being compacted before this step's request: since when, and how many\nparts are already done. Absent once the compaction ends."
         },
+        "context_compaction_failed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentContextCompactionFailedView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Automatic compaction before this step did not produce a new summary, so Aura\ncontinued with the existing context. Absent when compaction succeeded or did not run."
+        },
         "context_compaction_running": {
           "description": "`compaction.state == running` from that same inspection, when recorded.",
           "type": "boolean"
@@ -1341,6 +1352,17 @@
           "additionalProperties": false,
           "description": "A file selected on this computer. Core classifies workspace files and authorizes an\nexternal file for read access to that one file identity in this conversation.",
           "properties": {
+            "expected_hash": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ContentHash"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A bounded, picked local file must still match the bytes selected before\nadmission. It remains a reference, never an inline model upload."
+            },
             "kind": {
               "const": "file",
               "type": "string"
@@ -1405,6 +1427,64 @@
         }
       ]
     },
+    "AgentAttemptMeter": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_run_id": {
+          "$ref": "#/$defs/AgentRunId"
+        },
+        "cached_input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "completed_operations": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "metered": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sent": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "turn_task_id": {
+          "$ref": "#/$defs/TurnTaskId"
+        },
+        "uncertain_operations": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agent_run_id",
+        "turn_task_id",
+        "sent",
+        "metered",
+        "input_tokens",
+        "output_tokens",
+        "cached_input_tokens",
+        "completed_operations",
+        "uncertain_operations"
+      ],
+      "type": "object"
+    },
     "AgentAutoContinuedView": {
       "additionalProperties": false,
       "description": "The turn's \"继续\" was sent by Aura itself after Core restarted, and why it restarted.",
@@ -1452,6 +1532,17 @@
       "additionalProperties": false,
       "description": "Where a branch came from: shown above its first own turn.",
       "properties": {
+        "before_user_event_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For an edited message the numbered turn is the first one omitted."
+        },
         "created_at": {
           "$ref": "#/$defs/UtcTimestamp"
         },
@@ -1478,6 +1569,174 @@
         "source_turn_task_id",
         "turn_number",
         "created_at"
+      ],
+      "type": "object"
+    },
+    "AgentChangeEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "can_reapply": {
+          "type": "boolean"
+        },
+        "can_restore": {
+          "type": "boolean"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "had_changes": {
+          "type": "boolean"
+        },
+        "keeps_edits": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/AgentChangeKind"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "can_restore",
+        "keeps_edits",
+        "had_changes",
+        "diff"
+      ],
+      "type": "object"
+    },
+    "AgentChangeKind": {
+      "enum": [
+        "created",
+        "changed",
+        "deleted",
+        "conflict",
+        "restored",
+        "interrupted"
+      ],
+      "type": "string"
+    },
+    "AgentChangePreview": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/AgentChangeEntry"
+          },
+          "type": "array"
+        },
+        "gaps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentResumeReview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision",
+        "entries",
+        "gaps"
+      ],
+      "type": "object"
+    },
+    "AgentChangeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        },
+        "since_user_event_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Include the persisted suffix beginning at this turn's own user input."
+        },
+        "turn_task_id": {
+          "$ref": "#/$defs/TurnTaskId"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_task_id"
+      ],
+      "type": "object"
+    },
+    "AgentChangeRestore": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmed_through": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TurnTaskId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "paths": {
+          "description": "Explicit unique paths, bounded by the selected revision's actual file set.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "reapply": {
+          "description": "Reapply a verified rollback. Older requests are rollback-only.",
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        },
+        "since_user_event_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "turn_task_id": {
+          "$ref": "#/$defs/TurnTaskId"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_task_id",
+        "revision",
+        "paths"
       ],
       "type": "object"
     },
@@ -1680,6 +1939,23 @@
       "required": [
         "since",
         "finished_parts"
+      ],
+      "type": "object"
+    },
+    "AgentContextCompactionFailedView": {
+      "additionalProperties": false,
+      "description": "A non-blocking automatic compaction failure before a step that proceeded with existing context.",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "at"
       ],
       "type": "object"
     },
@@ -2078,14 +2354,56 @@
     },
     "AgentContinueRequest": {
       "additionalProperties": false,
-      "description": "The user's 继续 for a turn a restart of Aura cut off: a new turn says \"继续\" ahead of the\nqueue, which stays paused until the user resumes it.",
+      "description": "Bind a manual continuation to the immutable root and the displayed attempt.",
       "properties": {
+        "confirmed_through": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TurnTaskId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Required when the user reviewed intervening turns before resuming an older task."
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Revision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reviewed_interruption": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentHash"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An explicit manual choice to skip the reviewed commands and keep current files."
+        },
+        "root_user_event_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "session_id": {
           "$ref": "#/$defs/SessionId"
         },
         "turn_task_id": {
           "$ref": "#/$defs/TurnTaskId",
-          "description": "The cut-off turn the user saw; a later turn makes the request stale."
+          "description": "The interrupted attempt the user selected."
         }
       },
       "required": [
@@ -2313,6 +2631,13 @@
             "range_kind": "full"
           },
           "description": "Which part to read. Default: the whole file."
+        },
+        "replace_images": {
+          "description": "Optional active image slot IDs from `image_pool.items` (such as `[\"img_1\", \"img_2\"]`) or\n`[\"all\"]` to release stale pictures from context before loading this image. Only valid when\nreading an image file.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -3064,6 +3389,138 @@
       ],
       "type": "object"
     },
+    "AgentInterruptedCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecurityOperationId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "process_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "process_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "process_state": {
+          "$ref": "#/$defs/InterruptedProcessState"
+        },
+        "script": {
+          "type": "string"
+        },
+        "shell": {
+          "$ref": "#/$defs/InterruptedShell"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool_call_id": {
+          "$ref": "#/$defs/ToolCallId"
+        },
+        "working_dir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "tool_call_id",
+        "shell",
+        "script",
+        "process_id",
+        "process_state"
+      ],
+      "type": "object"
+    },
+    "AgentInterruptionReview": {
+      "additionalProperties": false,
+      "description": "A missing exit status is never an observation of success. Interrupted\ncommands and live operations are exposed for direct inspection before\ncontinuing when work may still be running.",
+      "properties": {
+        "active_operations": {
+          "items": {
+            "$ref": "#/$defs/AgentLiveOperation"
+          },
+          "type": "array"
+        },
+        "commands": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AgentInterruptedCommand"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "AgentLiveOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/SecurityOperationId"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "type": "string"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool_call_id": {
+          "$ref": "#/$defs/ToolCallId"
+        }
+      },
+      "required": [
+        "operation_id",
+        "tool_call_id",
+        "kind",
+        "state"
+      ],
+      "type": "object"
+    },
     "AgentMessageAttachment": {
       "description": "One picture or file a message carries, as Aura keeps it with the message.",
       "oneOf": [
@@ -3545,6 +4002,56 @@
       ],
       "type": "object"
     },
+    "AgentModelRetryPhase": {
+      "enum": [
+        "waiting",
+        "connecting"
+      ],
+      "type": "string"
+    },
+    "AgentModelRetryingView": {
+      "additionalProperties": false,
+      "description": "In-memory retry state while a running turn waits to retry or reconnect to the model.",
+      "properties": {
+        "attempt": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_attempts": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "phase": {
+          "$ref": "#/$defs/AgentModelRetryPhase"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "since": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "wait_until": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "phase",
+        "attempt",
+        "max_attempts",
+        "reason",
+        "since"
+      ],
+      "type": "object"
+    },
     "AgentNetworkProxyDraftV1": {
       "additionalProperties": false,
       "description": "What the settings form shows for the proxy field. It is not a validated proxy.",
@@ -3643,6 +4150,13 @@
       "properties": {
         "delivery_id": {
           "$ref": "#/$defs/EventId"
+        },
+        "recipient_stopped": {
+          "description": "Whether a cancelled run was stopped by the receiving user. Absent for non-cancellations.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "source_session_id": {
           "$ref": "#/$defs/SessionId"
@@ -4276,6 +4790,48 @@
       ],
       "type": "object"
     },
+    "AgentResumeReview": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "items": {
+            "$ref": "#/$defs/AgentAttemptMeter"
+          },
+          "type": "array"
+        },
+        "confirmed_through": {
+          "$ref": "#/$defs/TurnTaskId"
+        },
+        "interruption": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentInterruptionReview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "later_inputs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "later_turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "confirmed_through",
+        "later_turns",
+        "later_inputs",
+        "attempts"
+      ],
+      "type": "object"
+    },
     "AgentRun": {
       "additionalProperties": false,
       "properties": {
@@ -4612,12 +5168,23 @@
       "additionalProperties": false,
       "description": "Branch this conversation at one of its finished turns. An authenticated user command; a model\ntool cannot call it.",
       "properties": {
+        "before_user_event_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only an exact match for this turn's own user input may select an exclusive boundary."
+        },
         "session_id": {
           "$ref": "#/$defs/SessionId"
         },
         "turn_task_id": {
           "$ref": "#/$defs/TurnTaskId",
-          "description": "The finished turn the branch continues from; it and every turn before it are carried."
+          "description": "Normally the branch includes this turn. Editing its user message excludes the turn."
         }
       },
       "required": [
@@ -4775,6 +5342,24 @@
         },
         "session_id": {
           "$ref": "#/$defs/SessionId"
+        },
+        "task_boundaries": {
+          "description": "Chronological archive and reopen boundary markers for the conversation timeline.",
+          "items": {
+            "$ref": "#/$defs/AgentTaskBoundaryView"
+          },
+          "type": "array"
+        },
+        "task_brief": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentTaskBriefSessionView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Session-scoped Working Task Briefs (active and archived) when any exist."
         },
         "turns": {
           "items": {
@@ -4964,6 +5549,96 @@
       ],
       "type": "object"
     },
+    "AgentSubmissionProbe": {
+      "additionalProperties": false,
+      "properties": {
+        "command_invocation_id": {
+          "$ref": "#/$defs/CommandInvocationId"
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        }
+      },
+      "required": [
+        "session_id",
+        "command_invocation_id"
+      ],
+      "type": "object"
+    },
+    "AgentSubmissionReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accepted"
+      ],
+      "type": "object"
+    },
+    "AgentSubmissionResolution": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/SubmissionAction"
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CorrelationId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "session_id",
+        "action"
+      ],
+      "type": "object"
+    },
+    "AgentSubmissionView": {
+      "additionalProperties": false,
+      "properties": {
+        "attachment_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/SubmissionState"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CorrelationId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
     "AgentSubmitRequest": {
       "additionalProperties": false,
       "properties": {
@@ -5034,6 +5709,167 @@
         "session_id",
         "text",
         "destination"
+      ],
+      "type": "object"
+    },
+    "AgentTaskBoundaryView": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/TaskBoundaryAction"
+        },
+        "after_turn_task_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TurnTaskId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "boundary_id": {
+          "$ref": "#/$defs/EventId"
+        },
+        "brief_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBriefId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "by": {
+          "$ref": "#/$defs/TaskBriefActor"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "boundary_id",
+        "action",
+        "by",
+        "at"
+      ],
+      "type": "object"
+    },
+    "AgentTaskBriefBoundaryRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expire_linked_lineages": {
+          "default": true,
+          "type": "boolean"
+        },
+        "expire_unrelated_lineage_ids": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TaskLineageId"
+          },
+          "type": "array"
+        },
+        "note": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "AgentTaskBriefListRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "type": "object"
+    },
+    "AgentTaskBriefReopenRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "brief_id": {
+          "$ref": "#/$defs/TaskBriefId"
+        },
+        "note": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        }
+      },
+      "required": [
+        "session_id",
+        "brief_id"
+      ],
+      "type": "object"
+    },
+    "AgentTaskBriefSessionView": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBrief"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "archived": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TaskBrief"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        },
+        "unrelated_open_lineages": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OpenTaskLineageSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "session_id",
+        "revision"
       ],
       "type": "object"
     },
@@ -6457,6 +7293,108 @@
       ],
       "type": "object"
     },
+    "AgentTurnMemoryOrganizationAction": {
+      "enum": [
+        "created",
+        "updated",
+        "superseded",
+        "conflicted",
+        "event"
+      ],
+      "type": "string"
+    },
+    "AgentTurnMemoryOrganizationItem": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/AgentTurnMemoryOrganizationAction"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "scope",
+        "title",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "AgentTurnMemoryOrganizationState": {
+      "enum": [
+        "running",
+        "completed",
+        "skipped",
+        "failed",
+        "interrupted"
+      ],
+      "type": "string"
+    },
+    "AgentTurnMemoryOrganizationView": {
+      "additionalProperties": false,
+      "properties": {
+        "created": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "events": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ignored": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/AgentTurnMemoryOrganizationItem"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/AgentTurnMemoryOrganizationState"
+        },
+        "updated": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      },
+      "required": [
+        "state",
+        "created",
+        "updated",
+        "events",
+        "ignored",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "AgentTurnOutcome": {
       "description": "How a turn ended.",
       "oneOf": [
@@ -6548,6 +7486,28 @@
         "imported": {
           "description": "A turn this branch carried from the conversation it was made from. It is shown and\ncan be copied or branched from again; it cannot be continued, retried or implemented here.",
           "type": "boolean"
+        },
+        "memory_organization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentTurnMemoryOrganizationView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "End-of-turn background memory organization status and applied items."
+        },
+        "model_retrying": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentModelRetryingView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "In-memory live retry state while a running turn waits to retry or reconnect to the model."
         },
         "next_messages": {
           "anyOf": [
@@ -9847,6 +10807,13 @@
           "description": "Unguessable, one per command; the result names it.",
           "type": "string"
         },
+        "expected_document_id": {
+          "description": "The top-level document present before the input was authorized. A missing binding on\na legacy write requires a fresh observation rather than permission to replay the write.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "expected_host": {
           "description": "The host of the page when Core authorized the action (none: a blank or workspace page).\nAn input action on a page that has since moved elsewhere is refused, not carried out.",
           "type": [
@@ -12193,6 +13160,465 @@
         "effective_field",
         "learned_at",
         "learned_from_transport_attempt_id"
+      ],
+      "type": "object"
+    },
+    "CheckpointAction": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "configure",
+              "type": "string"
+            },
+            "policy": {
+              "$ref": "#/$defs/CheckpointPolicy"
+            }
+          },
+          "required": [
+            "action",
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "pin",
+              "type": "string"
+            },
+            "pinned": {
+              "type": "boolean"
+            },
+            "root_user_event_id": {
+              "$ref": "#/$defs/EventId"
+            },
+            "session_id": {
+              "$ref": "#/$defs/SessionId"
+            }
+          },
+          "required": [
+            "action",
+            "session_id",
+            "root_user_event_id",
+            "pinned"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "remove",
+              "type": "string"
+            },
+            "root_user_event_id": {
+              "$ref": "#/$defs/EventId"
+            },
+            "session_id": {
+              "$ref": "#/$defs/SessionId"
+            }
+          },
+          "required": [
+            "action",
+            "session_id",
+            "root_user_event_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "clean",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CheckpointCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/CheckpointAction"
+        },
+        "expected_revision": {
+          "maxLength": 64,
+          "minLength": 64,
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "change"
+      ],
+      "type": "object"
+    },
+    "CheckpointItem": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "project",
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "usage": {
+              "$ref": "#/$defs/CheckpointUsage"
+            },
+            "workspace_id": {
+              "$ref": "#/$defs/WorkspaceId"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "project",
+            "usage"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "session",
+              "type": "string"
+            },
+            "session_id": {
+              "$ref": "#/$defs/SessionId"
+            },
+            "title": {
+              "type": "string"
+            },
+            "usage": {
+              "$ref": "#/$defs/CheckpointUsage"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id",
+            "title",
+            "usage"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "task",
+              "type": "string"
+            },
+            "pinned": {
+              "type": "boolean"
+            },
+            "project": {
+              "type": "string"
+            },
+            "records": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "root_user_event_id": {
+              "$ref": "#/$defs/EventId"
+            },
+            "session_id": {
+              "$ref": "#/$defs/SessionId"
+            },
+            "status": {
+              "$ref": "#/$defs/CheckpointStatus"
+            },
+            "title": {
+              "type": "string"
+            },
+            "turn_task_id": {
+              "$ref": "#/$defs/TurnTaskId"
+            },
+            "updated_at_ms": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id",
+            "root_user_event_id",
+            "turn_task_id",
+            "project",
+            "title",
+            "updated_at_ms",
+            "records",
+            "bytes",
+            "status",
+            "pinned"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CheckpointPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "hard_limit_mib": {
+          "format": "uint32",
+          "maximum": 1048576,
+          "minimum": 64,
+          "type": "integer"
+        },
+        "recent_tasks": {
+          "format": "uint32",
+          "maximum": 10000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "retention_days": {
+          "format": "uint32",
+          "maximum": 3650,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "soft_limit_mib": {
+          "format": "uint32",
+          "maximum": 1048576,
+          "minimum": 16,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "retention_days",
+        "recent_tasks",
+        "soft_limit_mib",
+        "hard_limit_mib"
+      ],
+      "type": "object"
+    },
+    "CheckpointQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "offset": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simulate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckpointPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A draft used to quantify the next cleanup. Never saved by a read."
+        },
+        "view": {
+          "$ref": "#/$defs/CheckpointScope"
+        }
+      },
+      "required": [
+        "view",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "CheckpointReport": {
+      "additionalProperties": false,
+      "properties": {
+        "charged_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CheckpointItem"
+          },
+          "type": "array"
+        },
+        "policy": {
+          "$ref": "#/$defs/CheckpointPolicy"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "total_rows": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usage": {
+          "$ref": "#/$defs/CheckpointUsage"
+        },
+        "used_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revision",
+        "policy",
+        "used_bytes",
+        "charged_bytes",
+        "usage",
+        "items",
+        "total_rows"
+      ],
+      "type": "object"
+    },
+    "CheckpointResult": {
+      "additionalProperties": false,
+      "properties": {
+        "released_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "removed_tasks": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "removed_tasks",
+        "released_bytes"
+      ],
+      "type": "object"
+    },
+    "CheckpointScope": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "const": "projects",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scope"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "const": "sessions",
+              "type": "string"
+            },
+            "workspace_id": {
+              "$ref": "#/$defs/WorkspaceId"
+            }
+          },
+          "required": [
+            "scope",
+            "workspace_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "const": "tasks",
+              "type": "string"
+            },
+            "session_id": {
+              "$ref": "#/$defs/SessionId"
+            }
+          },
+          "required": [
+            "scope",
+            "session_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "scope": {
+              "const": "pinned",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scope"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CheckpointStatus": {
+      "enum": [
+        "retained",
+        "expired",
+        "pressure",
+        "protected",
+        "pinned"
+      ],
+      "type": "string"
+    },
+    "CheckpointUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pinned": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "protected": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reclaimable_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reclaimable_tasks": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tasks": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes",
+        "reclaimable_bytes",
+        "tasks",
+        "pinned",
+        "protected",
+        "reclaimable_tasks"
       ],
       "type": "object"
     },
@@ -25933,6 +27359,12 @@
             }
           ]
         },
+        "interacting": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "session": {
           "$ref": "#/$defs/GraphSession"
         }
@@ -28074,6 +29506,21 @@
       "maxLength": 64,
       "minLength": 1,
       "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+      "type": "string"
+    },
+    "InterruptedProcessState": {
+      "enum": [
+        "ended",
+        "running",
+        "unverified"
+      ],
+      "type": "string"
+    },
+    "InterruptedShell": {
+      "enum": [
+        "powershell",
+        "cmd"
+      ],
       "type": "string"
     },
     "InvocationActor": {
@@ -31340,6 +32787,92 @@
       ],
       "type": "object"
     },
+    "MemoryFieldMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence": {
+          "description": "Matching text or exact metadata value.",
+          "type": "string"
+        },
+        "field": {
+          "$ref": "#/$defs/MemorySearchField"
+        }
+      },
+      "required": [
+        "field",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "MemoryFieldQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "description": "Optional exact category.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fields": {
+          "description": "Match any selected field. All text terms must occur within the same field.",
+          "items": {
+            "$ref": "#/$defs/MemorySearchField"
+          },
+          "maxItems": 7,
+          "minItems": 1,
+          "type": "array"
+        },
+        "include_related": {
+          "default": false,
+          "description": "Include separate graph references for association lookup.",
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "Optional maximum for this group. Omit for 5 hits.",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "query": {
+          "description": "Body/title: all space-separated literals. Filename: stem fragment or name with extension. Tag: exact label. UTC: YYYY, YYYY-MM or YYYY-MM-DD.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Omit for current notes (active and conflicted). Select one exact status only when the request calls for that state."
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemorySearchSubject"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional same-note qualifier. Use for generic text such as a format or label shared by several subjects."
+        }
+      },
+      "required": [
+        "fields",
+        "query"
+      ],
+      "type": "object"
+    },
     "MemoryForgetAction": {
       "enum": [
         "forget",
@@ -31552,6 +33085,28 @@
       ],
       "type": "object"
     },
+    "MemoryHitMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "conflicts_with_ids": {
+          "items": {
+            "$ref": "#/$defs/MemoryId"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/MemoryId"
+        },
+        "status": {
+          "$ref": "#/$defs/MemoryStatus"
+        }
+      },
+      "required": [
+        "id",
+        "status"
+      ],
+      "type": "object"
+    },
     "MemoryId": {
       "type": "string"
     },
@@ -31591,6 +33146,32 @@
       ],
       "type": "object"
     },
+    "MemoryImportDefaultModel": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "model_profile_id": {
+          "$ref": "#/$defs/ModelProfileId"
+        },
+        "unavailable_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "model_profile_id",
+        "display_name",
+        "available"
+      ],
+      "type": "object"
+    },
     "MemoryImportEntry": {
       "additionalProperties": false,
       "properties": {
@@ -31624,10 +33205,19 @@
         "name": {
           "type": "string"
         },
+        "review": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "selected": {
           "type": "boolean"
         },
         "similar": {
+          "type": "boolean"
+        },
+        "suggest_model_organize": {
           "type": "boolean"
         },
         "time_unknown": {
@@ -31656,6 +33246,13 @@
       ],
       "type": "string"
     },
+    "MemoryImportMode": {
+      "enum": [
+        "aura_native",
+        "other_agent"
+      ],
+      "type": "string"
+    },
     "MemoryImportOrigin": {
       "additionalProperties": false,
       "properties": {
@@ -31678,6 +33275,7 @@
     },
     "MemoryImportPhase": {
       "enum": [
+        "scanning",
         "preview",
         "running",
         "complete",
@@ -31690,6 +33288,10 @@
       "properties": {
         "kind": {
           "$ref": "#/$defs/MemoryImportKind"
+        },
+        "mode": {
+          "$ref": "#/$defs/MemoryImportMode",
+          "default": "aura_native"
         },
         "vault": {
           "$ref": "#/$defs/MemoryVaultRequest"
@@ -31707,6 +33309,10 @@
       "properties": {
         "kind": {
           "$ref": "#/$defs/MemoryImportKind"
+        },
+        "mode": {
+          "$ref": "#/$defs/MemoryImportMode",
+          "default": "aura_native"
         },
         "paths": {
           "items": {
@@ -31746,6 +33352,16 @@
     "MemoryImportProjects": {
       "additionalProperties": false,
       "properties": {
+        "default_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryImportDefaultModel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "projects": {
           "items": {
             "$ref": "#/$defs/MemoryImportProject"
@@ -31794,9 +33410,38 @@
       },
       "type": "object"
     },
+    "MemoryImportSwitchMode": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/MemoryImportMode"
+        },
+        "task_id": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "vault": {
+          "$ref": "#/$defs/MemoryVaultRequest"
+        }
+      },
+      "required": [
+        "vault",
+        "task_id",
+        "mode"
+      ],
+      "type": "object"
+    },
     "MemoryImportTaskRequest": {
       "additionalProperties": false,
       "properties": {
+        "scan_after": {
+          "description": "A scan request can never advance a confirmed write, even if delivered late.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "task_id": {
           "$ref": "#/$defs/ArtifactId"
         },
@@ -31813,6 +33458,15 @@
     "MemoryImportView": {
       "additionalProperties": false,
       "properties": {
+        "checked": {
+          "description": "Number of rows with complete checks, in the original enumeration order.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "entries": {
           "items": {
             "$ref": "#/$defs/MemoryImportEntry"
@@ -31824,7 +33478,30 @@
           "minimum": 0,
           "type": "integer"
         },
+        "last_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/MemoryImportMode",
+          "default": "aura_native"
+        },
         "next_after": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "non_standard_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes_created": {
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -31847,6 +33524,22 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "vault_checked": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "vault_total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
@@ -32043,6 +33736,22 @@
         "has_installation",
         "received_bytes",
         "total_bytes"
+      ],
+      "type": "object"
+    },
+    "MemoryMaintenanceRetryRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        },
+        "turn_task_id": {
+          "$ref": "#/$defs/TurnTaskId"
+        }
+      },
+      "required": [
+        "session_id",
+        "turn_task_id"
       ],
       "type": "object"
     },
@@ -32257,6 +33966,42 @@
       },
       "required": [
         "modifiers"
+      ],
+      "type": "object"
+    },
+    "MemoryQueryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "hits": {
+          "items": {
+            "$ref": "#/$defs/MemorySearchToolHit"
+          },
+          "type": "array"
+        },
+        "incomplete": {
+          "description": "Index or revision changes prevented complete verification.",
+          "type": "boolean"
+        },
+        "more": {
+          "description": "Another verified match exists beyond this query's limit.",
+          "type": "boolean"
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "withheld_for_credentials": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hits",
+        "more",
+        "incomplete"
       ],
       "type": "object"
     },
@@ -32542,6 +34287,18 @@
       ],
       "type": "object"
     },
+    "MemorySearchField": {
+      "enum": [
+        "body",
+        "title",
+        "filename",
+        "tag",
+        "created_at",
+        "updated_at",
+        "last_confirmed_at"
+      ],
+      "type": "string"
+    },
     "MemorySearchHit": {
       "additionalProperties": false,
       "properties": {
@@ -32582,34 +34339,23 @@
     "MemorySearchInput": {
       "additionalProperties": false,
       "properties": {
-        "category": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "include_inactive": {
-          "default": false,
-          "type": "boolean"
-        },
-        "limit": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "query": {
-          "type": "string"
+        "queries": {
+          "description": "Independent facts in result order. Up to 100 matching notes shared fairly across groups.",
+          "items": {
+            "$ref": "#/$defs/MemoryFieldQuery"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
         },
         "scope": {
-          "$ref": "#/$defs/MemoryScope"
+          "$ref": "#/$defs/MemoryScope",
+          "description": "One Vault for the whole batch."
         }
       },
       "required": [
         "scope",
-        "query"
+        "queries"
       ],
       "type": "object"
     },
@@ -32637,34 +34383,68 @@
       ],
       "type": "object"
     },
+    "MemorySearchSubject": {
+      "additionalProperties": false,
+      "description": "A second typed condition that must match the same note revision as the primary query.",
+      "properties": {
+        "fields": {
+          "description": "Match any of these fields, independently of the primary fields.",
+          "items": {
+            "$ref": "#/$defs/MemorySearchField"
+          },
+          "maxItems": 7,
+          "minItems": 1,
+          "type": "array"
+        },
+        "query": {
+          "description": "Distinctive subject using the same literal, tag, filename or date syntax.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "fields",
+        "query"
+      ],
+      "type": "object"
+    },
     "MemorySearchToolHit": {
       "additionalProperties": false,
       "properties": {
-        "excerpt": {
-          "type": "string"
-        },
         "hash": {
           "type": "string"
         },
+        "matches": {
+          "description": "Only fields that matched this version, in the requested order.",
+          "items": {
+            "$ref": "#/$defs/MemoryFieldMatch"
+          },
+          "type": "array"
+        },
         "metadata": {
-          "$ref": "#/$defs/MemoryMetadata"
+          "$ref": "#/$defs/MemoryHitMetadata"
         },
         "path": {
           "type": "string"
         },
-        "scope": {
-          "$ref": "#/$defs/MemoryScope"
+        "reference": {
+          "description": "Conversation number accepted by memory.read.",
+          "type": "string"
         },
-        "score": {
-          "format": "double",
-          "type": "number"
+        "related": {
+          "description": "Optional graph neighbors, distinct from direct matches.",
+          "items": {
+            "$ref": "#/$defs/MemoryAssociationReference"
+          },
+          "type": "array"
         },
-        "semantic_similarity": {
-          "format": "float",
-          "type": [
-            "number",
-            "null"
-          ]
+        "subject_matches": {
+          "description": "Separate subject evidence, present only for a qualified lookup.",
+          "items": {
+            "$ref": "#/$defs/MemoryFieldMatch"
+          },
+          "type": "array"
         },
         "superseded_by": {
           "items": {
@@ -32677,37 +34457,32 @@
         }
       },
       "required": [
-        "scope",
+        "reference",
         "path",
-        "metadata",
         "title",
+        "metadata",
         "hash",
-        "excerpt",
-        "score"
+        "matches"
       ],
       "type": "object"
     },
     "MemorySearchToolResult": {
       "additionalProperties": false,
       "properties": {
-        "hits": {
+        "results": {
+          "description": "One group per query, including empty groups, in input order.",
           "items": {
-            "$ref": "#/$defs/MemorySearchToolHit"
+            "$ref": "#/$defs/MemoryQueryResult"
           },
           "type": "array"
         },
-        "incomplete": {
-          "type": "boolean"
-        },
-        "withheld_for_credentials": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
+        "scope": {
+          "$ref": "#/$defs/MemoryScope"
         }
       },
       "required": [
-        "hits",
-        "incomplete"
+        "scope",
+        "results"
       ],
       "type": "object"
     },
@@ -32910,6 +34685,10 @@
       "additionalProperties": false,
       "properties": {
         "assist_recall": {
+          "default": true,
+          "type": "boolean"
+        },
+        "auto_organize": {
           "default": true,
           "type": "boolean"
         },
@@ -34831,6 +36610,15 @@
             "null"
           ]
         },
+        "compaction_threshold_percent": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "historical_snapshot_max_tokens": {
           "format": "uint64",
           "minimum": 0,
@@ -36741,6 +38529,15 @@
             }
           ]
         },
+        "compaction_threshold_percent": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "context_snapshot_id": {
           "$ref": "#/$defs/ContextProjectionSnapshotId"
         },
@@ -36850,6 +38647,12 @@
           "type": "string"
         },
         "runtime_effective_window_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upload_limit_bytes_per_minute": {
+          "default": 134217728,
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -37399,6 +39202,15 @@
     "ModelProfileUpdateRequest": {
       "additionalProperties": false,
       "properties": {
+        "compaction_threshold_percent": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "display_name": {
           "type": "string"
         },
@@ -37490,6 +39302,12 @@
         },
         "updated_at": {
           "$ref": "#/$defs/UtcTimestamp"
+        },
+        "upload_limit_mib_per_minute": {
+          "description": "Maximum upload volume allowed for this provider per 60-second window (in MiB).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
@@ -37668,6 +39486,29 @@
           "type": "object"
         }
       ]
+    },
+    "ModelProviderUploadLimitRequest": {
+      "additionalProperties": false,
+      "description": "Sets a provider's per-60-second upload byte ceiling (in MiB).",
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/ExpectedRevision"
+        },
+        "provider_id": {
+          "$ref": "#/$defs/ProviderId"
+        },
+        "upload_limit_mib_per_minute": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "provider_id",
+        "upload_limit_mib_per_minute"
+      ],
+      "type": "object"
     },
     "ModelReasoningEffortsView": {
       "additionalProperties": false,
@@ -64503,6 +66344,23 @@
       ],
       "type": "string"
     },
+    "SubmissionAction": {
+      "enum": [
+        "inspect",
+        "retry",
+        "discard"
+      ],
+      "type": "string"
+    },
+    "SubmissionState": {
+      "enum": [
+        "none",
+        "unaccepted",
+        "reselect",
+        "accepted"
+      ],
+      "type": "string"
+    },
     "SummaryLengthMode": {
       "enum": [
         "auto",
@@ -64533,6 +66391,528 @@
           "description": "The proxy they use; absent when Windows names none that Aura can use."
         }
       },
+      "type": "object"
+    },
+    "TaskBoundaryAction": {
+      "enum": [
+        "archived",
+        "reopened"
+      ],
+      "type": "string"
+    },
+    "TaskBrief": {
+      "additionalProperties": false,
+      "properties": {
+        "archive_note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "archive_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBriefArchiveReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "archived_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "archived_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBriefActor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "brief_id": {
+          "$ref": "#/$defs/TaskBriefId"
+        },
+        "constraints": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "decisions_and_handoff": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "linked_lineage_ids": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TaskLineageId"
+          },
+          "type": "array"
+        },
+        "linked_user_event_ids": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EventId"
+          },
+          "type": "array"
+        },
+        "milestones": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TaskBriefMilestone"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "session_id": {
+          "$ref": "#/$defs/SessionId"
+        },
+        "status": {
+          "$ref": "#/$defs/TaskBriefStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      },
+      "required": [
+        "brief_id",
+        "session_id",
+        "revision",
+        "status",
+        "title",
+        "goal",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "TaskBriefActor": {
+      "enum": [
+        "model",
+        "user"
+      ],
+      "type": "string"
+    },
+    "TaskBriefArchiveReason": {
+      "enum": [
+        "completed",
+        "superseded",
+        "cancelled",
+        "user_boundary"
+      ],
+      "type": "string"
+    },
+    "TaskBriefCloseInput": {
+      "additionalProperties": false,
+      "properties": {
+        "authority_event_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "expire_linked_lineages": {
+          "default": true,
+          "type": "boolean"
+        },
+        "milestone_dispositions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TaskBriefMilestoneDisposition"
+          },
+          "type": "array"
+        },
+        "note": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/TaskBriefCloseReason"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "TaskBriefCloseReason": {
+      "enum": [
+        "completed",
+        "superseded",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "TaskBriefCloseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "archived": {
+          "$ref": "#/$defs/TaskBrief"
+        },
+        "expired_lineage_ids": {
+          "items": {
+            "$ref": "#/$defs/TaskLineageId"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "archived",
+        "expired_lineage_ids"
+      ],
+      "type": "object"
+    },
+    "TaskBriefHistoryInput": {
+      "additionalProperties": false,
+      "properties": {
+        "brief_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBriefId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "limit": {
+          "default": null,
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "TaskBriefHistoryResult": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBriefSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "archived": {
+          "items": {
+            "$ref": "#/$defs/TaskBriefSummary"
+          },
+          "type": "array"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBrief"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "archived"
+      ],
+      "type": "object"
+    },
+    "TaskBriefId": {
+      "type": "string"
+    },
+    "TaskBriefMilestone": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/TaskBriefMilestoneStatus"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status"
+      ],
+      "type": "object"
+    },
+    "TaskBriefMilestoneDisposition": {
+      "additionalProperties": false,
+      "properties": {
+        "milestone_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/TaskBriefMilestoneStatus"
+        }
+      },
+      "required": [
+        "milestone_id",
+        "status",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "TaskBriefMilestoneStatus": {
+      "enum": [
+        "pending",
+        "in_progress",
+        "completed",
+        "deferred",
+        "cancelled",
+        "obsolete"
+      ],
+      "type": "string"
+    },
+    "TaskBriefReopenInput": {
+      "additionalProperties": false,
+      "properties": {
+        "brief_id": {
+          "$ref": "#/$defs/TaskBriefId"
+        },
+        "link_current_turn": {
+          "default": true,
+          "type": "boolean"
+        },
+        "note": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "brief_id"
+      ],
+      "type": "object"
+    },
+    "TaskBriefReopenResult": {
+      "additionalProperties": false,
+      "properties": {
+        "paused_active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBriefSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reopened": {
+          "$ref": "#/$defs/TaskBrief"
+        }
+      },
+      "required": [
+        "reopened"
+      ],
+      "type": "object"
+    },
+    "TaskBriefStatus": {
+      "enum": [
+        "active",
+        "archived"
+      ],
+      "type": "string"
+    },
+    "TaskBriefSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "archive_note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "archive_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBriefArchiveReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "archived_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "archived_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskBriefActor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "brief_id": {
+          "$ref": "#/$defs/TaskBriefId"
+        },
+        "linked_user_event_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "milestone_completed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "milestone_open": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "milestone_total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "status": {
+          "$ref": "#/$defs/TaskBriefStatus"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      },
+      "required": [
+        "brief_id",
+        "title",
+        "status",
+        "revision",
+        "linked_user_event_count",
+        "milestone_total",
+        "milestone_completed",
+        "milestone_open",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "TaskBriefUpsertInput": {
+      "additionalProperties": false,
+      "properties": {
+        "constraints": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "decisions_and_handoff": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Revision"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "goal": {
+          "type": "string"
+        },
+        "link_user_event_ids": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EventId"
+          },
+          "type": "array"
+        },
+        "milestones": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TaskBriefMilestone"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "goal"
+      ],
       "type": "object"
     },
     "TaskLineage": {
@@ -66182,6 +68562,57 @@
     "TodoItemId": {
       "type": "string"
     },
+    "TodoItemPatch": {
+      "additionalProperties": false,
+      "properties": {
+        "item_id": {
+          "$ref": "#/$defs/TodoItemId"
+        },
+        "status": {
+          "$ref": "#/$defs/TodoStatus"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "item_id",
+        "status"
+      ],
+      "type": "object"
+    },
+    "TodoMutationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TodoItem"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "$ref": "#/$defs/Revision"
+        },
+        "sync_note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turn_task_id": {
+          "$ref": "#/$defs/TurnTaskId"
+        }
+      },
+      "required": [
+        "turn_task_id",
+        "revision",
+        "items"
+      ],
+      "type": "object"
+    },
     "TodoReplaceInput": {
       "additionalProperties": false,
       "properties": {
@@ -66241,22 +68672,43 @@
           "$ref": "#/$defs/Revision"
         },
         "item_id": {
-          "$ref": "#/$defs/TodoItemId"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TodoItemId"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "status": {
-          "$ref": "#/$defs/TodoStatus"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TodoStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "title": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "updates": {
+          "items": {
+            "$ref": "#/$defs/TodoItemPatch"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
-        "expected_revision",
-        "item_id",
-        "status"
+        "expected_revision"
       ],
       "type": "object"
     },
@@ -73565,6 +76017,7 @@
     },
     "ToolResourceErrorCode": {
       "enum": [
+        "tool.resource.prior_effect",
         "tool.resource.http_model_authentication_forbidden",
         "tool.resource.http_request_invalid",
         "tool.resource.http_credential_unavailable",
@@ -75161,6 +77614,27 @@
             "type",
             "endpoint_id",
             "model",
+            "correlation_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "correlation_id": {
+              "$ref": "#/$defs/CorrelationId"
+            },
+            "model_profile_id": {
+              "$ref": "#/$defs/ModelProfileId"
+            },
+            "type": {
+              "const": "memory_import",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "model_profile_id",
             "correlation_id"
           ],
           "type": "object"

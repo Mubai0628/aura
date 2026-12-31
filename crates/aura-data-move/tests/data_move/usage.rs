@@ -20,6 +20,8 @@ fn every_kind_is_listed_in_one_order_and_together_they_are_the_whole() {
         ("data/v2-message-captures/a.json", 20),
         ("data/v2-attachment-entries/b.json", 30),
         ("data/artifact-objects/ab/cd", 40),
+        ("data/task-checkpoints/snapshots.sqlite3", 143),
+        ("data/task-checkpoints/legacy/record.sealed", 37),
         ("data/migration-backups/aura.db", 50),
         ("config-history/models/1.json", 60),
         ("memory-embedding/model.onnx", 70),
@@ -47,7 +49,7 @@ fn every_kind_is_listed_in_one_order_and_together_they_are_the_whole() {
     );
     let of = |kind| bytes_of(&uses, kind);
     assert_eq!(of(StorageUseKind::Sessions), 12 + 10 + 20 + 30);
-    assert_eq!(of(StorageUseKind::Execution), 15 + 40);
+    assert_eq!(of(StorageUseKind::Execution), 15 + 40 + 143 + 37);
     assert_eq!(of(StorageUseKind::Backups), 22 + 50 + 60);
     assert_eq!(of(StorageUseKind::Memory), 11 + 70 + 12, "the vault records, the model, the notes");
     assert_eq!(of(StorageUseKind::Window), 12 + 6 + 4096 + 9 + 512, "with Chromium's caches");

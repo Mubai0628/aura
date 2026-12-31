@@ -101,6 +101,12 @@ export class WindowStateStore {
     await this.#pending;
   }
 
+  async flushForInstaller(): Promise<void> {
+    const pending = this.#pending;
+    await pending;
+    if (this.#failing || this.#pending !== pending) throw new Error('窗口位置未能保存');
+  }
+
   /**
    * Quit waits here, and captures after it are ignored: the window's close event in Electron's
    * second quit pass would start a write that the exit cuts off before its rename.

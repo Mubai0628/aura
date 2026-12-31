@@ -67,7 +67,12 @@ pub(super) async fn run(mode: PermissionMode, write: bool) {
                     .as_array()
                     .expect("Agent test setup and persisted assertion")
                     .iter()
-                    .filter(|m| m["role"] == "user")
+                    .filter(|m| {
+                        m["role"] == "user"
+                            && !m["content"]
+                                .as_str()
+                                .is_some_and(|text| text.contains("<Current-Task-State>"))
+                    })
                     .count()
                     == 1
             )
@@ -130,7 +135,12 @@ pub(super) async fn run(mode: PermissionMode, write: bool) {
                 .as_array()
                 .expect("Agent test setup and persisted assertion")
                 .iter()
-                .filter(|m| m["role"] == "user")
+                .filter(|m| {
+                    m["role"] == "user"
+                        && !m["content"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("<Current-Task-State>"))
+                })
                 .count()
                 == 1
         )

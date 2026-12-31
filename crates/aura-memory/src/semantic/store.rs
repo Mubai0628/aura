@@ -62,12 +62,69 @@ impl VectorStore {
             .map_err(cache)?;
         db.busy_timeout(Duration::from_millis(100)).map_err(cache)?;
         db.pragma_update(None, "foreign_keys", true).map_err(cache)?;
-        db.pragma_update(None, "journal_mode", "WAL").map_err(cache)?;
+        let journal_mode: String =
+            db.pragma_query_value(None, "journal_mode", |row| row.get(0)).map_err(cache)?;
+        if !journal_mode.eq_ignore_ascii_case("wal") {
+            db.pragma_update(None, "journal_mode", "WAL").map_err(cache)?;
+        }
         db.pragma_update(None, "synchronous", "NORMAL").map_err(cache)?;
+        if version(&db)? == SCHEMA_VERSION
+            && let Ok((stored_vault, stored_space)) =
+                db.query_row("SELECT vault,space FROM owner", [], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+        {
+            if stored_vault != vault {
+                return Err(EmbeddingError::Cache);
+            }
+            if stored_space == space {
+                return Ok(Self(db));
+            }
+        }
         let tx = db.transaction().map_err(cache)?;
         prepare(&tx, vault, space)?;
         tx.commit().map_err(cache)?;
         Ok(Self(db))
+    }
+
+    pub fn open_readonly(path: &Path, vault: &str, space: &str) -> StoreResult<Option<Self>> {
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+        let Ok(db) = Connection::open_with_flags(path, flags) else {
+            return Ok(None);
+        };
+        if db.busy_timeout(Duration::from_millis(100)).is_err() {
+            return Ok(None);
+        }
+        if version(&db).ok() != Some(SCHEMA_VERSION) {
+            return Ok(None);
+        }
+        let Ok((stored_vault, stored_space)) =
+            db.query_row("SELECT vault,space FROM owner", [], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+        else {
+            return Ok(None);
+        };
+        if stored_vault != vault {
+            return Err(EmbeddingError::Cache);
+        }
+        if stored_space != space {
+            return Ok(None);
+        }
+        Ok(Some(Self(db)))
+    }
+
+    pub fn has_orphan_vectors(&self) -> StoreResult<bool> {
+        self.0
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM vectors WHERE segment NOT IN (SELECT segment FROM segments))",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(cache)
     }
 
     pub fn indexed_notes(&self) -> StoreResult<IndexedNotes> {
@@ -85,6 +142,22 @@ impl VectorStore {
             indexed.insert(row.get(0).map_err(cache)?, (row.get(1).map_err(cache)?, withheld));
         }
         Ok(indexed)
+    }
+
+    pub fn rebind_note_revision(
+        &mut self,
+        path: &str,
+        old_hash: &str,
+        new_hash: &str,
+    ) -> StoreResult<bool> {
+        let changed = self
+            .0
+            .execute(
+                "UPDATE notes SET revision=?1 WHERE path=?2 AND revision=?3",
+                params![new_hash, path, old_hash],
+            )
+            .map_err(cache)?;
+        Ok(changed > 0)
     }
 
     pub fn has_vector(&self, segment: &str) -> StoreResult<bool> {

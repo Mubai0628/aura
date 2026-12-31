@@ -190,7 +190,7 @@ fn render_update(
         actor,
         at,
     )?;
-    let (importance, recall_weight) = if old.is_some() {
+    let (importance, recall_weight) = if let Some(prev) = old {
         let raw = state.fs.read(path)?;
         let source =
             std::str::from_utf8(&raw.bytes).map_err(|_| MemoryError::Invalid("note UTF-8"))?;
@@ -199,9 +199,17 @@ fn render_update(
             .by_ref()
             .filter_map(|line| line.split_once(':').map(|(key, _)| key.trim()))
             .collect::<BTreeSet<_>>();
-        (fields.contains("importance"), fields.contains("recall_weight"))
+        (
+            fields.contains("importance")
+                || note.metadata.importance != prev.note.metadata.importance,
+            fields.contains("recall_weight")
+                || note.metadata.recall_weight.to_bits()
+                    != prev.note.metadata.recall_weight.to_bits(),
+        )
+    } else if matches!(mode, WriteMode::Import(_)) {
+        (note.metadata.importance != 3, (note.metadata.recall_weight - 1.0).abs() > f64::EPSILON)
     } else {
-        let write_legacy = !matches!(mode, WriteMode::Native | WriteMode::Import(_));
+        let write_legacy = !matches!(mode, WriteMode::Native);
         (write_legacy, write_legacy)
     };
     let text = crate::render_with_weights(note, importance, recall_weight)?;

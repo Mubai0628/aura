@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { CommandEntry, SessionModelSelectorProjection } from '@aura/contracts/generated';
@@ -116,6 +116,74 @@ function renderComposer(active = false) {
 }
 const menu = () => screen.queryByRole('listbox', { name: '命令' });
 
+test.each([{ repeat: true }, { keyCode: 229 }, { isComposing: true }])(
+  'an Enter from auto-repeat or IME confirmation never sends a draft %j',
+  async (keys) => {
+    const box = renderComposer();
+    fireEvent.change(box, { target: { value: '还没写完' } });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: 'Enter', ...keys });
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(box.value).toBe('还没写完');
+    await act(async () => {
+      fireEvent.keyDown(box, { key: 'Enter' });
+    });
+    expect(submit).toHaveBeenCalledOnce();
+  },
+);
+
+test('repeated confirmation while a running compaction is in flight registers it once', async () => {
+  const user = userEvent.setup();
+  const box = renderComposer(true);
+  const pending = Promise.withResolvers<{ ok: true; value: object }>();
+  compaction.mockReturnValue(pending.promise);
+  await user.type(box, '/comp{Enter}保留进度');
+  fireEvent.keyDown(box, { key: 'Enter' });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await act(async () => pending.resolve({ ok: true, value: {} }));
+  expect(compaction).toHaveBeenCalledExactlyOnceWith({
+    session_id: 'session',
+    agent_run_id: 'run',
+    focus: '保留进度',
+  });
+  expect(submit).not.toHaveBeenCalled();
+});
+
+test.each(['init', 'compact', 'running-compact'])(
+  'a delayed %s acceptance does not erase a new draft after switching away and back',
+  async (type) => {
+    const user = userEvent.setup();
+    const running = type === 'running-compact';
+    const box = renderComposer(running);
+    const deferred = Promise.withResolvers<{ ok: true; value: object }>();
+    const action = type === 'init' ? startInit : running ? compaction : startCompaction;
+    action.mockReturnValueOnce(deferred.promise);
+    await user.type(box, (type === 'init' ? '/init' : '/comp') + '{Enter}旧任务{Enter}');
+    expect(action).toHaveBeenCalledOnce();
+    cleanup();
+    const other = renderComposer(running);
+    await user.clear(other);
+    await user.type(other, '先留在这里，下轮再发');
+    await act(async () => deferred.resolve({ ok: true, value: {} }));
+    cleanup();
+    expect(renderComposer(running).value).toBe('先留在这里，下轮再发');
+    expect(submit).not.toHaveBeenCalled();
+  },
+);
+
+test('the second click from queuing a message must not stop the current task', async () => {
+  const box = renderComposer(true);
+  fireEvent.change(box, { target: { value: '请把下一项排队' } });
+  fireEvent.click(screen.getByRole('button', { name: '加入下一轮队列' }), { detail: 1 });
+  const stopping = await screen.findByRole('button', { name: '停止当前任务' });
+  fireEvent.click(stopping, { detail: 2 });
+  expect(submit).toHaveBeenCalledOnce();
+  expect(stop).not.toHaveBeenCalled();
+  fireEvent.click(stopping, { detail: 1 });
+  expect(stop).toHaveBeenCalledOnce();
+});
+
 test('a typed slash at the start, a line start or after a space opens the menu', async () => {
   const user = userEvent.setup();
   const box = renderComposer();
@@ -215,6 +283,24 @@ test('a command that cannot run now is shown with its reason and cannot be picke
   await user.keyboard('{Enter}');
   expect(stop).not.toHaveBeenCalled();
   expect(box.value).toBe('/stop');
+});
+
+test('changing a running compact request to an ordinary message keeps the replacement text', async () => {
+  const user = userEvent.setup();
+  const box = renderComposer(true);
+  const deferred = Promise.withResolvers<{ ok: true; value: object }>();
+  compaction.mockReturnValueOnce(deferred.promise);
+  await user.type(box, '/comp{Enter}保留记录{Enter}');
+  expect(screen.getByRole('button', { name: '正在登记压缩' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '移除命令 /compact' }));
+  await user.clear(box);
+  await user.type(box, '稍后发的内容');
+  await act(async () => deferred.resolve({ ok: true, value: {} }));
+  expect(box.value).toBe('稍后发的内容');
+  expect(screen.queryByRole('group', { name: '命令块' })).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: '加入下一轮队列' }));
+  expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: '稍后发的内容' }));
 });
 
 test('/compact becomes a block, and sending registers compaction with its focus', async () => {
@@ -422,4 +508,17 @@ test('/init waits for an idle session and says why', async () => {
   expect(option.textContent).toContain('当前任务结束、排队消息处理完之后才能开始');
   await user.keyboard('{Enter}');
   expect(startInit).not.toHaveBeenCalled();
+});
+
+test('/new-task is not offered in the command menu even if returned by the catalog', async () => {
+  listCommands.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      commands: [...catalog, builtin('new-task', '开启新任务段', 'block')],
+    },
+  });
+  const user = userEvent.setup();
+  const box = renderComposer();
+  await user.type(box, '/new-t');
+  expect(menu()).toBeNull();
 });

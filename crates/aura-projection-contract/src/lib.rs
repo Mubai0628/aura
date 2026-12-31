@@ -14,8 +14,10 @@ pub use readiness::*;
 
 pub use agent_display::{
     AgentAssistantView, AgentContextClearedView, AgentContextCompactedView,
-    AgentContextCompactingView, AgentInterimReplyView, AgentPeerInputView, AgentSessionProjection,
-    AgentToolInputView, AgentTurnView,
+    AgentContextCompactingView, AgentContextCompactionFailedView, AgentInterimReplyView,
+    AgentModelRetryPhase, AgentModelRetryingView, AgentPeerInputView, AgentSessionProjection,
+    AgentToolInputView, AgentTurnMemoryOrganizationAction, AgentTurnMemoryOrganizationItem,
+    AgentTurnMemoryOrganizationState, AgentTurnMemoryOrganizationView, AgentTurnView,
 };
 pub use change::{ProjectionChange, ProjectionChangeValidationError};
 pub use routing::{ProjectionKey, ProjectionKind, ProjectionRouteError, ProjectionScope};

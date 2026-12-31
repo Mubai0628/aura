@@ -11,6 +11,7 @@
   margin: 0 auto;
   padding: 40px 24px;
   text-align: center;
+  background: var(--canvas);
   animation: app-empty-in 280ms var(--ease-out) both;
 }
 

@@ -24,7 +24,7 @@ pub fn safe_transport_code(error: &E) -> &'static str {
         | E::CoreGrantAlreadyConsumed
         | E::GrantExpired
         | E::GrantNotApplicable => "http.authority_changed",
-        E::RateLimited => "network.rate_limited",
+        E::RateLimited(_) => "network.rate_limited",
         E::Transport(reason) => crate::connect_failure::code(reason),
         _ => "network.request_refused",
     }
@@ -100,7 +100,7 @@ fn sentence(error: &E) -> &'static str {
         | E::GrantNotApplicable => {
             "这次调用的授权已经失效或与请求对不上（例如等待期间权限、设置或批准变了），请求被 Aura 停下。可以重新调用；写操作请先确认它有没有生效。"
         }
-        E::RateLimited => {
+        E::RateLimited(_) => {
             "对这个网站的请求太多或太快，超过了 Aura 自己的限额（同时进行的请求数或一段时间里的请求量），这次请求被停下。请稍等片刻再调用，或减少同时发出的请求。"
         }
         E::Transport(reason) => match reason.as_str() {
@@ -193,7 +193,10 @@ mod tests {
         assert!(unsent.starts_with("network.timeout: ") && unsent.contains("尚未向目标发出"));
         for error in [
             E::RedirectBlocked,
-            E::RateLimited,
+            E::RateLimited(crate::RateLimitExceeded {
+                kind: crate::RateLimitKind::PerOriginRequests,
+                retry_after_ms: Some(1_000),
+            }),
             E::ResponseTooLarge,
             E::DestinationBlocked,
             E::GrantExpired,

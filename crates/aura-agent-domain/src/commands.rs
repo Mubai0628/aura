@@ -201,7 +201,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), commands.len());
-        for other in ["skills", "mcp", "browser"] {
+        for other in ["skills", "mcp", "browser", "new-task"] {
             assert!(!names.contains(&other), "/{other} is not offered");
         }
         assert!(commands.iter().all(CommandEntry::runnable));

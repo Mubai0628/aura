@@ -17,6 +17,47 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test('a long cold scan gets a fresh status after its read times out, without restarting the graph', async () => {
+  let reads = 0;
+  const invoke = backend(
+    () => pair,
+    (command) => {
+      if (command === 'memory.vaults.get' && ++reads === 1) {
+        return {
+          ok: false,
+          error: { code: 'memory.timeout', message: '读取记忆超时，请稍后刷新。' },
+        };
+      }
+      return undefined;
+    },
+  );
+  render(<MemorySettings coreReady />);
+  await waitFor(() => expect(reads).toBe(2));
+  expect(invoke.mock.calls.filter(([name]) => name === 'memory.canvas.open')).toHaveLength(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test.each([
+  ['memory.timeout', 2],
+  ['memory.not_authorized', 1],
+])(
+  'a persistent status failure stays visible and has a bounded read count for %s',
+  async (code, attempts) => {
+    let reads = 0;
+    backend(
+      () => pair,
+      (command) => {
+        if (command !== 'memory.vaults.get') return undefined;
+        reads++;
+        return { ok: false, error: { code, message: '记忆库暂不可用。' } };
+      },
+    );
+    render(<MemorySettings coreReady />);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(reads).toBe(attempts);
+  },
+);
+
 const PINS =
   '无法读取已保存的位置。当前画布使用自动布局，暂时不能移动或固定记忆。请检查数据文件夹中的 memory-canvas-pins.v1.json，修复权限或从备份恢复后刷新。';
 

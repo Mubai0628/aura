@@ -1,5 +1,13 @@
 #[path = "hybrid.rs"]
 mod hybrid;
+#[path = "layered.rs"]
+mod layered;
+#[path = "lexical.rs"]
+mod lexical;
+#[cfg(feature = "test-fixtures")]
+pub use layered::RecallTrial;
+pub use layered::{search, search_for_task};
+use lexical::{CandidateCap, candidates, rank};
 
 use super::{
     connection::RecallReader,
@@ -17,31 +25,29 @@ use std::{
 };
 
 const AUTOMATIC_DEFAULT_LIMIT: u32 = 3;
-const AUTOMATIC_DIRECT_SCORE_RATIO: f64 = 0.5;
-const ALIAS_CANDIDATES: usize = 16;
 const MAINTENANCE_RECENT: usize = 3;
 
 #[derive(Clone, Copy)]
 enum Mode {
-    Automatic,
+    Automatic(layered::Automatic),
     Tool,
     Recent,
     Maintenance,
 }
 impl Mode {
     fn automatic(self) -> bool {
-        matches!(self, Self::Automatic)
+        matches!(self, Self::Automatic(_))
     }
 
     fn with_synonyms(self) -> bool {
-        matches!(self, Self::Automatic | Self::Maintenance)
+        matches!(self, Self::Automatic(_) | Self::Maintenance)
     }
 
     fn body_prefix(self) -> Option<usize> {
         match self {
             Self::Recent => Some(400),
             Self::Maintenance => Some(1000),
-            Self::Automatic | Self::Tool => None,
+            Self::Automatic(_) | Self::Tool => None,
         }
     }
 }
@@ -60,22 +66,6 @@ struct Candidate {
     semantic_similarity: Option<f32>,
 }
 
-#[derive(Clone, Copy)]
-enum CandidateCap {
-    PerVault(usize),
-    ToolWindow(usize),
-    Total(usize),
-}
-
-pub fn search(
-    vaults: &[&Vault],
-    request: &MemorySearch,
-    history_aliases: &[String],
-    cached: Option<CachedRecall<'_>>,
-) -> RecallResult {
-    run(vaults, request, history_aliases, Mode::Automatic, cached)
-}
-
 impl Vault {
     pub fn search(&self, request: &MemorySearch) -> MemoryResult<MemorySearchResult> {
         project(run(&[self], request, &[], Mode::Tool, None))
@@ -92,12 +82,17 @@ impl Vault {
 }
 
 pub(super) fn maintenance_search(vault: &Vault, query: &str) -> MemoryResult<MemorySearchResult> {
-    let request = MemorySearch { query: query.into(), limit: Some(8), ..Default::default() };
-    project(run(&[vault], &request, &[], Mode::Maintenance, None))
+    maintenance_search_limited(vault, query, 8)
 }
 
-pub(super) fn tool_search(vault: &Vault, request: &MemorySearch) -> MemoryResult<RecallResult> {
-    checked(run(&[vault], request, &[], Mode::Tool, None))
+pub(super) fn maintenance_search_limited(
+    vault: &Vault,
+    query: &str,
+    limit: u32,
+) -> MemoryResult<MemorySearchResult> {
+    let request =
+        MemorySearch { query: query.into(), limit: Some(limit.clamp(1, 20)), ..Default::default() };
+    project(run(&[vault], &request, &[], Mode::Maintenance, None))
 }
 
 fn checked(mut result: RecallResult) -> MemoryResult<RecallResult> {
@@ -230,11 +225,11 @@ fn run(
                 );
                 deduplicate(ranked, limit)
             }
-            Mode::Automatic | Mode::Tool => {
+            Mode::Automatic(_) | Mode::Tool => {
                 let literal =
                     candidates(&mut readers, request, mode, history_aliases, limit, failures)
                         .unwrap_or_default();
-                deduplicate(
+                let base = deduplicate(
                     hybrid::fuse(
                         &mut readers,
                         request,
@@ -245,7 +240,13 @@ fn run(
                         elapsed,
                     ),
                     limit,
-                )
+                );
+                match mode {
+                    Mode::Automatic(policy) => {
+                        policy.complete(&readers, request, limit, base, failures)
+                    }
+                    _ => base,
+                }
             }
         };
         #[cfg(feature = "test-fixtures")]
@@ -326,125 +327,6 @@ fn connect<'a>(vault: &'a Vault, failures: &mut Vec<RecallFailure>) -> Option<Re
             None
         }
     }
-}
-
-fn candidates(
-    readers: &mut [Reader<'_>],
-    request: &MemorySearch,
-    mode: Mode,
-    history_aliases: &[String],
-    limit: usize,
-    failures: &mut Vec<RecallFailure>,
-) -> Option<Vec<Candidate>> {
-    let selection = readers
-        .iter_mut()
-        .map(|reader| {
-            if reader.failed {
-                return None;
-            }
-            match reader.index.select_query_terms(request, mode.with_synonyms()) {
-                Ok(terms) => (!terms.is_empty()).then_some(terms),
-                Err(error) => {
-                    failed(reader, error.into(), failures);
-                    None
-                }
-            }
-        })
-        .collect::<Vec<_>>();
-    // A supplied history alias can be indexed even when the literal terms are absent.
-    if history_aliases.is_empty() && selection.iter().all(Option::is_none) {
-        return None;
-    }
-    let cap = (limit * 4).max(64);
-    let mut direct = rank(
-        readers,
-        request,
-        |slot| selection[slot].as_ref(),
-        if matches!(mode, Mode::Tool) {
-            CandidateCap::ToolWindow(cap)
-        } else {
-            CandidateCap::PerVault(cap)
-        },
-        failures,
-    );
-    let mut aliases = BTreeSet::new();
-    for candidate in direct.iter().take(2) {
-        let reader = &mut readers[candidate.slot];
-        let terms = selection[candidate.slot].as_ref().expect("ranked terms for this Vault");
-        match reader.index.candidate_aliases(&candidate.ranked.path, terms) {
-            Ok(found) => aliases.extend(found),
-            Err(error) => failed(reader, error.into(), failures),
-        }
-    }
-    aliases.extend(history_aliases.iter().cloned());
-    direct.retain(|candidate| !readers[candidate.slot].failed);
-    let mut expanded = Vec::new();
-    for alias in aliases.into_iter().take(2) {
-        let alias = QueryTerms::new(&alias);
-        if !alias.is_empty() {
-            expanded.extend(rank(
-                readers,
-                request,
-                |_| Some(&alias),
-                CandidateCap::Total(ALIAS_CANDIDATES),
-                failures,
-            ));
-        }
-    }
-    let score_floor = if mode.automatic() {
-        direct
-            .iter()
-            .find(|item| !readers[item.slot].failed)
-            .map(|item| item.ranked.score * AUTOMATIC_DIRECT_SCORE_RATIO)
-    } else {
-        None
-    };
-    let mut direct = direct.into_iter();
-    let ranked = direct
-        .next()
-        .into_iter()
-        .chain(expanded)
-        .chain(direct.filter(|item| score_floor.is_none_or(|floor| item.ranked.score >= floor)))
-        .filter(|item| !readers[item.slot].failed);
-    Some(deduplicate(ranked, limit))
-}
-
-fn rank<'a>(
-    readers: &mut [Reader<'_>],
-    request: &MemorySearch,
-    terms: impl Fn(usize) -> Option<&'a QueryTerms>,
-    cap: CandidateCap,
-    failures: &mut Vec<RecallFailure>,
-) -> Vec<Candidate> {
-    let mut ordered = Vec::new();
-    let limit = match cap {
-        CandidateCap::PerVault(limit)
-        | CandidateCap::ToolWindow(limit)
-        | CandidateCap::Total(limit) => limit,
-    };
-    for (slot, reader) in readers.iter_mut().enumerate().filter(|(_, reader)| !reader.failed) {
-        let Some(terms) = terms(slot) else { continue };
-        let ranked = if matches!(cap, CandidateCap::ToolWindow(_)) {
-            reader.index.ranked_tool_candidates(request, terms, limit)
-        } else {
-            reader.index.ranked_candidates(request, terms, limit)
-        };
-        match ranked {
-            Ok(candidates) => ordered.extend(candidates.into_iter().map(|ranked| Candidate {
-                slot,
-                ranked,
-                semantic_similarity: None,
-            })),
-            Err(error) => failed(reader, error.into(), failures),
-        }
-    }
-    if readers.len() > 1 {
-        ordered.sort_by(|a, b| RankedCandidate::by_relevance(&a.ranked, &b.ranked));
-    }
-    if let CandidateCap::Total(limit) = cap {
-        ordered.truncate(limit);
-    }
-    ordered
 }
 
 fn deduplicate(ordered: impl IntoIterator<Item = Candidate>, limit: usize) -> Vec<Candidate> {
@@ -574,7 +456,7 @@ fn vault_error(vault: &Vault, error: MemoryError) -> RecallFailure {
     RecallFailure::read(vault.scope().scope(), Some(vault.identity().into()), error)
 }
 
-pub(super) fn safe_tool_document(note: &crate::MemoryDocument, path: &str) -> MemoryResult<bool> {
+pub(crate) fn safe_tool_document(note: &crate::MemoryDocument, path: &str) -> MemoryResult<bool> {
     let metadata = serde_json::to_string(&note.metadata)
         .map_err(|_| MemoryError::Invalid("memory search metadata"))?;
     Ok(safe([path, &note.body, &metadata]))

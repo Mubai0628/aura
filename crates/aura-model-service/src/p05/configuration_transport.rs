@@ -185,7 +185,7 @@ impl ConfigurationTransport {
         };
         let non_secret_headers_hash = canonical_non_secret_headers_hash(&request_plan.headers)
             .map_err(|error| ConfigurationTransportError::Contract(error.to_string()))?;
-        let is_embedding = purpose.is_embedding();
+        let uses_memory_text = purpose.uses_selected_memory_text();
         let manifest = ConfigurationOperationRequestManifestV1 {
             schema_version: aura_network_control::CONFIGURATION_MANIFEST_SCHEMA_VERSION,
             command_invocation_id: identity.command_invocation_id(),
@@ -208,7 +208,7 @@ impl ConfigurationTransport {
             max_decompressed_response_bytes: limits.max_response_decompressed_bytes,
             redirect_policy: configuration_redirect_policy(identity.operation_kind()),
             response_media_policy,
-            data_class: if is_embedding {
+            data_class: if uses_memory_text {
                 ConfigurationRequestDataClass::SelectedMemoryText
             } else {
                 ConfigurationRequestDataClass::ProtocolMetadata
@@ -288,7 +288,9 @@ impl ConfigurationTransport {
                 },
                 connect_timeout_ms: timeout_ms,
                 timeout_ms: Some(timeout_ms),
+                fresh_connection: false,
             },
+            rate_limit_override: None,
         };
 
         self.transition_intermediate_attempt(
@@ -397,6 +399,7 @@ impl ConfigurationTransport {
                 attempt.request_evidence.operation_context,
                 TransportOperationContext::MemoryEmbedding { .. }
                     | TransportOperationContext::MemoryEmbeddingTarget { .. }
+                    | TransportOperationContext::MemoryImport { .. }
             ) {
             match std::str::from_utf8(&artifact_body) {
                 Ok(text) => match SecretScanner.scan_text("provider.response", text) {
@@ -565,6 +568,10 @@ fn validate_operation_binding(
                 ..
             },
         ) => model == selected && *selected_endpoint == endpoint_id,
+        (
+            ConfigurationRequestPurpose::MemoryImport { model_profile_id },
+            TransportOperationContext::MemoryImport { model_profile_id: selected, .. },
+        ) => model_profile_id == selected,
         _ => false,
     };
     if identity.target_endpoint_id() != endpoint_id
@@ -597,6 +604,7 @@ const fn operation_context_name(context: &TransportOperationContext) -> &'static
         TransportOperationContext::ModelAvailabilityTest { .. } => "model_availability_test",
         TransportOperationContext::MemoryEmbedding { .. }
         | TransportOperationContext::MemoryEmbeddingTarget { .. } => "memory_embedding",
+        TransportOperationContext::MemoryImport { .. } => "memory_import",
     }
 }
 
@@ -617,10 +625,11 @@ fn normalized_transport_issue(
         NetworkControlError::DecompressionFailed => {
             ("transport.decompression_failed", ModelFailureCategory::Protocol, false)
         }
-        NetworkControlError::ResponseTooLarge
-        | NetworkControlError::DownloadLimitExceeded
-        | NetworkControlError::UploadLimitExceeded => {
+        NetworkControlError::ResponseTooLarge | NetworkControlError::DownloadLimitExceeded => {
             ("transport.response_too_large", ModelFailureCategory::Transport, false)
+        }
+        NetworkControlError::UploadLimitExceeded => {
+            ("transport.request_too_large", ModelFailureCategory::Transport, false)
         }
         NetworkControlError::CredentialBindingMismatch => {
             ("credential.binding_mismatch", ModelFailureCategory::Authentication, false)
@@ -632,7 +641,7 @@ fn normalized_transport_issue(
         | NetworkControlError::CredentialMaterialForbidden => {
             ("transport.secret_detected", ModelFailureCategory::Authorization, false)
         }
-        NetworkControlError::RateLimited => {
+        NetworkControlError::RateLimited(_) => {
             ("provider.rate_limited", ModelFailureCategory::RateLimit, true)
         }
         NetworkControlError::Transport(_) => {

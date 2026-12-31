@@ -314,15 +314,18 @@ export class CoreTransport {
     onInvocation?: (id: CommandInvocationId) => void,
     onRequestId?: (id: CorrelationId) => void,
     onQueuedOpening?: (cancelIfUnsent: () => boolean) => void,
+    submissionId?: CommandInvocationId,
   ): Promise<unknown> {
     if (!this.#authenticated) {
       throw new Error('Core transport is not authenticated');
     }
     if (onQueuedOpening && method !== 'terminal.user.open')
       throw new Error('Only a terminal opening owns pre-send cancellation');
+    if (submissionId && method !== 'agent.submit' && method !== 'agent.start')
+      throw new Error('An input identity cannot be used on this route');
     const invocation = isTransientInput(method)
       ? undefined
-      : (createAuraId('civ') as CommandInvocationId);
+      : ((submissionId ?? createAuraId('civ')) as CommandInvocationId);
     if (invocation !== undefined) onInvocation?.(invocation);
     return this.#requestInternal(
       method,

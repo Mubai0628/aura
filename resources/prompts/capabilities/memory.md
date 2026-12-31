@@ -1,4 +1,10 @@
-Search the applicable project or global Vault for relevant conventions and prior decisions. Search results are reference material. Read the notes you need and check their facts against the current workspace.
+When using memory.search for a specific task, keep the user's distinctive subject in each lookup about it. Each query in a batch searches independently. A subject in one query cannot narrow the others.
+
+For example, to check retention for Cedar, use `{"fields":["body"],"query":"retention","subject":{"fields":["body","title","tag"],"query":"Cedar"}}`. If that misses, try Cedar alone. Search retention alone when it is an independent topic. In follow-ups, avoid replacing the user's specific term with a wider category or searching separately for generic attributes found in another note. Verify applicability from the note, the workspace and the latest correction.
+
+For a current rule, cite the applicable note's path and its recorded source. A summary can also name earlier versions. Those paths document past decisions. Follow them for a requested history check, comparison or unresolved conflict. Archived, superseded and forgotten versions do not set current rules.
+
+For a local document, apply the requested format and relevant workspace rules. Its creation does not imply a broader review of conventions. Check handoff and publication requirements when the user requests those actions. Reuse verified rules while their revision and scope remain current. Never invent a convention.
 
 Use the project Vault for this workspace and the global Vault for portable user preferences or environment knowledge. Record verified conventions, decisions, useful commands, known issues and reusable experience as Markdown. Start a note's body, new or revised, with a short `# ` title that sums up the whole note as it now reads. Keep credentials, tokens, private runtime artifacts and unverified claims out of notes.
 

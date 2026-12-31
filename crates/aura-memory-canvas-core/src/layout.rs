@@ -50,13 +50,13 @@ pub struct Pin {
 
 /// Names sit under their circles, so a row can be nearer than a column. The work is done on a
 /// plane where every direction counts the same.
-const STRETCH: Vec2 = Vec2 { x: 1.2, y: 0.86 };
+const STRETCH: Vec2 = Vec2 { x: 1.21, y: 0.96 };
 /// The usual distance between neighbours on that plane, and the least between any two.
-const GAP: f64 = 100.0;
-const CLOSEST: f64 = 88.0;
+const GAP: f64 = 108.0;
+const CLOSEST: f64 = 94.0;
 /// Circles of different groups keep this much farther apart.
-const APART: f64 = 1.45;
-const REACH: f64 = 2.2 * GAP;
+const APART: f64 = 1.46;
+const REACH: f64 = 2.25 * GAP;
 /// The golden angle fills a disc evenly, whatever the count.
 const TURN: f64 = 2.399_963_229_728_653;
 const ALONE: usize = usize::MAX;
@@ -338,10 +338,12 @@ fn relax(
         let (a, b) = (near[link.a].len() as f64, near[link.b].len() as f64);
         let between = points[link.b].sub(points[link.a]);
         let distance = between.norm().max(1.0);
+        let hub = a.max(b).min(12.0);
+        let target = GAP * (1.0 + 0.06 * (hub - 2.0).max(0.0));
         // The better linked end moves less, a circle with many lines is not torn by them, and a
         // line across the whole picture pulls no harder than one across a group.
         let pull = between.mul(
-            (distance - GAP).min(GAP) / distance * (0.02 + 0.5 * heat) * link.weight / a.min(b),
+            (distance - target).min(GAP) / distance * (0.02 + 0.5 * heat) * link.weight / a.min(b),
         );
         shift[link.a] = shift[link.a].add(pull.mul(b / (a + b)));
         shift[link.b] = shift[link.b].sub(pull.mul(a / (a + b)));
@@ -353,10 +355,12 @@ fn relax(
                 return;
             }
             let (between, distance) = apart(points, i, j);
-            let want = if group[i] == group[j] { GAP } else { GAP * APART };
+            let core_bonus =
+                1.0 + 0.025 * ((near[i].len() + near[j].len()).min(16).saturating_sub(4) as f64);
+            let want = if group[i] == group[j] { GAP * core_bonus } else { GAP * APART };
             let mut push = (want - distance).max(0.0) * (0.5 - 0.2 * heat);
             if distance < REACH {
-                push += (1.0 - distance / REACH) * 9.0 * heat;
+                push += (1.0 - distance / REACH) * (1.8 + 7.5 * heat);
             }
             if push > 0.0 {
                 let push = between.mul(push / distance);

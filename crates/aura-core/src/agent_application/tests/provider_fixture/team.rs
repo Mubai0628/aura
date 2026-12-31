@@ -105,13 +105,13 @@ pub const SUMMARY: &str = "入口在 src/main.rs。";
 
 /// Whether the request offers `tool`.
 pub fn offers(body: &Value, tool: &str) -> bool {
-    let entry = aura_tool_registry::agent_release::release()
+    let _entry = aura_tool_registry::agent_release::release()
         .expect("release")
         .entry(tool)
         .expect("a released tool")
         .definition
         .tool_id;
-    let wire = provider_wire_tool_name(tool, entry);
+    let wire = aura_model_domain::provider_clean_wire_tool_name(tool);
     body["tools"].as_array().into_iter().flatten().any(|t| t["function"]["name"] == wire)
 }
 

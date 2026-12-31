@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { GraphOpenRequest } from '@aura/contracts/generated';
+import type { GraphNode, GraphOpenRequest, MemoryForgetRequest } from '@aura/contracts/generated';
 import type {
   MemoryMainCommand,
   MemoryMainParams,
   MemoryMainResult,
 } from '../../../shared/memory-api';
 import { userMessage } from '../agent-session/user-message';
-import { failureOf } from '../memory-settings/memory-words';
+import { codeOf, failureOf } from '../memory-settings/memory-words';
 import { GraphAssembler, emptyGraph, type GraphState } from './graph-store';
+import { GraphDisplay, type CanvasInput } from './graph-display';
 
 export type MemoryCall = <C extends MemoryMainCommand>(
   command: C,
@@ -33,11 +34,6 @@ export interface MemoryGraph {
   readonly expiredTag?: string;
 }
 
-const codeOf = (failure: unknown): unknown =>
-  typeof failure === 'object' && failure !== null
-    ? (failure as { code?: unknown }).code
-    : undefined;
-
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const OPENING: MemoryGraph = { state: undefined, loading: true, error: undefined };
@@ -52,8 +48,27 @@ type Shown = MemoryGraph & { readonly key: string };
 export function useMemoryGraph(
   call: MemoryCall | undefined,
   request: GraphOpenRequest | undefined,
-): MemoryGraph & { readonly refresh: () => void } {
+): MemoryGraph & {
+  readonly refresh: () => void;
+  readonly interact: (kind: CanvasInput) => void;
+  readonly withdraw: (node: GraphNode) => void;
+  readonly restored: (request: MemoryForgetRequest) => void;
+} {
   const [graph, setGraph] = useState<Shown>();
+  const display = useRef<GraphDisplay | undefined>(undefined);
+  const interact = useCallback((kind: CanvasInput) => display.current?.input(kind), []);
+  const withdraw = useCallback((node: GraphNode) => display.current?.forget(node), []);
+  const restored = useCallback(({ vault, id }: MemoryForgetRequest) => {
+    if (vault.workspace_id) {
+      display.current?.restored({
+        kind: 'project',
+        workspace_id: vault.workspace_id,
+        memory_id: id,
+      });
+    } else if (vault.scope === 'global') {
+      display.current?.restored({ kind: 'global', memory_id: id });
+    }
+  }, []);
   const asked = useRef(false);
   const wake = useRef<(() => void) | undefined>(undefined);
   /** Pulls what an edit changed now rather than after the idle wait. */
@@ -67,6 +82,11 @@ export function useMemoryGraph(
     const opened = JSON.parse(key) as GraphOpenRequest;
     let disposed = false;
     const show = (next: MemoryGraph) => setGraph({ ...next, key });
+    const presentation = new GraphDisplay(
+      (state) => show({ state, loading: state.revision === null, error: undefined }),
+      refresh,
+    );
+    display.current = presentation;
     const run = async () => {
       let assembler: GraphAssembler | undefined;
       // Previews stand in only until this request's first commit; a later resync keeps the
@@ -85,9 +105,16 @@ export function useMemoryGraph(
             session: current.session,
             acknowledge_through: assembler.acknowledged,
             base_graph_revision: current.revision,
+            ...(presentation.busy ? { interacting: true } : {}),
           });
           if (disposed) return;
           if (pull.resync) {
+            const revoked = pull.resync === 'scope_changed';
+            presentation.resync(revoked);
+            if (revoked) {
+              committed = false;
+              show(OPENING);
+            }
             assembler = undefined;
             continue;
           }
@@ -100,29 +127,34 @@ export function useMemoryGraph(
             }
             if (outcome.kind === 'committed') {
               committed = true;
-              show({ state: outcome.state, loading: false, error: undefined });
+              presentation.accept(outcome.state);
             }
           }
           if (broken) {
+            presentation.resync(false);
             assembler = undefined;
             continue;
           }
+          if (committed && pull.envelopes.length) presentation.withdraw(assembler.withdrawals());
           if (!committed && performance.now() - previewAt >= PREVIEW_MS) {
             const preview = assembler.preview();
             if (preview) {
               previewAt = performance.now();
-              show({ state: preview, loading: true, error: undefined });
+              presentation.accept(preview);
             }
           }
           if (pull.envelopes.length === 0) {
             const woken = new Promise<void>((resolve) => (wake.current = resolve));
-            const idle = wait(assembler.current.pending ? PENDING_PULL_MS : IDLE_PULL_MS);
+            const idle = wait(
+              assembler.current.pending || presentation.busy ? PENDING_PULL_MS : IDLE_PULL_MS,
+            );
             if (!asked.current) await Promise.race([woken, idle]);
             asked.current = false;
           }
         } catch (cause) {
           if (disposed) return;
           assembler = undefined;
+          presentation.resync(false);
           const failure = failureOf(cause);
           const tag = opened.filter?.tag_id;
           if (codeOf(failure) === TAG_EXPIRED && tag) {
@@ -146,7 +178,18 @@ export function useMemoryGraph(
     void run();
     return () => {
       disposed = true;
+      presentation.dispose();
+      display.current = undefined;
+      wake.current?.();
+      wake.current = undefined;
+      asked.current = false;
     };
-  }, [call, key]);
-  return { ...(graph && graph.key === key ? graph : OPENING), refresh };
+  }, [call, key, refresh]);
+  return {
+    ...(graph && graph.key === key ? graph : OPENING),
+    refresh,
+    interact,
+    withdraw,
+    restored,
+  };
 }

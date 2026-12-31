@@ -171,6 +171,7 @@ test('a turn the user took the desktop over in offers no 继续, whatever its ro
 test('a turn a restart cut off keeps its own 继续, which continues that turn', async () => {
   answer('continue_control');
   show([turn('cut', { state: 'recovery_required', reason: 'agent.core_restarted' })]);
+  fireEvent.click(await screen.findByRole('button', { name: /任务中断/u }));
   await screen.findAllByText(/用鼠标键盘操作程序/u);
   expect(screen.getAllByRole('button', { name: '继续' })).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: '继续' }));

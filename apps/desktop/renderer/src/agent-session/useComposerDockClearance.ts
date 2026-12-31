@@ -17,8 +17,13 @@ export function useComposerDockClearance(
     const reserve = (height: number) => {
       const next = Math.ceil(height);
       if (next <= 0 || next === applied) return;
+      const value = `${next}px`;
+      if (viewport.style.getPropertyValue(property) === value) {
+        applied = next;
+        return;
+      }
       applied = next;
-      viewport.style.setProperty(property, `${next}px`);
+      viewport.style.setProperty(property, value);
     };
     const measure = () => reserve(dock.getBoundingClientRect().height);
     measure();

@@ -68,8 +68,10 @@ impl BrokerJournal {
             root.parent().ok_or_else(|| anyhow::anyhow!("memory.data_directory"))?,
             global_memory,
         )?;
-        let check =
-            super::store_check::StoreCheck::start(store.pending_check(), store.database_path());
+        let check = super::store_check::StoreCheck::start_deferred(
+            store.pending_check(),
+            store.database_path(),
+        );
         let conversion = super::model_storage_conversion::Conversion::new(
             store.database_path(),
             Arc::new(check.verdict()),
@@ -89,6 +91,7 @@ impl BrokerJournal {
     }
 
     pub fn start_model_payload_conversion(&self) {
+        self.2.arm();
         self.3.start(&self.0);
     }
     /// The background check found the Store damaged; Core's status says so.

@@ -94,4 +94,15 @@ mod tests {
             "Summary: the user asked for a game."
         );
     }
+
+    #[test]
+    fn outer_markdown_fences_and_stray_closing_tags_are_stripped() {
+        let summary = |answer: &str| {
+            parse_paragraph_output(answer, 100).expect("a paragraph").historical_snapshot
+        };
+        assert_eq!(summary("```markdown\n用户要做网页游戏。\n```"), "用户要做网页游戏。");
+        assert_eq!(summary("用户要做网页游戏。\n</summary>"), "用户要做网页游戏。");
+        let with_inner = "## 进度\n```bash\ncargo xtask test\n```";
+        assert_eq!(summary(&format!("```md\n{with_inner}\n```")), with_inner);
+    }
 }

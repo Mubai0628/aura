@@ -308,12 +308,14 @@ fn history_in_scope(
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM events e WHERE e.event_id=?1 AND e.kind=?2 AND
          ((e.kind='agent.user_message' AND e.owner='agent-user:' || ?3 AND NOT EXISTS(
-             SELECT 1 FROM agent_collaboration_deliveries WHERE target_run_id=?4))
+             SELECT 1 FROM agent_collaboration_deliveries WHERE target_run_id=?4
+                UNION ALL SELECT 1 FROM events peer WHERE peer.kind='agent.peer_attempt' AND peer.owner=?4))
          OR (e.kind<>'agent.user_message' AND EXISTS(
              SELECT 1 FROM turn_tasks t JOIN agent_runs r ON r.turn_task_id=t.id
              JOIN model_steps s ON s.agent_run_id=r.id AND s.state='completed'
              WHERE t.session_id=?3 AND (r.id=?4 OR NOT EXISTS(
-                 SELECT 1 FROM agent_collaboration_deliveries WHERE target_run_id IN (?4,r.id)))
+                 SELECT 1 FROM agent_collaboration_deliveries WHERE target_run_id IN (?4,r.id)
+                UNION ALL SELECT 1 FROM events peer WHERE peer.kind='agent.peer_attempt' AND peer.owner IN (?4,r.id)))
              AND ((e.kind='agent.assistant_response' AND e.owner=r.id
                    AND json_extract(s.payload,'$.state.assistant_event_id')=e.event_id)
                   OR (e.kind='tool.call_completed' AND json_extract(s.payload,'$.state.tool_batch_id')=e.owner))))))",

@@ -1,4 +1,5 @@
 use crate::{ContextPreparationError, ContextPreparationInput};
+use aura_context_domain::ContextBudgetSnapshot;
 use aura_domain_common::{ContentHash, EventId, ToolId};
 use aura_model_domain::{
     CompiledInstructionEnvelope, LogicalConversationItem, ModelExecutionSnapshot,
@@ -6,6 +7,18 @@ use aura_model_domain::{
 pub use aura_model_transport::NativeHistoryProjection;
 use aura_model_transport::NativePrefix;
 use std::collections::BTreeMap;
+
+/// Tokens already charged for projected provider records, including prior reasoning.
+pub fn native_history_tokens(budget: &ContextBudgetSnapshot) -> u64 {
+    budget
+        .item_estimates
+        .iter()
+        .filter(|item| {
+            item.estimator.estimator_id == crate::estimator::NATIVE_REASONING_ESTIMATOR_ID
+        })
+        .map(|item| item.estimated_tokens)
+        .fold(0, u64::saturating_add)
+}
 
 pub(crate) struct NativeHistory<'a> {
     pub(crate) target: &'a ModelExecutionSnapshot,

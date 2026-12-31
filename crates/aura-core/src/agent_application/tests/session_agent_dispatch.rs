@@ -159,6 +159,21 @@ async fn pending_user_input_remains_separate() {
     assert!(receipt["deliveries"][0]["result"].is_null());
     let delivery: EventId = serde_json::from_value(receipt["deliveries"][0]["delivery_id"].clone())
         .expect("receipt identity");
+    // The sender needs to distinguish this turn's acceptance from older
+    // results even while the recipient is busy with its own input.
+    let sender_state = provider
+        .requests
+        .lock()
+        .expect("requests")
+        .iter()
+        .find(|request| results(request).iter().any(|s| s.contains(&delivery.to_string())))
+        .map(|request| context::chat_context(request).2)
+        .expect("sender sees its tool receipt");
+    assert_eq!(
+        sender_state["peer_collaboration"]["accepted_dispatch_ids_this_turn"],
+        json!([delivery]),
+        "the queued delivery was already accepted for this turn"
+    );
     let queued = app
         .store
         .read(StoreStep::operation("test.peer.pending"), move |db| {
@@ -188,6 +203,12 @@ async fn pending_user_input_remains_separate() {
     assert!(remote.to_string().contains("peer_sender"));
     let (_, _, state) = context::chat_context(&remote);
     let incoming = &state["peer_collaboration"]["incoming"];
+    assert_eq!(
+        state["peer_collaboration"]["directory"]["current_session"]["session_id"],
+        json!(b),
+        "receiver should see its own role independently of the return address"
+    );
+    assert!(state["peer_collaboration"]["accepted_dispatch_ids_this_turn"].is_null());
     assert_eq!(incoming["return_to"], json!(a));
     assert_eq!(incoming["delivery_id"], json!(delivery));
     assert!(incoming["report"].as_str().expect("return instruction").contains("final answer"));
@@ -212,6 +233,7 @@ async fn pending_user_input_remains_separate() {
     let follow_up = request_with(&provider, &format!("B4 reconcile {delivery}")).await;
     let (_, _, follow_up) = context::chat_context(&follow_up);
     let returning = &follow_up["peer_collaboration"];
+    assert!(returning["accepted_dispatch_ids_this_turn"].is_null());
     assert!(returning["collect"].as_str().expect("receipt reminder").contains("peers.result"));
     assert!(
         returning["late_completed_ids"][0] == json!(delivery)
@@ -232,52 +254,9 @@ async fn session_agent_dispatch_unknown_reconciles_the_original_call_after_resta
 {
     let host = crate::r03_tests::Fixture::new();
     let provider = Provider::scenario(Scenario::PeerDispatch { disconnect: true }).await;
-    let (runtime, a, model) = prepare(&host, &provider).await;
-    let crate::StartupMode::Ready(services) = &runtime.startup_mode else { panic!("ready") };
-    let workspace = services
-        .persistence
-        .workspace_session_projection()
-        .expect("projection")
-        .sessions
-        .into_iter()
-        .find(|s| s.session_id == a)
-        .expect("A")
-        .workspace_id;
-    let b = create_session(&runtime, workspace, PermissionMode::WorkspaceReadWrite).await;
-    let binding = services.persistence.session_model_binding_state(b).expect("binding");
-    call(
-        &runtime,
-        "models.session.set_binding",
-        json!({"session_id":b,"model_profile_id":model,"expected_revision":binding.revision}),
-    )
-    .await;
-    connect(&runtime, a, b).await;
-    turn(&runtime, a, model, "B4 user authorizes a summary for B").await;
-    tokio::time::timeout(Duration::from_secs(20), provider.parked.notified())
-        .await
-        .expect("B has sent its second real request after the filesystem tool");
-    let effect = host.root.path().join("waiting-workspace/peer-effect.txt");
-    assert_eq!(
-        std::fs::read_to_string(&effect).expect("real persisted effect"),
-        "one real receiver write"
-    );
-    let receipt = tool_outcomes(&provider)
-        .into_iter()
-        .map(|v| v["outcome"]["payload"]["value"].clone())
-        .find(|v| v["used"] == 1)
-        .expect("dispatch receipt");
-    let delivery: EventId =
-        serde_json::from_value(receipt["deliveries"][0]["delivery_id"].clone()).expect("id");
-    let info = services
-        .agent_required()
-        .store
-        .read(StoreStep::operation("test.peer.before_restart"), move |db| {
-            aura_agent_collaboration::dispatch::load(db, delivery)
-        })
-        .await
-        .expect("delivery")
-        .expect("row");
+    let (runtime, a, b, model, delivery, info) = Box::pin(claimed_receiver(&host, &provider)).await;
     let run = info.target_run.expect("receiver claimed");
+    let effect = host.root.path().join("waiting-workspace/peer-effect.txt");
     let before = provider
         .requests
         .lock()
@@ -309,4 +288,111 @@ async fn session_agent_dispatch_unknown_reconciles_the_original_call_after_resta
         std::fs::read_to_string(&effect).expect("effect retained"),
         "one real receiver write"
     );
+    // Only an explicit, revision-bound continuation can finish a received message.
+    Box::pin(recovery::continue_received_once(&runtime, a, b, delivery, run)).await;
+    let requests = provider.requests.lock().expect("requests");
+    let continuation = requests.last().expect("request after continuation").to_string();
+    assert!(
+        continuation.contains("peer_task")
+            && continuation.contains("resume_from_confirmed_progress"),
+        "receiver task and verified progress must reach the successor"
+    );
+    assert_eq!(std::fs::read_to_string(&effect).expect("kept"), "one real receiver write");
+}
+
+async fn claimed_receiver(
+    host: &crate::r03_tests::Fixture,
+    provider: &Provider,
+) -> (
+    crate::RuntimeState,
+    SessionId,
+    SessionId,
+    ModelProfileId,
+    EventId,
+    aura_agent_collaboration::dispatch::Delivery,
+) {
+    let (runtime, a, model) = prepare(host, provider).await;
+    let crate::StartupMode::Ready(services) = &runtime.startup_mode else { panic!("ready") };
+    let workspace = services
+        .persistence
+        .workspace_session_projection()
+        .expect("projection")
+        .sessions
+        .into_iter()
+        .find(|s| s.session_id == a)
+        .expect("A")
+        .workspace_id;
+    let b = create_session(&runtime, workspace, PermissionMode::WorkspaceReadWrite).await;
+    let binding = services.persistence.session_model_binding_state(b).expect("binding");
+    call(
+        &runtime,
+        "models.session.set_binding",
+        json!({"session_id":b,"model_profile_id":model,"expected_revision":binding.revision}),
+    )
+    .await;
+    connect(&runtime, a, b).await;
+    turn(&runtime, a, model, "B4 user authorizes a summary for B").await;
+    tokio::time::timeout(Duration::from_secs(20), provider.parked.notified())
+        .await
+        .expect("B has sent its second real request after the filesystem tool");
+    let effect = host.root.path().join("waiting-workspace/peer-effect.txt");
+    assert_eq!(
+        std::fs::read_to_string(&effect).expect("real persisted effect"),
+        "one real receiver write"
+    );
+    let receipt = tool_outcomes(provider)
+        .into_iter()
+        .map(|v| v["outcome"]["payload"]["value"].clone())
+        .find(|v| v["used"] == 1)
+        .expect("dispatch receipt");
+    let delivery: EventId =
+        serde_json::from_value(receipt["deliveries"][0]["delivery_id"].clone()).expect("id");
+    let info = services
+        .agent_required()
+        .store
+        .read(StoreStep::operation("test.peer.before_restart"), move |db| {
+            aura_agent_collaboration::dispatch::load(db, delivery)
+        })
+        .await
+        .expect("delivery")
+        .expect("row");
+    info.target_run.expect("receiver claimed");
+    (runtime, a, b, model, delivery, info)
+}
+
+#[tokio::test]
+async fn session_agent_dispatch_receiver_can_continue_its_own_stop_but_not_a_sender_withdrawal() {
+    for local in [false, true] {
+        let host = crate::r03_tests::Fixture::new();
+        let provider = Provider::scenario(Scenario::PeerDispatch { disconnect: true }).await;
+        let (runtime, sender, receiver, _, delivery, info) =
+            Box::pin(claimed_receiver(&host, &provider)).await;
+        let run = info.target_run.expect("receiver started");
+        if local {
+            call(&runtime, "agent.cancel", json!({"session_id":receiver,"agent_run_id":run})).await;
+        } else {
+            call(
+                &runtime,
+                "agent.team.peers.manage",
+                json!({"session_id":sender,"action":{"kind":"cancel","delivery_id":delivery}}),
+            )
+            .await;
+        }
+        let history =
+            call(&runtime, "agent.history", json!({"session_id":receiver,"limit":5})).await;
+        let head = &history["turns"][0];
+        assert_eq!(head["turn"]["state"]["state"], "cancelled");
+        if local {
+            assert_eq!(head["peer_input"]["recipient_stopped"], true);
+            Box::pin(recovery::continue_received_once(&runtime, sender, receiver, delivery, run))
+                .await;
+        } else {
+            assert_ne!(head["peer_input"]["recipient_stopped"], true);
+            let refused=crate::r03_tests::request(&runtime,"agent.continue",json!({
+                "session_id":receiver, "turn_task_id":head["turn"]["turn_task_id"],"root_user_event_id":delivery,
+                "expected_revision":head["turn"]["revision"]
+            })).await;
+            assert!(refused.get("error").is_some());
+        }
+    }
 }

@@ -14,6 +14,7 @@ fn memory_embedding_settings_are_off_in_old_documents_and_validate_selected_mode
     facade.reload(ConfigModule::Memory).expect("old file remains readable");
     assert_eq!(facade.memory_settings().settings.semantic_mode, MemorySemanticMode::Off);
     assert!(facade.memory_settings().settings.semantic_online_model.is_none());
+    assert!(facade.memory_settings().settings.auto_organize);
 
     let mut wire = json!({});
     let old: MemorySettings = serde_json::from_value(wire.clone()).expect("legacy wire");

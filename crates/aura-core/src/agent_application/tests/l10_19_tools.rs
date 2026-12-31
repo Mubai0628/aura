@@ -43,6 +43,73 @@ async fn a_write_result_shows_the_model_its_files_hash_and_none_of_the_envelopes
     );
 }
 
+#[tokio::test]
+async fn checkpoint_for_new_file_is_bound_to_its_actual_writer() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Write).await;
+    let (runtime, session, model) =
+        waiting::prepare_in_mode(&host, &provider, PermissionMode::WorkspaceReadWrite).await;
+    let workspace = host.root.path().join("waiting-workspace");
+    let git = std::env::var_os("AURA_GIT_TEST_BINARY")
+        .unwrap_or_else(|| "C:/Program Files/Git/cmd/git.exe".into());
+    let created = std::process::Command::new(git)
+        .current_dir(&workspace)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "NUL")
+        .args(["init", "--initial-branch=main"])
+        .output()
+        .expect("fixture git");
+    assert!(created.status.success());
+    let started = waiting::start(&runtime, session, model, AgentTaskMode::Normal).await;
+    let request = AgentRunRequest { session_id: session, agent_run_id: started.run.agent_run_id };
+    waiting::wait(&runtime, &request, |view| {
+        matches!(view.turn.state, TurnTaskState::Completed { .. })
+    })
+    .await;
+    let result = crate::r03_tests::success(
+        &runtime,
+        "agent.changes.preview",
+        json!({
+            "session_id":session,"turn_task_id":started.turn.turn_task_id
+        }),
+    )
+    .await;
+    assert_eq!(result["entries"][0]["path"], "agent-result.txt");
+    assert_eq!(result["entries"][0]["kind"], "created");
+    assert!(!workspace.join(".git/refs/heads/main").exists());
+    assert!(!workspace.join(".git/index").exists());
+}
+
+#[tokio::test]
+async fn checkpoint_gap_for_a_non_git_write_is_visible_without_copying_contents() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Write).await;
+    let (runtime, session, model) =
+        waiting::prepare_in_mode(&host, &provider, PermissionMode::WorkspaceReadWrite).await;
+    let started = waiting::start(&runtime, session, model, AgentTaskMode::Normal).await;
+    let request = AgentRunRequest { session_id: session, agent_run_id: started.run.agent_run_id };
+    waiting::wait(&runtime, &request, |view| {
+        matches!(view.turn.state, TurnTaskState::Completed { .. })
+    })
+    .await;
+    let result = crate::r03_tests::success(
+        &runtime,
+        "agent.changes.preview",
+        json!({
+            "session_id":session,"turn_task_id":started.turn.turn_task_id
+        }),
+    )
+    .await;
+    assert!(result["entries"].as_array().expect("empty restore choices").is_empty());
+    assert!(
+        result["gaps"]
+            .as_array()
+            .expect("checkpoint response")
+            .iter()
+            .any(|s| s.as_str().is_some_and(|text| text.contains("Git")))
+    );
+}
+
 /// A step the provider failed for a passing
 /// reason is asked again as a new step, twice at most in a row; the third failure stops the turn
 /// and names its cause.

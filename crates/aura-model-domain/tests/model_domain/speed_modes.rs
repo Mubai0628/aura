@@ -256,6 +256,7 @@ fn registry_of(
             runtime_effective_window_tokens: 400_000,
             summary_length_mode: None,
             historical_snapshot_max_tokens: 1_024,
+            compaction_threshold_percent: None,
         },
         request_defaults: defaults,
         created_at: now,
@@ -271,6 +272,8 @@ fn registry_of(
         updated_at: now,
         default_endpoint_id: None,
         backup_endpoint_ids: Vec::new(),
+        upload_limit_mib_per_minute:
+            aura_model_domain::DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE,
     };
     let registry = ModelRegistryConfig {
         provider_order: vec![provider_id],

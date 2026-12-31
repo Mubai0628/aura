@@ -1,7 +1,8 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ModelPicker, type ModelChoice } from './ModelPicker';
+import { SUBMENU_DWELL_MS } from './model-submenu-aim';
 
 // The providers first, each opening
 // its own list of models beside it; both lists keep within a height and scroll.
@@ -171,4 +172,112 @@ test('opening a list that could not be read reads it again', async () => {
   );
   await user.click(screen.getByRole('button', { name: /选择模型/u }));
   expect(retry).toHaveBeenCalledOnce();
+});
+
+test('diagonal pointer movement inside safe triangle keeps tall submenu open until dwell or vertical exit', () => {
+  vi.useFakeTimers();
+  try {
+    const multiChoices: ModelChoice[] = [
+      { id: 'ds-1', label: 'DeepSeek Flash', provider: 'DeepSeek' },
+      { id: 'oc-1', label: 'OpenCode Flash', provider: 'OpenCode Go' },
+      ...Array.from({ length: 10 }, (_, n) => ({
+        id: `oa-${n}`,
+        label: `GPT-${n}`,
+        provider: 'OpenAI',
+      })),
+    ];
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.classList.contains('model-menu-anchor')) {
+        return {
+          left: 506,
+          right: 716,
+          top: 566,
+          bottom: 598,
+          width: 210,
+          height: 32,
+          x: 506,
+          y: 566,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      if (this.classList.contains('model-submenu')) {
+        return {
+          left: 220,
+          right: 500,
+          top: 200,
+          bottom: 560,
+          width: 280,
+          height: 360,
+          x: 220,
+          y: 200,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      if (this.classList.contains('model-popover')) {
+        return {
+          left: 506,
+          right: 716,
+          top: 400,
+          bottom: 560,
+          width: 210,
+          height: 160,
+          x: 506,
+          y: 400,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      return originalRect.call(this);
+    });
+    vi.stubGlobal('innerWidth', 1200);
+    vi.stubGlobal('innerHeight', 800);
+
+    render(
+      <ModelPicker
+        onManageSettings={vi.fn()}
+        onSelect={vi.fn(async () => {})}
+        state={{ choices: multiChoices, selectedId: 'oa-0', loading: false }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'GPT-0' }));
+    expect(screen.getByRole('menu', { name: 'OpenAI 的模型' })).toBeTruthy();
+
+    const openaiRow = screen.getByRole('menuitem', { name: /OpenAI/u });
+    const opencodeRow = screen.getByRole('menuitem', { name: /OpenCode Go/u });
+    const deepseekRow = screen.getByRole('menuitem', { name: /DeepSeek/u });
+
+    // Start pointer on OpenAI, then travel diagonally up-left across OpenCode Go and DeepSeek.
+    fireEvent.mouseEnter(openaiRow, { clientX: 600, clientY: 500 });
+    fireEvent.mouseEnter(opencodeRow, { clientX: 560, clientY: 460 });
+    expect(screen.getByRole('menu', { name: 'OpenAI 的模型' })).toBeTruthy();
+
+    fireEvent.mouseEnter(deepseekRow, { clientX: 525, clientY: 420 });
+    expect(screen.getByRole('menu', { name: 'OpenAI 的模型' })).toBeTruthy();
+
+    // Reaching the submenu cancels the pending dwell switch.
+    fireEvent.mouseEnter(document.querySelector('.model-submenu')!);
+    act(() => {
+      vi.advanceTimersByTime(SUBMENU_DWELL_MS + 50);
+    });
+    expect(screen.getByRole('menu', { name: 'OpenAI 的模型' })).toBeTruthy();
+
+    // Pausing inside the aim cone past SUBMENU_DWELL_MS switches to the hovered provider.
+    fireEvent.mouseEnter(openaiRow, { clientX: 600, clientY: 500 });
+    fireEvent.mouseEnter(opencodeRow, { clientX: 560, clientY: 460 });
+    act(() => {
+      vi.advanceTimersByTime(SUBMENU_DWELL_MS);
+    });
+    expect(screen.getByRole('menu', { name: 'OpenCode Go 的模型' })).toBeTruthy();
+
+    // Straight vertical movement switches immediately without waiting for dwell.
+    fireEvent.mouseEnter(deepseekRow, { clientX: 560, clientY: 420 });
+    expect(screen.getByRole('menu', { name: 'DeepSeek 的模型' })).toBeTruthy();
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

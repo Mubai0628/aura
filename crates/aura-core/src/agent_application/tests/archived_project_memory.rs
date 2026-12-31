@@ -131,9 +131,9 @@ async fn archived_project_memory_is_quiet_and_restore_resumes_background_backfil
         memory
             .invoke(
                 "memory.search",
-                &json!({"scope":"project","query":"Release Manifest"}),
+                &json!({"scope":"project","queries":[{"fields":["body"],"query":"Release Manifest"}]}),
                 &fixture.workspace,
-                &WriteActor::default(),
+                &WriteActor{session_id:Some(aura_domain_common::SessionId::new()),..Default::default()},
             )
             .is_err()
     );

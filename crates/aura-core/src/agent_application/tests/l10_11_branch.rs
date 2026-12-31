@@ -7,6 +7,8 @@ use provider_fixture::Scenario;
 // A long conversation's branch opens with its newest turns; nested here for its helpers.
 #[path = "l10_14_branch_copy.rs"]
 mod l10_14_branch_copy;
+#[path = "message_rewind.rs"]
+mod message_rewind;
 
 const FIRST: &str = "AURA-L1011-FIRST: write the result file and finish";
 const NEXT: &str = "AURA-L1011-NEXT: say what was written";
@@ -67,7 +69,11 @@ async fn branch(
     let made = call(
         runtime,
         "agent.session.branch",
-        json!(AgentSessionBranchRequest { session_id: session, turn_task_id: turn }),
+        json!(AgentSessionBranchRequest {
+            session_id: session,
+            turn_task_id: turn,
+            before_user_event_id: None
+        }),
     )
     .await;
     serde_json::from_value(made).expect("branch result")
@@ -119,26 +125,25 @@ fn services(runtime: &crate::RuntimeState) -> &crate::RuntimeServices {
 }
 
 /// What the model is sent before the new turn's own message — the instructions, any compaction
-/// summary and the history — and the tools it is offered. The current task state is cut out: it
-/// names the conversation, its turn and its lineages, so each session's is its own.
+/// summary and the history — and the tools it is offered. The trailing task state stays after the
+/// new turn's user message, so everything before the new turn is already session-independent.
 fn history_part(body: &Value) -> (Vec<Value>, Value) {
     let messages = body["messages"].as_array().expect("chat messages");
-    let end = messages.iter().rposition(|m| m["role"] == "user").expect("the new turn's message");
-    let mut sent = messages[..end].to_vec();
-    for message in &mut sent {
-        if let Some((before, state)) =
-            message["content"].as_str().and_then(|text| text.split_once("<Current-Task-State>\n"))
-        {
-            let (_, after) = state.split_once("</Current-Task-State>").expect("end of task state");
-            message["content"] = Value::String(format!("{before}{after}"));
-        }
-    }
-    (sent, body["tools"].clone())
+    let end = messages
+        .iter()
+        .rposition(|m| {
+            m["role"] == "user"
+                && !m["content"].as_str().is_some_and(|text| text.contains("<Current-Task-State>"))
+        })
+        .expect("the new turn's message");
+    (messages[..end].to_vec(), body["tools"].clone())
 }
 
-/// The current task state a request's instructions end with.
+/// The current task state carried at the tail of the request.
 fn task_state(body: &Value) -> &str {
-    let text = body["messages"][0]["content"].as_str().expect("instructions");
+    let last = body["messages"].as_array().expect("chat messages").last().expect("tail state");
+    assert_eq!(last["role"], "user");
+    let text = last["content"].as_str().expect("tail task state");
     let (_, state) = text.split_once("<Current-Task-State>\n").expect("task state");
     state.split_once("</Current-Task-State>").expect("end of task state").0
 }
@@ -327,7 +332,11 @@ async fn a_branch_that_cannot_be_made_leaves_no_conversation_behind() {
     let refused = crate::r03_tests::request(
         &runtime,
         "agent.session.branch",
-        json!(AgentSessionBranchRequest { session_id: source, turn_task_id: TurnTaskId::new() }),
+        json!(AgentSessionBranchRequest {
+            session_id: source,
+            turn_task_id: TurnTaskId::new(),
+            before_user_event_id: None
+        }),
     )
     .await;
     let message = refused["error"]["message"].as_str().unwrap_or_default();

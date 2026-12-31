@@ -22,6 +22,7 @@ fn node(i: usize) -> CanvasNode {
         content_hash: "first".into(),
         degree: 2,
         standing: false,
+        pending: false,
         radius: crate::canvas::radius(2),
         position: GraphPosition::default(),
         search: String::new(),
@@ -101,6 +102,7 @@ fn view(n: usize) -> CanvasView {
         revision: 1,
         pending: false,
         positions_unavailable: None,
+        pins: None,
         busy: false,
         nodes: (0..n).map(|i| (key(i), node(i))).collect(),
         project_positions: BTreeMap::new(),
@@ -292,4 +294,65 @@ fn the_same_circle_keeps_independent_positions_and_revisions_in_each_view() {
         assert!(reopened.place(&pins, checkpoint, *scope, &mut graph, &[]));
         assert_eq!(graph.nodes[&key(0)].position, expected);
     }
+}
+
+#[test]
+fn clearing_the_last_pin_relays_out_without_obstacles_and_persists_clean_flag() {
+    let temp = tempfile::tempdir().expect("isolated positions");
+    let pins = temp.path().join("pins.json");
+    let checkpoint = temp.path().join("global.json");
+    let mut graph = view(12);
+    let mut layouts = Layouts::default();
+    assert!(layouts.place(&pins, &checkpoint, None, &mut graph, &[]));
+    let id = note_id(&key(0)).expect("fixture circle");
+    let other_home = graph.nodes[&key(1)].position.home;
+    layouts
+        .save_placements(
+            &pins,
+            None,
+            &[GraphPlace {
+                node: id,
+                expected_pin_revision: GraphCounter::new(0),
+                at: Some(other_home),
+                fixed: false,
+            }],
+        )
+        .expect("pin circle over another home");
+
+    // Reopen and place with active pins so the checkpoint records `with_pins = true`.
+    let mut with_pin = Layouts::default();
+    let mut pinned_graph = view(12);
+    assert!(with_pin.place(&pins, &checkpoint, None, &mut pinned_graph, &[]));
+    // Add one node to force `lay_out` to observe the active pin and record `with_pins = true`.
+    pinned_graph.nodes.insert(key(12), node(12));
+    pinned_graph.edges = edges(13);
+    assert!(with_pin.place(&pins, &checkpoint, None, &mut pinned_graph, &[]));
+    let saved_with_pin: Checkpoint =
+        persistence::read(&checkpoint).expect("read checkpoint").expect("checkpoint exists");
+    assert!(saved_with_pin.with_pins);
+
+    // Clear the pin back to automatic layout.
+    with_pin
+        .save_placements(
+            &pins,
+            None,
+            &[GraphPlace {
+                node: id,
+                expected_pin_revision: GraphCounter::new(1),
+                at: None,
+                fixed: false,
+            }],
+        )
+        .expect("clear pin");
+    assert!(with_pin.place(&pins, &checkpoint, None, &mut pinned_graph, &[]));
+    let saved_cleared: Checkpoint =
+        persistence::read(&checkpoint).expect("read checkpoint").expect("checkpoint exists");
+    assert!(!saved_cleared.with_pins);
+    let clean_positions = points(&pinned_graph.nodes);
+
+    // Reopening does not re-trigger layout once `with_pins` is false.
+    let mut reopened = Layouts::default();
+    let mut next_graph = view(13);
+    assert!(reopened.place(&pins, &checkpoint, None, &mut next_graph, &[]));
+    assert_eq!(points(&next_graph.nodes), clean_positions);
 }

@@ -61,16 +61,37 @@ export function endGlide() {
     /** On its way: where it is says nothing about where the reader wants to be. */
     gliding: () => glide !== undefined,
     /** Where this last put it: what has grown below since then moved nobody. */
-    put: (viewport: HTMLElement) => viewport.scrollTop === place,
+    put: (viewport: HTMLElement) => Math.abs(viewport.scrollTop - place) <= 1,
+    /** Cancels any pending dock glide without moving scrollTop. */
+    cancel: () => {
+      glide = undefined;
+    },
+    /** Snaps immediately to the end and synchronizes cached room/place state. */
+    snap: (viewport: HTMLElement) => {
+      glide = undefined;
+      room = parseFloat(getComputedStyle(viewport).paddingBottom) || 0;
+      viewport.scrollTop = viewport.scrollHeight;
+      place = viewport.scrollTop;
+    },
     /** Another conversation starts at its end. */
     forget: () => {
       room = undefined;
       glide = undefined;
     },
+    /** Synchronizes cached dock room without scrolling or triggering layout reads while away. */
+    syncRoom: (viewport: HTMLElement) => {
+      room = parseFloat(getComputedStyle(viewport).paddingBottom) || 0;
+    },
     /** The window or what is in it may have a new size. */
-    resized: (viewport: HTMLElement, follows: () => boolean) => {
-      const card = cardCame(viewport);
+    resized: (viewport: HTMLElement, follows: () => boolean, suppressGlide = false) => {
       if (!follows()) return;
+      const card = cardCame(viewport);
+      if (suppressGlide) {
+        glide = undefined;
+        viewport.scrollTop = viewport.scrollHeight;
+        place = viewport.scrollTop;
+        return;
+      }
       const running = glide !== undefined;
       if (startedDown(viewport, card)) {
         if (!running) run(viewport, follows);

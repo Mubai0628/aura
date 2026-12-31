@@ -1,6 +1,14 @@
 import type { ReasoningEffort } from '@aura/contracts/generated';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
+import { isAimingAtSubmenu, SUBMENU_DWELL_MS, type Point } from './model-submenu-aim';
 import { AppIcon } from './app-icons';
 import { useDismissablePopover } from './useDismissablePopover';
 import { userMessage } from './agent-session/user-message';
@@ -108,8 +116,70 @@ export function ModelPicker({
   const cascade = groups.length > 1;
   const opened = groups.find((group) => group.name === (shown ?? selected?.provider));
   const menuRef = useRef<HTMLDivElement>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  const anchorPointRef = useRef<Point | undefined>(undefined);
+  const lastPointRef = useRef<Point | undefined>(undefined);
+  const dwellTimerRef = useRef<{ timer: number; name: string } | undefined>(undefined);
   const [placement, setPlacement] = useState<SubmenuPlacement>();
   const [menuShift, setMenuShift] = useState(0);
+  const clearDwell = useCallback(() => {
+    if (dwellTimerRef.current !== undefined) {
+      window.clearTimeout(dwellTimerRef.current.timer);
+      dwellTimerRef.current = undefined;
+    }
+  }, []);
+  const resetAim = useCallback(() => {
+    clearDwell();
+    anchorPointRef.current = undefined;
+    lastPointRef.current = undefined;
+  }, [clearDwell]);
+  useEffect(() => {
+    if (!open) resetAim();
+    return resetAim;
+  }, [open, resetAim]);
+  const openProviderNow = useCallback(
+    (name: string, key: boolean, point?: Point) => {
+      clearDwell();
+      anchorPointRef.current = point;
+      lastPointRef.current = point;
+      setShown(name);
+      setByKey(key);
+    },
+    [clearDwell],
+  );
+  const placementSide = placement?.side;
+  const openedName = opened?.name;
+  const handleProviderPointer = (name: string, point: Point) => {
+    if (placementSide !== 'left' && placementSide !== 'right') {
+      openProviderNow(name, false, point);
+      return;
+    }
+    if (name === openedName) {
+      clearDwell();
+      anchorPointRef.current = point;
+      lastPointRef.current = point;
+      return;
+    }
+    const anchor = anchorPointRef.current;
+    const submenuBox = submenuRef.current?.getBoundingClientRect();
+    if (
+      anchor &&
+      submenuBox &&
+      isAimingAtSubmenu(anchor, lastPointRef.current, point, submenuBox, placementSide)
+    ) {
+      lastPointRef.current = point;
+      clearDwell();
+      dwellTimerRef.current = {
+        name,
+        timer: window.setTimeout(() => {
+          dwellTimerRef.current = undefined;
+          openProviderNow(name, false, lastPointRef.current);
+        }, SUBMENU_DWELL_MS),
+      };
+      return;
+    }
+    openProviderNow(name, false, point);
+  };
   useLayoutEffect(() => {
     const menu = menuRef.current;
     const anchor = ref.current;
@@ -184,6 +254,7 @@ export function ModelPicker({
         <div
           aria-label="快速选择模型"
           className={`composer-popover model-popover${cascade ? ' is-cascade' : ''}`}
+          onMouseLeave={resetAim}
           ref={menuRef}
           role="menu"
           style={menuShift ? { right: -menuShift } : undefined}
@@ -205,10 +276,8 @@ export function ModelPicker({
               hover={placement?.side !== 'above'}
               opened={opened?.name}
               selectedProvider={selected?.provider}
-              onOpen={(name, key) => {
-                setShown(name);
-                setByKey(key);
-              }}
+              onOpen={(name, key) => openProviderNow(name, key)}
+              onPointer={handleProviderPointer}
             />
           ) : groups[0] ? (
             models(groups[0])
@@ -229,6 +298,8 @@ export function ModelPicker({
             <div
               className="composer-popover model-submenu"
               data-side={placement?.side}
+              onMouseEnter={clearDwell}
+              ref={submenuRef}
               style={submenuStyle(placement)}
             >
               {models(opened, shown === opened.name && byKey)}
@@ -246,6 +317,7 @@ function ProviderList({
   opened,
   selectedProvider,
   onOpen,
+  onPointer,
 }: {
   groups: ProviderGroup[];
   /** Pointing at a provider opens it. */
@@ -253,6 +325,7 @@ function ProviderList({
   opened: string | undefined;
   selectedProvider: string | undefined;
   onOpen: (name: string, byKey: boolean) => void;
+  onPointer: (name: string, point: Point) => void;
 }) {
   const open = onOpen;
   const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, name: string) => {
@@ -280,7 +353,16 @@ function ProviderList({
           onClick={() => open(group.name, false)}
           onFocus={() => open(group.name, false)}
           onKeyDown={(event) => onKeyDown(event, group.name)}
-          onMouseEnter={hover ? () => open(group.name, false) : undefined}
+          onMouseEnter={
+            hover
+              ? (event) => onPointer(group.name, { x: event.clientX, y: event.clientY })
+              : undefined
+          }
+          onMouseMove={
+            hover
+              ? (event) => onPointer(group.name, { x: event.clientX, y: event.clientY })
+              : undefined
+          }
           role="menuitem"
           type="button"
         >

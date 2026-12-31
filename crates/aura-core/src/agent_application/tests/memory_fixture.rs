@@ -180,14 +180,18 @@ fn copy_sample_vault(name: &str, target: &std::path::Path) {
 }
 
 pub(super) fn request_object(request: &Value, key: &str) -> Option<Value> {
-    for message in request["messages"].as_array().expect("scripted Provider request") {
-        if !matches!(message["role"].as_str(), Some("system" | "developer")) {
+    let messages = request["messages"].as_array().expect("scripted Provider request");
+    for message in messages.iter().rev() {
+        let Some(content) = message["content"].as_str() else { continue };
+        let is_state = content.contains("<Current-Task-State>");
+        let is_instruction = matches!(message["role"].as_str(), Some("system" | "developer"));
+        if !is_state && !is_instruction {
             continue;
         }
-        let Some(content) = message["content"].as_str() else { continue };
-        for (position, _) in content.match_indices('{') {
+        let slice = content.split_once("<Current-Task-State>").map_or(content, |(_, rest)| rest);
+        for (position, _) in slice.match_indices('{') {
             let mut stream =
-                serde_json::Deserializer::from_str(&content[position..]).into_iter::<Value>();
+                serde_json::Deserializer::from_str(&slice[position..]).into_iter::<Value>();
             if let Some(Ok(value)) = stream.next()
                 && value.get(key).is_some()
             {

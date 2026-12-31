@@ -389,6 +389,7 @@ pub struct ContextPreparationCompiler<'a> {
     closing_question: Option<&'a str>,
     native_history: Option<crate::native_history::NativeHistory<'a>>,
     image_notices: Option<&'a BTreeMap<EventId, Vec<String>>>,
+    allow_above_threshold_when_uncompactable: bool,
 }
 
 impl<'a> ContextPreparationCompiler<'a> {
@@ -400,7 +401,14 @@ impl<'a> ContextPreparationCompiler<'a> {
             closing_question: None,
             native_history: None,
             image_notices: None,
+            allow_above_threshold_when_uncompactable: false,
         }
+    }
+
+    #[must_use]
+    pub fn with_allow_above_threshold_when_uncompactable(mut self, allow: bool) -> Self {
+        self.allow_above_threshold_when_uncompactable = allow;
+        self
     }
 
     #[must_use]
@@ -587,7 +595,9 @@ impl<'a> ContextPreparationCompiler<'a> {
         let mut egress_sources =
             assembly.egress_fragments.iter().map(ModelEgressSourceDraft::from).collect::<Vec<_>>();
         if let Some(replay) = &assembly.instruction_envelope.task_state_replay {
-            egress_sources.extend(crate::task_state_replay::admitted_egress(replay));
+            let updates = aura_model_transport::checkpoint_updates(self.provider, replay);
+            egress_sources
+                .extend(crate::task_state_replay::admitted_egress(&replay.leading, &updates));
         }
         egress_sources.extend(image_notice_sources);
         egress_sources.extend(tool_egress_sources(&input.tool_schema_set)?);
@@ -619,14 +629,17 @@ impl<'a> ContextPreparationCompiler<'a> {
             },
         )?;
         let (text_items, native_attachments) = estimator_inputs(&pending_budget)?;
+        let threshold_percent = input
+            .request
+            .compaction_threshold_percent
+            .unwrap_or(aura_model_domain::DEFAULT_COMPACTION_THRESHOLD_PERCENT);
         let budget = self
             .estimators
-            .estimate_budget_measured(
+            .estimate_budget_with_threshold(
                 &input.model_estimator_key,
                 input.request.runtime_effective_window_tokens,
-                crate::trigger_output_reserve(
-                    input.request.output_request.effective_max_output_tokens,
-                ),
+                input.request.output_request.effective_max_output_tokens,
+                Some(threshold_percent),
                 &text_items,
                 &native_attachments,
                 input.previous_measurement.as_ref(),
@@ -637,12 +650,18 @@ impl<'a> ContextPreparationCompiler<'a> {
         // History
         // is compacted only when this request and the output it may write do not fit the window,
         // and only when compacting is one of the remedies; otherwise the user decides.
-        let over_window = budget.estimated_input_tokens > budget.request_input_budget_tokens;
-        if over_window && !inspection_only {
-            let plan = remediation_plan(overflow.ok_or(ContextPreparationError::BudgetInvalid)?);
-            if accounting.compressible_tokens > 0
-                && plan.actions.iter().any(|action| action == "compact_sealed_history")
-            {
+        let over_threshold = budget.estimated_input_tokens > budget.request_input_budget_tokens;
+        let hard_limit = aura_context_domain::hard_window_input_limit(
+            budget.runtime_effective_window_tokens,
+            input.request.output_request.effective_max_output_tokens,
+        );
+        let over_window = budget.estimated_input_tokens > hard_limit;
+        if over_threshold && !inspection_only {
+            let plan =
+                remediation_plan(overflow.clone().ok_or(ContextPreparationError::BudgetInvalid)?);
+            let can_compact = accounting.compressible_tokens > 0
+                && plan.actions.iter().any(|action| action == "compact_sealed_history");
+            if can_compact && !self.allow_above_threshold_when_uncompactable {
                 let prefix = Box::new(crate::RequestPrefix::of_compilation(
                     &assembly.instruction_envelope,
                     conversation_items,
@@ -657,7 +676,12 @@ impl<'a> ContextPreparationCompiler<'a> {
                     prefix,
                 });
             }
-            return Ok(ContextPreparationCompilationOutcome::AwaitingRemediation { plan, budget });
+            if over_window {
+                return Ok(ContextPreparationCompilationOutcome::AwaitingRemediation {
+                    plan,
+                    budget,
+                });
+            }
         }
         // A request that fits goes out with the room the window has left for its output.
         let output = &mut input.request.output_request.effective_max_output_tokens;
@@ -680,7 +704,7 @@ impl<'a> ContextPreparationCompiler<'a> {
         )
         .map(|mut draft| {
             draft.native_history = native_history;
-            if inspection_only && over_window {
+            if inspection_only && over_threshold {
                 draft.prompt_inspector.overflow = overflow;
             }
             ContextPreparationCompilationOutcome::Prepared(Box::new(draft))
@@ -1526,6 +1550,7 @@ mod tests {
                 model_step_id: ModelStepId::new(),
                 model_profile_id,
                 runtime_effective_window_tokens: 32_768,
+                compaction_threshold_percent: None,
                 output_request: ModelOutputRequest {
                     format: ModelOutputFormat::Text,
                     effective_max_output_tokens: 1_024,

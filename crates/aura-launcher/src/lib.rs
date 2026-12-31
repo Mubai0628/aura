@@ -6,6 +6,7 @@ mod data_move;
 mod data_slimming;
 mod install_state;
 pub mod recovery;
+pub mod replacement;
 mod trial;
 mod version;
 
@@ -27,7 +28,7 @@ use recovery::RecoveryAction;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use data_backup::{RESTORE_FILE, RestoreRequest, backup_folder};
+pub use data_backup::{RESTORE_FILE, RestoreRequest, backup_folder, backup_sources, backup_space};
 pub use install_state::newer;
 pub use install_state::{
     Start, abandon, choose, kept, promote, read as read_install_state, remove_unkept_versions,
@@ -377,6 +378,12 @@ pub fn run_launcher() -> Result<()> {
     let mut safe_mode = env::args().any(|argument| argument == "--safe-mode");
 
     loop {
+        let mut reservation = match aura_windows_platform::installer::reserve_installation(&root) {
+            Ok(guard) => Some(guard),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        replacement::recover(&root)?;
         let state = install_state::read(&root)?;
         let resumed = data_move::resume(&root, &state);
         let locations = match data_location::locate(&state) {
@@ -475,6 +482,9 @@ pub fn run_launcher() -> Result<()> {
             }),
         )?;
         let mut on_trial = launch.trial;
+        if !on_trial {
+            reservation.take();
+        }
         let exit_code = loop {
             // The exit is read before the report is checked, so a report written just before
             // the exit still counts.
@@ -502,6 +512,7 @@ pub fn run_launcher() -> Result<()> {
                     }),
                 )?;
                 on_trial = false;
+                reservation.take();
             }
             if let Some(code) = exited {
                 break code;

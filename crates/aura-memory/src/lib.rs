@@ -16,6 +16,7 @@ mod events;
 mod export;
 mod forget;
 mod forgotten;
+mod host_load;
 mod import;
 mod index;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -31,7 +32,7 @@ mod provenance;
 pub mod recall;
 mod repair;
 mod roots;
-#[cfg(feature = "test-fixtures")]
+#[cfg(any(test, feature = "test-fixtures"))]
 pub mod search_probe;
 pub mod semantic;
 mod service;
@@ -50,9 +51,10 @@ pub use aura_persistence_v2::memory::{
 pub use display::title as shown_title;
 pub use error::{MemoryError, MemoryResult};
 pub use events::ProjectEvent;
+pub use import::{ModelImportItemOutcome, NextModelImportItem, StagedImportDocument};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use index_fixture::ReconcilePause;
-pub use maintenance::validate_maintenance_output;
+pub use maintenance::{AppliedMemoryItem, AppliedMemoryKind, validate_maintenance_output};
 pub use organized_turns::{ArchiveRunSources, OrganizedTurn};
 pub use roots::VaultRoots;
 pub use service::{MemoryService, MemoryWorkspace};

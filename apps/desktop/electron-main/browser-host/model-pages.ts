@@ -5,6 +5,7 @@
  * over; and the model's requests for the user's help, which the user answers. A page the user
  * handed over is driven as the model's own page is.
  */
+import { randomInt } from 'node:crypto';
 import type { WebContents } from 'electron';
 import type { BrowserHostCommandV1, BrowserHostResultV1 } from '@aura/contracts/generated';
 import { commandPage, execute, VIEWPORT, type ExecutorDeps } from './actions.js';
@@ -52,11 +53,34 @@ export function modelPages(
   const queued = new Set<string>();
   const withdrawn = new Set<string>();
 
+  const privatePages = new WeakSet<PageContents>();
+  pages.onState((state) => {
+    const target = pages.contents(state.sessionId, state.pageId);
+    if (!target) return;
+    const tools = debuggers.get(target);
+    if (!tools) return;
+    if (state.userInControl || state.assist) {
+      if (!privatePages.has(target)) {
+        privatePages.add(target);
+        tools.refs.clear();
+        tools.forgetPrivate();
+      }
+      tools.redactLogs = true;
+    } else if (privatePages.has(target)) {
+      privatePages.delete(target);
+      tools.refs.clear();
+      tools.forgetPrivate();
+      tools.redactLogs = false;
+    }
+  });
   const debuggerFor = (contents: PageContents): PageDebugger => {
     const known = debuggers.get(contents);
     if (known !== undefined) return known;
     const electron = contents as unknown as WebContents;
     const devtools = new PageDebugger(electron.debugger as unknown as DevTools);
+    // Cold pages cannot inherit element numbers from another browser process.
+    if (pages.continuity?.tabs.resumed?.(contents))
+      devtools.refs.newLifetime(randomInt(100_000, 80_000_000));
     const presses = new PagePresses();
     const driven = () => {
       const owner = pages.owner(electron.id);

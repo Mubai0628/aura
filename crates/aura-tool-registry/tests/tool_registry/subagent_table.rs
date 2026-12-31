@@ -11,6 +11,7 @@ fn main_only(name: &str) -> bool {
         "chrome.",
         "computer.",
         "task_lineage.",
+        "task_brief.",
         "goal.",
         "plugin.chrome-control.",
     ]

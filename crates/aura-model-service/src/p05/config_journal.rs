@@ -443,7 +443,7 @@ impl ModelConfigJournalCoordinator {
         if parent.state == ModelConfigMutationJournalState::ReconciliationRequired {
             return Err(ModelConfigJournalError::ReconciliationRequired(parent.journal_id));
         }
-        parent = self.persistence.adopt_model_config_mutation_journal(parent.journal_id)?;
+        parent = self.persistence.adopt_model_config_mutation_journal_record(parent)?;
         for child_ref in &parent.payload.credential_children {
             let child = self
                 .persistence
@@ -481,8 +481,8 @@ impl ModelConfigJournalCoordinator {
                                 );
                             }
                         }
-                        let _ = self.persistence.transition_model_config_mutation_journal(
-                            parent.journal_id,
+                        let _ = self.persistence.transition_model_config_mutation_journal_record(
+                            parent,
                             ModelConfigMutationJournalState::Prepared,
                             ModelConfigMutationJournalState::Aborted,
                             Some(
@@ -492,8 +492,8 @@ impl ModelConfigJournalCoordinator {
                         );
                         return Err(error.into());
                     }
-                    parent = self.persistence.transition_model_config_mutation_journal(
-                        parent.journal_id,
+                    parent = self.persistence.transition_model_config_mutation_journal_record(
+                        parent,
                         ModelConfigMutationJournalState::Prepared,
                         ModelConfigMutationJournalState::ConfigPublished,
                         None,
@@ -502,21 +502,20 @@ impl ModelConfigJournalCoordinator {
                 ModelConfigMutationJournalState::ConfigPublished => {
                     let children = self
                         .persistence
-                        .begin_model_config_credential_deletes(parent.journal_id)?;
+                        .begin_model_config_credential_deletes_for_record(&parent)?;
                     for child in children {
                         let _ = credential_journal.delete_published_child(child);
                     }
-                    parent = self.persistence.transition_model_config_mutation_journal(
-                        parent.journal_id,
+                    parent = self.persistence.transition_model_config_mutation_journal_record(
+                        parent,
                         ModelConfigMutationJournalState::ConfigPublished,
                         ModelConfigMutationJournalState::CredentialMutationCompleted,
                         None,
                     )?;
                 }
                 ModelConfigMutationJournalState::CredentialMutationCompleted => {
-                    let committed = self
-                        .persistence
-                        .commit_model_config_mutation_metadata(parent.journal_id)?;
+                    let committed =
+                        self.persistence.commit_model_config_mutation_metadata_record(parent)?;
                     projection_changes = committed.projection_changes;
                     parent = committed.journal;
                 }
@@ -526,8 +525,8 @@ impl ModelConfigJournalCoordinator {
                         self.mark_reconciliation_required(&parent)?;
                         return Err(error.into());
                     }
-                    parent = self.persistence.transition_model_config_mutation_journal(
-                        parent.journal_id,
+                    parent = self.persistence.transition_model_config_mutation_journal_record(
+                        parent,
                         ModelConfigMutationJournalState::MetadataCommitted,
                         ModelConfigMutationJournalState::CleanupPending,
                         None,
@@ -565,8 +564,8 @@ impl ModelConfigJournalCoordinator {
                     }
                     // The settings change is in effect: it completes and gives up the model-config
                     // lease. A credential still there stays with its own delete journal.
-                    parent = self.persistence.transition_model_config_mutation_journal(
-                        parent.journal_id,
+                    parent = self.persistence.transition_model_config_mutation_journal_record(
+                        parent,
                         ModelConfigMutationJournalState::CleanupPending,
                         ModelConfigMutationJournalState::Completed,
                         None,
@@ -643,7 +642,7 @@ impl ModelConfigJournalCoordinator {
             return Err(ModelConfigJournalError::ReconciliationRequired(parent.journal_id));
         }
 
-        parent = self.persistence.adopt_model_config_mutation_journal(parent.journal_id)?;
+        parent = self.persistence.adopt_model_config_mutation_journal_record(parent)?;
         let mut child = self.persistence.adopt_credential_mutation_journal(child_id)?;
         let prepared: PreparedConfigBundle =
             serde_json::from_value(parent.payload.prepared_config_bundle.clone())?;
@@ -658,15 +657,17 @@ impl ModelConfigJournalCoordinator {
                             Err(error) => {
                                 let _ = credential_journal
                                     .abort_child_before_final_commit(child.clone());
-                                let _ = self.persistence.transition_model_config_mutation_journal(
-                                    parent.journal_id,
-                                    ModelConfigMutationJournalState::Prepared,
-                                    ModelConfigMutationJournalState::Aborted,
-                                    Some(
-                                        ErrorCode::new("credential.staging_failed")
-                                            .expect("static normalized ErrorCode is valid"),
-                                    ),
-                                );
+                                let _ = self
+                                    .persistence
+                                    .transition_model_config_mutation_journal_record(
+                                        parent,
+                                        ModelConfigMutationJournalState::Prepared,
+                                        ModelConfigMutationJournalState::Aborted,
+                                        Some(
+                                            ErrorCode::new("credential.staging_failed")
+                                                .expect("static normalized ErrorCode is valid"),
+                                        ),
+                                    );
                                 return Err(error.into());
                             }
                         }
@@ -676,9 +677,10 @@ impl ModelConfigJournalCoordinator {
                         {
                             CredentialChildPrePublishRecovery::Staged(staged) => child = *staged,
                             CredentialChildPrePublishRecovery::Aborted => {
-                                parent =
-                                    self.persistence.transition_model_config_mutation_journal(
-                                        parent.journal_id,
+                                parent = self
+                                    .persistence
+                                    .transition_model_config_mutation_journal_record(
+                                        parent,
                                         ModelConfigMutationJournalState::Prepared,
                                         ModelConfigMutationJournalState::Aborted,
                                         Some(
@@ -690,8 +692,8 @@ impl ModelConfigJournalCoordinator {
                             }
                         }
                     }
-                    parent = self.persistence.transition_model_config_mutation_journal(
-                        parent.journal_id,
+                    parent = self.persistence.transition_model_config_mutation_journal_record(
+                        parent,
                         ModelConfigMutationJournalState::Prepared,
                         ModelConfigMutationJournalState::CredentialStaged,
                         None,
@@ -704,22 +706,23 @@ impl ModelConfigJournalCoordinator {
                         let child_abort =
                             credential_journal.abort_child_before_final_commit(child.clone());
                         if child_abort.is_ok() {
-                            let _ = self.persistence.transition_model_config_mutation_journal(
-                                parent.journal_id,
-                                ModelConfigMutationJournalState::CredentialStaged,
-                                ModelConfigMutationJournalState::Aborted,
-                                Some(
-                                    ErrorCode::new("persistence.model_config_publish_failed")
-                                        .expect("static normalized ErrorCode is valid"),
-                                ),
-                            );
+                            let _ =
+                                self.persistence.transition_model_config_mutation_journal_record(
+                                    parent,
+                                    ModelConfigMutationJournalState::CredentialStaged,
+                                    ModelConfigMutationJournalState::Aborted,
+                                    Some(
+                                        ErrorCode::new("persistence.model_config_publish_failed")
+                                            .expect("static normalized ErrorCode is valid"),
+                                    ),
+                                );
                         } else {
                             self.mark_reconciliation_required(&parent)?;
                         }
                         return Err(error.into());
                     }
-                    parent = self.persistence.transition_model_config_mutation_journal(
-                        parent.journal_id,
+                    parent = self.persistence.transition_model_config_mutation_journal_record(
+                        parent,
                         ModelConfigMutationJournalState::CredentialStaged,
                         ModelConfigMutationJournalState::ConfigPublished,
                         None,
@@ -736,8 +739,8 @@ impl ModelConfigJournalCoordinator {
                             return Err(ModelConfigJournalError::CredentialChildRequiresDedicatedCoordinator);
                         }
                     };
-                    parent = self.persistence.transition_model_config_mutation_journal(
-                        parent.journal_id,
+                    parent = self.persistence.transition_model_config_mutation_journal_record(
+                        parent,
                         ModelConfigMutationJournalState::ConfigPublished,
                         ModelConfigMutationJournalState::CredentialMutationCompleted,
                         None,
@@ -746,7 +749,7 @@ impl ModelConfigJournalCoordinator {
                 ModelConfigMutationJournalState::CredentialMutationCompleted => {
                     let committed = self
                         .persistence
-                        .commit_model_config_with_credential_metadata(parent.journal_id)?;
+                        .commit_model_config_with_credential_metadata_record(parent)?;
                     projection_changes = committed.projection_changes;
                     parent = committed.parent;
                     child = committed.credential_child;
@@ -757,8 +760,8 @@ impl ModelConfigJournalCoordinator {
                         self.mark_reconciliation_required(&parent)?;
                         return Err(error.into());
                     }
-                    parent = self.persistence.transition_model_config_mutation_journal(
-                        parent.journal_id,
+                    parent = self.persistence.transition_model_config_mutation_journal_record(
+                        parent,
                         ModelConfigMutationJournalState::MetadataCommitted,
                         ModelConfigMutationJournalState::CleanupPending,
                         None,
@@ -768,8 +771,8 @@ impl ModelConfigJournalCoordinator {
                     if credential_journal
                         .complete_child_after_external_metadata_commit(child.clone())?
                     {
-                        parent = self.persistence.transition_model_config_mutation_journal(
-                            parent.journal_id,
+                        parent = self.persistence.transition_model_config_mutation_journal_record(
+                            parent,
                             ModelConfigMutationJournalState::CleanupPending,
                             ModelConfigMutationJournalState::Completed,
                             None,
@@ -821,7 +824,7 @@ impl ModelConfigJournalCoordinator {
             | ModelConfigMutationJournalState::MetadataCommitted
             | ModelConfigMutationJournalState::CleanupPending => {}
         }
-        let mut record = self.persistence.adopt_model_config_mutation_journal(record.journal_id)?;
+        let mut record = self.persistence.adopt_model_config_mutation_journal_record(record)?;
         if !record.payload.credential_children.is_empty() {
             return Err(ModelConfigJournalError::CredentialChildRequiresDedicatedCoordinator);
         }
@@ -837,25 +840,24 @@ impl ModelConfigJournalCoordinator {
                         let _ = self.settings.abort_prepared_module_bundle(&prepared);
                         let code = ErrorCode::new("persistence.model_config_publish_failed")
                             .expect("static normalized ErrorCode is valid");
-                        let _ = self.persistence.transition_model_config_mutation_journal(
-                            record.journal_id,
+                        let _ = self.persistence.transition_model_config_mutation_journal_record(
+                            record,
                             ModelConfigMutationJournalState::Prepared,
                             ModelConfigMutationJournalState::Aborted,
                             Some(code),
                         );
                         return Err(error.into());
                     }
-                    record = self.persistence.transition_model_config_mutation_journal(
-                        record.journal_id,
+                    record = self.persistence.transition_model_config_mutation_journal_record(
+                        record,
                         ModelConfigMutationJournalState::Prepared,
                         ModelConfigMutationJournalState::ConfigPublished,
                         None,
                     )?;
                 }
                 ModelConfigMutationJournalState::ConfigPublished => {
-                    let committed = self
-                        .persistence
-                        .commit_model_config_mutation_metadata(record.journal_id)?;
+                    let committed =
+                        self.persistence.commit_model_config_mutation_metadata_record(record)?;
                     projection_changes = committed.projection_changes.clone();
                     record = committed.journal;
                 }
@@ -865,16 +867,16 @@ impl ModelConfigJournalCoordinator {
                         self.mark_reconciliation_required(&record)?;
                         return Err(error.into());
                     }
-                    record = self.persistence.transition_model_config_mutation_journal(
-                        record.journal_id,
+                    record = self.persistence.transition_model_config_mutation_journal_record(
+                        record,
                         ModelConfigMutationJournalState::MetadataCommitted,
                         ModelConfigMutationJournalState::CleanupPending,
                         None,
                     )?;
                 }
                 ModelConfigMutationJournalState::CleanupPending => {
-                    record = self.persistence.transition_model_config_mutation_journal(
-                        record.journal_id,
+                    record = self.persistence.transition_model_config_mutation_journal_record(
+                        record,
                         ModelConfigMutationJournalState::CleanupPending,
                         ModelConfigMutationJournalState::Completed,
                         None,

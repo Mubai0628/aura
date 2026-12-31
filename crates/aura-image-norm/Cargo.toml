@@ -1,0 +1,12 @@
+[package]
+name = "aura-image-norm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+image.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -15,7 +15,7 @@ use std::{
     time::SystemTime,
 };
 
-const LAYOUT_VERSION: u16 = 2;
+const LAYOUT_VERSION: u16 = 3;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct SavedPosition {
@@ -47,6 +47,7 @@ struct Layout {
     loaded: bool,
     settled: bool,
     dirty: bool,
+    with_pins: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -54,9 +55,15 @@ struct Checkpoint {
     version: u16,
     arranged: usize,
     homes: Vec<(GraphNodeId, f64, f64)>,
+    #[serde(default)]
+    with_pins: bool,
 }
 
 impl Layouts {
+    pub(super) fn matches_saved(&mut self, file: &Path, hash: Option<&str>) -> bool {
+        self.reload(file).is_ok() && self.saved_hash.as_deref() == hash
+    }
+
     pub fn place(
         &mut self,
         file: &Path,
@@ -72,6 +79,7 @@ impl Layouts {
             self.stamp = None;
         }
         let layout = self.views.entry(workspace).or_default();
+        view.pins = self.saved_hash.clone();
         let projects = projects.iter().filter(|_| workspace.is_none());
         let visible = view
             .nodes
@@ -212,6 +220,7 @@ impl Layout {
         {
             self.homes = saved.homes.into_iter().map(|(id, x, y)| (id, Vec2::new(x, y))).collect();
             self.arranged = saved.arranged;
+            self.with_pins = saved.with_pins;
             self.settled = true;
         }
     }
@@ -234,11 +243,18 @@ impl Layout {
             self.dirty = true;
         }
         let new = visible.iter().any(|key| !self.homes.contains_key(key));
+        let has_pins = pins.at.is_some_and(|at| {
+            visible
+                .iter()
+                .chain(self.homes.keys())
+                .any(|id| at.get(&disk_key(pins.workspace, *id)).is_some_and(|pin| pin.pinned))
+        });
+        let pins_cleared = !pending && self.with_pins && !has_pins;
         // The first whole graph is laid out together, and so is one that has since doubled or
         // halved. In between the picture stays, and new circles join it.
         let count = self.homes.len().max(visible.len());
         let outgrown = count > 2 * self.arranged + 8 || 2 * count + 8 < self.arranged;
-        let whole = count > 0 && (outgrown || !(pending || self.settled));
+        let whole = count > 0 && (outgrown || pins_cleared || !(pending || self.settled));
         if whole || new {
             self.lay_out(visible, links(), pins, whole);
             if whole {
@@ -249,7 +265,12 @@ impl Layout {
             self.settled = true;
             if self.dirty {
                 let homes = self.homes.iter().map(|(&id, at)| (id, at.x, at.y)).collect();
-                let saved = Checkpoint { version: LAYOUT_VERSION, arranged: self.arranged, homes };
+                let saved = Checkpoint {
+                    version: LAYOUT_VERSION,
+                    arranged: self.arranged,
+                    homes,
+                    with_pins: self.with_pins,
+                };
                 self.dirty = persistence::save(file, &saved).is_err();
             }
         }
@@ -301,6 +322,11 @@ impl Layout {
             layout::join(&mut points, &new, &lines, &pinned);
             points
         };
+        if whole {
+            self.with_pins = !pinned.is_empty();
+        } else {
+            self.with_pins |= !pinned.is_empty();
+        }
         let homes: BTreeMap<_, _> = keys.into_iter().zip(points).collect();
         self.dirty |= self.homes != homes;
         self.homes = homes;

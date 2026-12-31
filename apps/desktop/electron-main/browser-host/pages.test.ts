@@ -3,6 +3,34 @@ import { describe, expect, it } from 'vitest';
 import { setup, POLICY, S } from './page-test-support.js';
 
 describe('browser pages', () => {
+  it('holds native input and new navigation while sealed and restores only the last visible view on cancellation', () => {
+    const { pages, view } = setup();
+    pages.setPolicy(POLICY);
+    const bounds = { x: 0, y: 0, width: 360, height: 242 };
+    pages.show(S, 'one', bounds);
+    pages.show(S, 'two', bounds);
+    const exit = new AbortController();
+    pages.holdForInstaller(exit.signal);
+    expect(view(0).visible).toBe(false);
+    expect(view(1).visible).toBe(false);
+    expect(pages.visible(S, 'two')).toBe(false);
+    const request = {
+      resourceType: 'mainFrame',
+      webContentsId: view(1).webContents.id,
+      url: 'https://example.com/new',
+      method: 'GET',
+    };
+    expect(pages.allowRequest(request)).toBe(false);
+    exit.abort();
+    expect(view(1).visible).toBe(true);
+    expect(view(0).visible).toBe(false);
+    expect(pages.allowRequest(request)).toBe(true);
+    const later = new AbortController();
+    pages.holdForInstaller(later.signal);
+    pages.hide(S, 'two');
+    later.abort();
+    expect(view(1).visible).toBe(false);
+  });
   it('start hidden on about:blank and load nothing before the settings are read', () => {
     const { pages, view, states } = setup();
     pages.open(S, 'tab-1');

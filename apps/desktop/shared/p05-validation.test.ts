@@ -231,3 +231,38 @@ describe('a profile update naming a thinking level', () => {
       expect(isP05MainParams('models.profile.update', speed(mode)), String(mode)).toBe(false);
   });
 });
+
+describe('models.provider.set_upload_limit validation', () => {
+  const base = {
+    expected_revision: '2',
+    provider_id: 'prv_01ARZ3NDEKTSV4RRFFQ69G5FAV',
+    upload_limit_mib_per_minute: 128,
+  };
+
+  it('accepts integer MiB limits in 16..=4096 and rejects out-of-range or extra fields', () => {
+    expect(isP05MainParams('models.provider.set_upload_limit', base)).toBe(true);
+    expect(
+      isP05MainParams('models.provider.set_upload_limit', {
+        ...base,
+        upload_limit_mib_per_minute: 16,
+      }),
+    ).toBe(true);
+    expect(
+      isP05MainParams('models.provider.set_upload_limit', {
+        ...base,
+        upload_limit_mib_per_minute: 4096,
+      }),
+    ).toBe(true);
+    for (const bad of [0, 15, 4097, 128.5, '128', null]) {
+      expect(
+        isP05MainParams('models.provider.set_upload_limit', {
+          ...base,
+          upload_limit_mib_per_minute: bad,
+        }),
+      ).toBe(false);
+    }
+    expect(isP05MainParams('models.provider.set_upload_limit', { ...base, extra: true })).toBe(
+      false,
+    );
+  });
+});

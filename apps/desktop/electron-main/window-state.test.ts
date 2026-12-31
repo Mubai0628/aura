@@ -199,3 +199,15 @@ test('quit finishes after a failed write, and each run of failures is logged onc
   expect(await desktopEntries(root)).toEqual(['window-state.v1.json']);
   expect(await readdir(join(root, 'desktop', 'window-state.v1.json'))).toEqual(['held']);
 });
+
+test('an installer must not count a failed window write as saved, and can retry', async () => {
+  const root = await namespaceRoot();
+  const store = new WindowStateStore(root, noLog);
+  await blockSavedFile(root);
+  store.capture(window(100), display);
+  await expect(store.flushForInstaller()).rejects.toThrow('窗口');
+  await unblockSavedFile(root);
+  store.capture(window(230), display);
+  await store.flushForInstaller();
+  expect(await savedX(root)).toBe(230);
+});

@@ -64,11 +64,11 @@ pub(super) async fn prepare() -> (MemoryFixture, Script) {
                 continue;
             }
             let delta = if calls == 0 {
-                let definition = aura_tool_registry::agent_release::release()
+                let _definition = aura_tool_registry::agent_release::release()
                     .expect("release")
                     .entry("fs.write")
                     .expect("tool");
-                let wire = provider_wire_tool_name("fs.write", definition.definition.tool_id);
+                let wire = aura_model_domain::provider_clean_wire_tool_name("fs.write");
                 let args = json!({"path":"result.txt","text":"completed work","expected":{"expected_kind":"absent"}});
                 let arguments =
                     provider_fixture::flat_call("Do the requested temporary work", args);

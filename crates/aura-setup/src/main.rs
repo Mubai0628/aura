@@ -124,7 +124,11 @@ fn quiet_install(program: &Path, arguments: &Arguments) -> Result<serde_json::Va
     };
     let root = relocation.as_ref().map_or(plan.root.clone(), |relocation| relocation.to.clone());
     let data = quiet_data_choice(arguments, &namespace, state.as_ref(), &root, fresh, on_trial)?;
-    install::install(
+    let _destination = relocation
+        .as_ref()
+        .map(|item| aura_windows_platform::installer::reserve_installation(&item.to))
+        .transpose()?;
+    let _installation = install::install_and_hold(
         &SystemHost,
         program,
         &mut archive,
@@ -180,6 +184,13 @@ fn quiet_moves(
 /// Moving the installation or its data from the installed program, which runs from a copy in
 /// the temporary folder: the installation's folder is what moves.
 fn quiet_relocate(root: &Path, arguments: &Arguments) -> Result<serde_json::Value> {
+    let _guard = aura_windows_platform::installer::reserve_installation(root)?;
+    let _destination = arguments
+        .move_to
+        .as_ref()
+        .map(|path| aura_windows_platform::installer::reserve_installation(path))
+        .transpose()?;
+    install::ensure_not_running(&SystemHost, root)?;
     let state = aura_launcher::read_install_state(root)?;
     let namespace = state.release_descriptor.bundle_namespace.clone();
     let relocation = match &arguments.move_to {
@@ -268,6 +279,10 @@ fn wait_for_exit(root: &Path, process_id: u32) {
 }
 
 fn run() -> Result<ExitCode> {
+    if env::args_os().skip(1).eq([std::ffi::OsString::from("--installer-bridge")]) {
+        aura_setup::coordination::run_bridge()?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let arguments = parse()?;
     let program = env::current_exe()?;
     if arguments.apply_update.is_some() || arguments.roll_back {

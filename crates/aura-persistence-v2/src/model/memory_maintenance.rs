@@ -10,6 +10,40 @@ use serde::{Deserialize, Serialize};
 const OPEN: &str = "model.memory_maintenance.opened";
 const CLOSE: &str = "model.memory_maintenance.closed";
 const USAGE: &str = "model.memory_maintenance.usage";
+const ACTIVE_OWNER: &str = "memory-maintenance:active";
+const ACTIVE_KIND: &str = "model.memory_maintenance.active";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+struct ActiveLeases {
+    open: Vec<ModelStepId>,
+}
+
+fn load_active(db: &Connection) -> StoreResult<Option<ActiveLeases>> {
+    let raw: Option<String> = db
+        .query_row(
+            "SELECT payload FROM events WHERE owner=?1 ORDER BY sequence DESC LIMIT 1",
+            [ACTIVE_OWNER],
+            |r| r.get(0),
+        )
+        .optional()?;
+    raw.map(|value| record::decode(&value)).transpose()
+}
+
+fn save_active(tx: &Transaction<'_>, active: &ActiveLeases, at: UtcTimestamp) -> StoreResult<()> {
+    event::append(
+        tx,
+        &event::EventDraft {
+            id: EventId::new(),
+            owner: ACTIVE_OWNER,
+            kind: ACTIVE_KIND,
+            version: 1,
+            payload: &serde_json::to_value(active)?,
+            at,
+        },
+        "model",
+    )?;
+    Ok(())
+}
 pub fn usage(
     db: &Connection,
     step: ModelStepId,
@@ -145,7 +179,14 @@ pub fn open(
         snapshot_id: frozen.id,
         snapshot_hash: ContentHash::blake3(&serde_json::to_vec(frozen)?),
     };
-    append(tx, frozen.model_step_id, OPEN, &serde_json::to_value(value)?, at)
+    append(tx, frozen.model_step_id, OPEN, &serde_json::to_value(value)?, at)?;
+    if let Some(mut active) = load_active(tx)?
+        && !active.open.contains(&frozen.model_step_id)
+    {
+        active.open.push(frozen.model_step_id);
+        save_active(tx, &active, at)?;
+    }
+    Ok(())
 }
 pub fn close(
     tx: &Transaction<'_>,
@@ -161,34 +202,52 @@ pub fn close(
     if !authorize_model(tx, step)? {
         return Ok(());
     }
-    append(tx, step, CLOSE, &serde_json::json!({"reason":reason,"at":at}), at)
+    append(tx, step, CLOSE, &serde_json::json!({"reason":reason,"at":at}), at)?;
+    if let Some(mut active) = load_active(tx)? {
+        let before = active.open.len();
+        active.open.retain(|id| *id != step);
+        if active.open.len() != before {
+            save_active(tx, &active, at)?;
+        }
+    }
+    Ok(())
 }
 /// `open` writes a lease with its snapshot, as its step's first event, in one transaction.
-/// So the steps that may hold one are the snapshots' steps, and each is answered by its first
-/// event, one row of the owner index (`binding`). Read by kind, every start read the whole journal;
-/// read by owner, every event of every Agent step. A lease whose snapshot was purged with its
-/// session is left as it is: without the snapshot `authorize_model` already refuses it.
+/// After the first startup seeds [`ACTIVE_OWNER`], subsequent startups inspect only tracked
+/// open leases in O(open) instead of scanning `model_execution_snapshots`. Legacy databases
+/// without [`ACTIVE_OWNER`] run the one-time snapshot scan and then persist the index.
 pub fn interrupt_previous_process(
     tx: &Transaction<'_>,
     runtime: RuntimeInstanceId,
     at: UtcTimestamp,
 ) -> StoreResult<()> {
-    let mut statement = tx.prepare(
-        "SELECT DISTINCT json_extract(payload,'$.model_step_id') FROM model_execution_snapshots \
-         WHERE json_extract(payload,'$.model_step_id') IS NOT NULL",
-    )?;
-    let steps =
-        statement.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
-    drop(statement);
+    let existing = load_active(tx)?;
+    let steps = if let Some(ref active) = existing {
+        active.open.clone()
+    } else {
+        let mut statement = tx.prepare(
+            "SELECT DISTINCT json_extract(payload,'$.model_step_id') FROM model_execution_snapshots \
+             WHERE json_extract(payload,'$.model_step_id') IS NOT NULL",
+        )?;
+        let rows =
+            statement.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        drop(statement);
+        rows.into_iter()
+            .map(|step| step.parse().map_err(|_| Error::Conflict))
+            .collect::<StoreResult<Vec<_>>>()?
+    };
+    let mut remaining = Vec::new();
     for step in steps {
-        let step: ModelStepId = step.parse().map_err(|_| Error::Conflict)?;
         let Some(previous) = binding(tx, step)? else { continue };
         let closed: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM events WHERE owner=?1 AND kind=?2)",
             [step.to_string(), CLOSE.into()],
             |r| r.get(0),
         )?;
-        if !closed && previous.runtime_instance_id != runtime {
+        if closed {
+            continue;
+        }
+        if previous.runtime_instance_id != runtime {
             append(
                 tx,
                 step,
@@ -196,7 +255,12 @@ pub fn interrupt_previous_process(
                 &serde_json::json!({"reason":"interrupted; never replay","at":at}),
                 at,
             )?;
+        } else {
+            remaining.push(step);
         }
+    }
+    if existing.as_ref().is_none_or(|active| active.open != remaining) {
+        save_active(tx, &ActiveLeases { open: remaining }, at)?;
     }
     Ok(())
 }
@@ -206,11 +270,11 @@ pub fn record_output(
     output: &NormalizedModelOutput,
     at: UtcTimestamp,
 ) -> StoreResult<()> {
-    if !authorize_model(tx, frozen.model_step_id)? || !output.tool_calls.is_empty() {
+    if !authorize_model(tx, frozen.model_step_id)? {
         return Err(Error::Conflict);
     }
-    // Private Model evidence, not conversation history, Memory modification
-    // history, a new task completion, or a Goal budget debit.
+    // Private Model evidence (including draft maintenance tool calls), not conversation
+    // history, Memory modification history, a new task completion, or a Goal budget debit.
     let bytes = serde_json::to_vec(output)?;
     let id = ArtifactId::new();
     aura_persistence_core::artifact::put(

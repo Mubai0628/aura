@@ -1,5 +1,6 @@
 mod controls;
 mod details;
+mod freshness;
 mod placement;
 pub(super) mod projection;
 mod wire;
@@ -36,7 +37,7 @@ struct Stream {
     acknowledged: u64,
     ready: Option<Snapshot>,
     transfer: Option<Transfer>,
-    project_states: Vec<(WorkspaceId, bool, u64)>,
+    project_states: Vec<(WorkspaceId, bool, u64, String)>,
 }
 
 impl MemoryService {
@@ -104,6 +105,11 @@ impl MemoryService {
         let Some(stream) = channels.get(channel, input.session, projects) else {
             return Ok(resync("scope_changed"));
         };
+        if input.interacting == Some(true)
+            && let Some(engine) = self.semantic.get()
+        {
+            engine.canvas_input();
+        }
         if let Some(transfer) = &stream.transfer {
             // A busy Vault says nothing about changes; ask again rather than restart the view.
             let Some(heads) = self.canvas_heads(stream.open.workspace_id) else {
@@ -133,6 +139,9 @@ impl MemoryService {
             stream.ready = stream.transfer.take().map(Transfer::finish);
         }
         if stream.transfer.is_none() {
+            if stream.ready.as_ref().is_some_and(|ready| self.projection_current(ready, projects)) {
+                return Ok(GraphPull { envelopes: Vec::new(), resync: None });
+            }
             let view = self.canvas_view(stream.open.workspace_id, projects)?;
             // A busy Vault leaves notes out of the view; publishing it would clear them from
             // the canvas until the next pull. Keep what the client has and ask again.
@@ -197,6 +206,7 @@ impl Stream {
             rendered: projection::render(view, projects, &self.open),
             pending: view.pending,
             positions_unavailable: view.positions_unavailable,
+            pins: view.pins.clone(),
             source_revision: view.revision,
             heads: view.heads.clone(),
             control_revision: view.control_revision,
@@ -212,9 +222,11 @@ impl Stream {
     }
 }
 
-fn states(projects: &[CanvasProject]) -> Vec<(WorkspaceId, bool, u64)> {
-    let mut result =
-        projects.iter().map(|p| (p.id, p.online.is_some(), p.epoch)).collect::<Vec<_>>();
+fn states(projects: &[CanvasProject]) -> Vec<(WorkspaceId, bool, u64, String)> {
+    let mut result = projects
+        .iter()
+        .map(|p| (p.id, p.online.is_some(), p.epoch, p.name.clone()))
+        .collect::<Vec<_>>();
     result.sort_unstable();
     result
 }

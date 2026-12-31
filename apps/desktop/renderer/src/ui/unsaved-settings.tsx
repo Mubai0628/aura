@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Context, type Leave, type Move, type PendingSetting } from './setting-drafts';
 import { ModalDialog } from '../ModalDialog';
+import { useExitEditor } from '../installer/participants';
 import './unsaved-settings.css';
 
 export function SettingsBoundary({
@@ -32,6 +33,7 @@ export function SettingsBoundary({
     blocked?: string | undefined;
   }>();
   const locked = useRef(false);
+  const exit = useRef<((saved: boolean) => void) | undefined>(undefined);
   const title = useId();
   const drafts = () =>
     [...(editor ? [editor] : []), ...pending.values()].filter((item) =>
@@ -57,7 +59,7 @@ export function SettingsBoundary({
     }
     return true;
   };
-  const leave = (move: Move) => {
+  const leave = (move: Move, signal?: AbortSignal) => {
     if (locked.current || prompt) return;
     setFailure('');
     const changes = drafts();
@@ -66,13 +68,15 @@ export function SettingsBoundary({
       move();
       return;
     }
-    const ask = () =>
+    const ask = () => {
+      if (signal?.aborted) return;
       setPrompt({
         move,
         names: changes.map((i) => i.name),
         saving: false,
         blocked: changes.find((i) => i.blocked)?.blocked,
       });
+    };
     if (changes.some((i) => !i.automatic)) {
       ask();
       return;
@@ -110,14 +114,43 @@ export function SettingsBoundary({
     setPrompt({ ...prompt, saving: true });
     try {
       if (await save(drafts())) prompt.move();
+      else exit.current?.(false);
     } finally {
       locked.current = false;
       setPrompt(undefined);
     }
   };
   const stay = () => {
-    if (!locked.current) setPrompt(undefined);
+    if (!locked.current) {
+      exit.current?.(false);
+      setPrompt(undefined);
+    }
   };
+  useExitEditor((signal) => {
+    if (signal.aborted) return Promise.resolve('cancelled');
+    if (
+      locked.current ||
+      prompt ||
+      exit.current ||
+      drafts().some((item) => item.busy && !item.automatic)
+    )
+      return Promise.resolve('editor');
+    return new Promise((resolve) => {
+      const abort = () => {
+        if (!locked.current) setPrompt(undefined);
+        finish(false);
+      };
+      const finish = (saved: boolean) => {
+        if (exit.current !== finish) return;
+        signal.removeEventListener('abort', abort);
+        exit.current = undefined;
+        resolve(saved ? 'ok' : 'editor');
+      };
+      exit.current = finish;
+      signal.addEventListener('abort', abort, { once: true });
+      leave(() => finish(true), signal);
+    });
+  });
   return (
     <Context.Provider value={{ pending, leave, nested }}>
       {children}

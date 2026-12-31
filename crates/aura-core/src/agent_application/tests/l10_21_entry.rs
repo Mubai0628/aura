@@ -4,7 +4,7 @@
 //! the next turn.
 use super::*;
 use aura_core_broker::agent_store;
-use aura_model_domain::provider_wire_tool_name;
+use aura_model_domain::provider_clean_wire_tool_name;
 
 fn listed(request: &Value) -> Vec<String> {
     request["tools"]
@@ -17,7 +17,8 @@ fn listed(request: &Value) -> Vec<String> {
 
 fn wire(name: &str) -> String {
     let release = aura_tool_registry::agent_release::release().expect("release");
-    provider_wire_tool_name(name, release.entry(name).expect(name).definition.tool_id)
+    let _ = release.entry(name).expect(name);
+    provider_clean_wire_tool_name(name)
 }
 
 fn messages(request: &Value) -> Vec<Value> {

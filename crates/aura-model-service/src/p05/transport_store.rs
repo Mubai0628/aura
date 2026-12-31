@@ -143,7 +143,8 @@ impl PersistentTransportStore {
     ) -> Result<(ArtifactOwnerRef, ArtifactScope), ModelTransportError> {
         match operation_context {
             TransportOperationContext::MemoryEmbedding { .. }
-            | TransportOperationContext::MemoryEmbeddingTarget { .. } => {
+            | TransportOperationContext::MemoryEmbeddingTarget { .. }
+            | TransportOperationContext::MemoryImport { .. } => {
                 Err(persistence_error(aura_persistence::PersistenceError::InvalidRequest(
                     "embedding responses are derived vectors".to_owned(),
                 )))

@@ -170,6 +170,8 @@ impl Vault {
             return Err(MemoryError::Invalid("only active or conflicted notes can apply always"));
         }
         if read.note.metadata.always_applies() != enabled {
+            let before_recall_rev = Some(self.recall_revision_blocking());
+            let old_hash = read.hash.clone();
             read.note.metadata.set_always_applies(enabled);
             let update = MemoryWrite {
                 path: read.path.clone(),
@@ -177,6 +179,12 @@ impl Vault {
                 expected_hash: Some(read.hash),
             };
             read.hash = self.write_standing(update)?;
+            self.rebind_vectors_for_metadata_edit(
+                read.path.as_str(),
+                &old_hash,
+                &read.hash,
+                before_recall_rev,
+            );
         }
         Ok(desktop_note(note_view(read.path, read.hash, &read.note), &read.note))
     }

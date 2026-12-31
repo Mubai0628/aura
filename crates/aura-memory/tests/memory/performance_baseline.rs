@@ -1,7 +1,7 @@
 use aura_domain_common::{WorkspaceId, WorkspacePath};
 use aura_memory::{
     MemoryCandidate, MemoryCandidateContent, MemoryMaintenanceOutput, MemoryScope, MemorySearch,
-    MemoryService, MemoryWorkspace, Vault, VaultRoots, VaultScope,
+    MemoryService, MemoryWorkspace, Vault, VaultRoots, VaultScope, WriteActor,
 };
 use aura_persistence_core::Connection;
 use aura_persistence_v2::{memory::MemoryIndex, retrieval::QueryTerms};
@@ -142,13 +142,13 @@ fn measure_tool_query(
     query: &str,
     category: Option<&str>,
 ) -> Duration {
-    let input = json!({"scope":"project","query":query,"limit":20,"category":category});
-    let actor = actor();
+    let input = json!({"scope":"project","queries":[{"fields":["body"],"query":query,"limit":20,"category":category}]});
+    let actor = WriteActor { session_id: Some(aura_domain_common::SessionId::new()), ..actor() };
     measure(count, operation, || {
         let start = Instant::now();
         let result = service.invoke("memory.search", &input, workspace, &actor).expect("search");
         let elapsed = start.elapsed();
-        assert_eq!(result["hits"].as_array().expect("tool hits").len(), 20);
+        assert_eq!(result["results"][0]["hits"].as_array().expect("tool hits").len(), 20);
         elapsed
     })
 }
@@ -197,12 +197,14 @@ fn measure_vault(count: usize) {
     let service = MemoryService::new(roots);
     let vault = service.vault(MemoryScope::Project, &workspace).expect("live Vault with watcher");
     let external_edit = measure_external_update(count, &vault);
-    let input = json!({"scope":"project","query":corpus::QUERY,"limit":20});
+    let input =
+        json!({"scope":"project","queries":[{"fields":["body"],"query":corpus::QUERY,"limit":20}]});
+    let caller = WriteActor { session_id: Some(aura_domain_common::SessionId::new()), ..actor() };
     let tool_search = measure(count, "memory_search_limit_20", || {
         let start = Instant::now();
-        let found = service.invoke("memory.search", &input, &workspace, &actor()).expect("search");
+        let found = service.invoke("memory.search", &input, &workspace, &caller).expect("search");
         let elapsed = start.elapsed();
-        assert_eq!(found["hits"].as_array().expect("hits").len(), 20);
+        assert_eq!(found["results"][0]["hits"].as_array().expect("hits").len(), 20);
         elapsed
     });
     let conversation = aura_memory::WriteActor {
@@ -221,11 +223,16 @@ fn measure_vault(count: usize) {
     });
     let input = json!({"scope":"project","limit":10});
     let list_recent = measure(count, "list_recent", || {
-        let start = Instant::now();
-        let result = service
-            .invoke("memory.list_recent", &input, &workspace, &actor())
-            .expect("memory.list_recent");
-        let elapsed = start.elapsed();
+        let (result, elapsed, stages) = timed_search(|| {
+            service
+                .invoke("memory.list_recent", &input, &workspace, &actor())
+                .expect("memory.list_recent")
+        });
+        println!(
+            "corpus={count} list_recent_sample elapsed_ms={:.2} {}",
+            elapsed.as_secs_f64() * 1000.0,
+            phase_times(stages)
+        );
         assert_eq!(result["hits"].as_array().expect("recent hits").len(), 10);
         elapsed
     });
@@ -292,7 +299,8 @@ fn measure_published_search(
     let mut seen = BTreeSet::new();
     let mut sample = |index: usize, ordinal| {
         let query = queries[index];
-        let input = json!({"scope":"project","query":query,"limit":20});
+        let input =
+            json!({"scope":"project","queries":[{"fields":["body"],"query":query,"limit":20}]});
         numbered_search_sample(count, ordinal, query, &mut seen, || {
             service
                 .invoke_native("memory.search", &input, workspace, conversation)
@@ -307,6 +315,28 @@ fn measure_published_search(
     })
 }
 
+type ProbeTimings = Vec<(&'static str, Duration)>;
+
+fn timed_search<T>(search: impl FnOnce() -> T) -> (T, Duration, ProbeTimings) {
+    #[cfg(feature = "test-fixtures")]
+    {
+        aura_memory::search_probe::measure(search)
+    }
+    #[cfg(not(feature = "test-fixtures"))]
+    {
+        let start = Instant::now();
+        (search(), start.elapsed(), Vec::new())
+    }
+}
+
+fn phase_times(stages: ProbeTimings) -> String {
+    stages
+        .into_iter()
+        .map(|(stage, took)| format!("{stage}_ms={:.2}", took.as_secs_f64() * 1000.0))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn numbered_search_sample(
     count: usize,
     ordinal: Option<usize>,
@@ -314,14 +344,8 @@ fn numbered_search_sample(
     seen: &mut BTreeSet<String>,
     search: impl FnOnce() -> serde_json::Value,
 ) -> Duration {
-    #[cfg(feature = "test-fixtures")]
-    let (result, elapsed, stages) = aura_memory::search_probe::measure(search);
-    #[cfg(not(feature = "test-fixtures"))]
-    let (result, elapsed, stages) = {
-        let start = Instant::now();
-        (search(), start.elapsed(), Vec::<(&str, Duration)>::new())
-    };
-    let hits = result["hits"].as_array().expect("published search results");
+    let (result, elapsed, stages) = timed_search(search);
+    let hits = result["results"][0]["hits"].as_array().expect("published search results");
     assert_eq!(hits.len(), 20);
     let before = seen.len();
     for hit in hits {
@@ -337,11 +361,12 @@ fn numbered_search_sample(
         || "published_search_first_use".to_owned(),
         |i| format!("published_search_sample={i}"),
     );
-    let phases = stages
-        .into_iter()
-        .map(|(stage, took)| format!("{stage}_ms={:.2}", took.as_secs_f64() * 1000.0))
-        .collect::<Vec<_>>()
-        .join(" ");
+    #[cfg(feature = "test-fixtures")]
+    assert!(
+        stages.iter().any(|(stage, _)| *stage == "field_search"),
+        "search time charged to graph lookup"
+    );
+    let phases = phase_times(stages);
     println!(
         "corpus={count} {label} query={query:?} new_numbers={new_numbers} elapsed_ms={:.2} {phases}",
         elapsed.as_secs_f64() * 1000.0

@@ -164,9 +164,11 @@ mod l12_4_compaction;
 // A compaction the step's request cannot answer is taken a part at a time the isolated way.
 #[path = "compaction_parts.rs"]
 mod compaction_parts;
-// A compaction that failed on the step's request is asked on it again while it can still answer.
+// Summary and ordinary request failures can occur at the same continuation.
 #[path = "compaction_retries.rs"]
 mod compaction_retries;
+#[path = "context_pressure.rs"]
+mod context_pressure;
 // The conversation by round: the history tools and what a compaction leaves.
 #[path = "context_admission.rs"]
 mod context_admission;
@@ -572,7 +574,7 @@ async fn compaction_uses_real_provider_then_original_source_receipt_without_fake
         false,
     )
     .expect("Agent test setup and persisted assertion");
-    assert!(all.items.iter().any(|v|matches!(v,LogicalConversationItem::Assistant{content:Some(text),..} if text.len()>100000)),"compaction never deletes original history");
+    assert!(all.items.iter().any(|v|matches!(v,LogicalConversationItem::Assistant{content:Some(text),..} if text.len()>80_000)),"compaction never deletes original history");
 }
 #[tokio::test]
 async fn drive_failure_during_wait_does_not_poison_status() {

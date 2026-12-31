@@ -3,10 +3,12 @@
 .message-attachments {
   display: grid;
   gap: 8px;
+  line-height: 1.35;
 }
 
 .composer-attachments {
-  margin: 10px 12px 0;
+  margin: 10px 12px 12px;
+  padding-bottom: 2px;
 }
 
 .attachment-pictures,
@@ -155,33 +157,48 @@
   color: var(--danger);
 }
 
-/* In the conversation, under what the user typed. */
+/* In the conversation, above what the user typed. */
 .message-attachments {
-  margin-top: 8px;
-  justify-items: end;
+  margin-top: 0;
+  padding: 4px 4px 4px 0;
+  justify-items: start;
+}
+
+.message-attachments
+  + :is(
+    .agent-user-message-clip,
+    .agent-message-text,
+    .agent-message-references,
+    .agent-chosen-skills,
+    .agent-sender-line
+  ) {
+  margin-top: 10px;
 }
 
 .message-attachments .attachment-pictures,
 .message-attachments .attachment-files {
-  justify-content: flex-end;
+  justify-content: flex-start;
 }
 
 .message-attachments .attachment-picture {
-  width: auto;
-  height: auto;
-  max-width: 220px;
-  max-height: 180px;
+  flex: none;
+  width: 68px;
+  height: 68px;
+  box-shadow: var(--shadow-xs);
 }
 
 .message-attachments .attachment-picture img {
-  width: auto;
-  max-width: 220px;
-  height: auto;
-  max-height: 180px;
-  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .message-attachments .attachment-file-card {
+  flex: 0 1 200px;
+  min-width: 152px;
+  max-width: 200px;
+  min-height: 50px;
+  box-sizing: border-box;
   padding-right: 10px;
 }
 
@@ -190,8 +207,8 @@
   align-content: center;
   justify-items: center;
   gap: 4px;
-  min-width: 64px;
-  min-height: 64px;
+  min-width: 68px;
+  min-height: 68px;
   color: var(--quiet);
 }
 .attachment-picture-placeholder[role='status'] {

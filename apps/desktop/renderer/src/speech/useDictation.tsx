@@ -6,6 +6,7 @@ import { transcriptionStream } from './slices';
 import { Waveform, type Meter } from './Waveform';
 import { AppIcon } from '../app-icons';
 import { ToolIcon } from '../tool-icon';
+import { useExitBlocker } from '../installer/participants';
 import './speech.css';
 
 interface Take {
@@ -42,6 +43,7 @@ export function useDictation(
   const [error, setError] = useState<string>();
   const [undo, setUndo] = useState<{ edited: string; original: string }>();
   const active = stage !== 'idle';
+  useExitBlocker(active && 'recording');
   const recording = stage === 'recording';
   const settling = stage === 'settling';
   useEffect(
@@ -219,6 +221,11 @@ export function useDictation(
       : stage === 'opening'
         ? '正在准备麦克风'
         : '语音输入';
+  const toggle = () => {
+    if (disabled || (active && !recording)) return;
+    if (recording && current.current) void finish(current.current);
+    else void start();
+  };
   const button = (
     <button
       className="icon-button composer-square-button speech-mic"
@@ -227,10 +234,7 @@ export function useDictation(
       aria-label={label}
       aria-pressed={recording}
       disabled={disabled || (active && !recording)}
-      onClick={() => {
-        if (recording && current.current) void finish(current.current);
-        else void start();
-      }}
+      onClick={toggle}
     >
       {active && !recording ? (
         <span className="speech-spinner" aria-hidden="true" />
@@ -314,6 +318,7 @@ export function useDictation(
     settling,
     canSend: stage !== 'opening',
     beforeSend,
+    toggle,
     draft,
     setDraft,
     composition,

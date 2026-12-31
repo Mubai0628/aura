@@ -31,6 +31,10 @@ export class RefTable {
   #byNode = new Map<number, string>();
   #byRef = new Map<string, number>();
   #next = 1;
+  newLifetime(start: number) {
+    this.clear();
+    this.#next = start;
+  }
 
   refFor(backendNodeId: number): string {
     let ref = this.#byNode.get(backendNodeId);

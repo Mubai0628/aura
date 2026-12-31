@@ -13,6 +13,7 @@ use base64::Engine as _;
 mod acceptance;
 mod captures;
 mod files;
+mod images;
 mod mcp_resource;
 mod zip_listing;
 pub(super) use captures::forget as forget_captures;
@@ -57,11 +58,12 @@ impl AgentApplication {
                     let bytes = base64::engine::general_purpose::STANDARD
                         .decode(data_base64)
                         .map_err(|_| invalid())?;
-                    if super::browser_screenshot::image_media_type(&bytes)
-                        != Some(media_type.as_str())
-                    {
-                        return Err(invalid());
-                    }
+                    let media = media_type.clone();
+                    let bytes = tokio::task::spawn_blocking(move || {
+                        images::readable(&bytes, &media).then_some(bytes)
+                    })
+                    .await?
+                    .ok_or_else(invalid)?;
                     PreparedAttachment::Image {
                         name: name.clone(),
                         media_type: media_type.clone(),
@@ -71,7 +73,8 @@ impl AgentApplication {
                 AgentAttachmentDraft::Text { name, text } => {
                     PreparedAttachment::Text { name: name.clone(), text: text.clone() }
                 }
-                AgentAttachmentDraft::File { path } => {
+                AgentAttachmentDraft::File { path, expected_hash } => {
+                    let expected_hash = expected_hash.clone();
                     let resolver =
                         workspace.map(|w| self.execution.workspace.resolver(w)).transpose()?;
                     let path = path.clone();
@@ -83,7 +86,7 @@ impl AgentApplication {
                             session,
                             command,
                             index,
-                            &path,
+                            (&path, expected_hash.as_ref()),
                             &external,
                         )
                     })

@@ -163,7 +163,7 @@ fn compare_scoring_aliases_and_shadow_edges_on_the_same_evidence() {
         let terms = QueryTerms::new(&case.query).with_synonyms();
         for ((name, scoring, aliases), score) in VARIANTS.iter().zip(&mut metrics) {
             let direct = ev.rank(&terms, 64, *scoring, now);
-            let candidates = ev.with_aliases(&terms, &direct, *scoring, *aliases, now);
+            let candidates = ev.with_aliases(&case.query, &terms, &direct, *scoring, *aliases, now);
             let top =
                 candidates::unique_top(candidates.iter().map(|candidate| candidate.row.clone()));
             let projected = observe(ev, top);

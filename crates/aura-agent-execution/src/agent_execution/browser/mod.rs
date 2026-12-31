@@ -151,6 +151,7 @@ impl AgentExecution {
             session_id: session,
             page: None,
             expected_host: None,
+            expected_document_id: None,
             access: aura_browser_domain::BrowserPageAccessV1 {
                 read_only: true,
                 approved_hosts: vec![],

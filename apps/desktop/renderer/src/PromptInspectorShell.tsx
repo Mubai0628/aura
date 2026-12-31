@@ -90,52 +90,85 @@ export function PromptInspectorShell({
       </PixelCard>
       <PixelCard title="预算" figure={COMPACTION_LABELS[projection.compaction.state]}>
         {budget ? (
-          <>
-            <PixelBar
-              cells={pixelCells(
-                [
-                  {
-                    key: 'used',
-                    value: Math.min(
-                      budget.estimated_input_tokens,
-                      budget.request_input_budget_tokens,
-                    ),
-                  },
-                  {
-                    key: 'input',
-                    value: Math.max(
-                      0,
-                      budget.request_input_budget_tokens - budget.estimated_input_tokens,
-                    ),
-                  },
-                  { key: 'output', value: budget.output_reserve_tokens },
-                  { key: 'safety', value: budget.safety_reserve_tokens },
-                ],
-                budget.runtime_effective_window_tokens,
-                32,
-              )}
-              label={`预算 输入 ${amount(budget.request_input_budget_tokens)} / 输出 ${amount(
-                budget.output_reserve_tokens,
-              )} / 安全 ${amount(budget.safety_reserve_tokens)}`}
-            />
-            <ul className="pixel-legend">
-              <li className="is-input">
-                <span aria-hidden="true" className="pixel-swatch" />
-                <span>输入</span>
-                <b>{amount(budget.request_input_budget_tokens)}</b>
-              </li>
-              <li className="is-output">
-                <span aria-hidden="true" className="pixel-swatch" />
-                <span>输出</span>
-                <b>{amount(budget.output_reserve_tokens)}</b>
-              </li>
-              <li className="is-safety">
-                <span aria-hidden="true" className="pixel-swatch" />
-                <span>安全</span>
-                <b>{amount(budget.safety_reserve_tokens)}</b>
-              </li>
-            </ul>
-          </>
+          (() => {
+            const legacySafety = budget.safety_reserve_tokens > 0;
+            const reserve = Math.max(
+              0,
+              budget.runtime_effective_window_tokens - budget.request_input_budget_tokens,
+            );
+            return (
+              <>
+                <PixelBar
+                  cells={pixelCells(
+                    legacySafety
+                      ? [
+                          {
+                            key: 'used',
+                            value: Math.min(
+                              budget.estimated_input_tokens,
+                              budget.request_input_budget_tokens,
+                            ),
+                          },
+                          {
+                            key: 'input',
+                            value: Math.max(
+                              0,
+                              budget.request_input_budget_tokens - budget.estimated_input_tokens,
+                            ),
+                          },
+                          { key: 'output', value: budget.output_reserve_tokens },
+                          { key: 'safety', value: budget.safety_reserve_tokens },
+                        ]
+                      : [
+                          {
+                            key: 'used',
+                            value: Math.min(
+                              budget.estimated_input_tokens,
+                              budget.request_input_budget_tokens,
+                            ),
+                          },
+                          {
+                            key: 'input',
+                            value: Math.max(
+                              0,
+                              budget.request_input_budget_tokens - budget.estimated_input_tokens,
+                            ),
+                          },
+                          { key: 'output', value: reserve },
+                        ],
+                    budget.runtime_effective_window_tokens,
+                    32,
+                  )}
+                  label={
+                    legacySafety
+                      ? `预算 输入 ${amount(budget.request_input_budget_tokens)} / 输出 ${amount(
+                          budget.output_reserve_tokens,
+                        )} / 安全 ${amount(budget.safety_reserve_tokens)}`
+                      : `预算 压缩阈值 ${amount(budget.request_input_budget_tokens)} / 本次输出上限 ${amount(
+                          budget.output_reserve_tokens,
+                        )} / 窗口预留 ${amount(reserve)}`
+                  }
+                />
+                <ul className="pixel-legend">
+                  <li className="is-input">
+                    <span aria-hidden="true" className="pixel-swatch" />
+                    <span>{legacySafety ? '输入' : '压缩阈值'}</span>
+                    <b>{amount(budget.request_input_budget_tokens)}</b>
+                  </li>
+                  <li className="is-output">
+                    <span aria-hidden="true" className="pixel-swatch" />
+                    <span>{legacySafety ? '输出' : '本次输出上限'}</span>
+                    <b>{amount(budget.output_reserve_tokens)}</b>
+                  </li>
+                  <li className="is-safety">
+                    <span aria-hidden="true" className="pixel-swatch" />
+                    <span>{legacySafety ? '安全' : '窗口预留'}</span>
+                    <b>{amount(legacySafety ? budget.safety_reserve_tokens : reserve)}</b>
+                  </li>
+                </ul>
+              </>
+            );
+          })()
         ) : (
           <p className="pixel-muted">尚未生成</p>
         )}

@@ -35,6 +35,10 @@ impl MemoryService {
         let global_allowed = vaults.iter().any(|vault| vault.scope() == VaultScope::Global);
         let global = global_allowed.then(|| self.request_native_view(None, None)).flatten();
         let views = [project.as_ref(), global.as_ref()].into_iter().flatten().collect::<Vec<_>>();
+        #[cfg(any(test, feature = "test-fixtures"))]
+        if views.iter().any(|view| view.busy) {
+            crate::search_probe::mark("view_busy");
+        }
         if views.is_empty() {
             return;
         }

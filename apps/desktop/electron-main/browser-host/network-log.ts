@@ -56,6 +56,10 @@ export class NetworkLog {
   #entries: BrowserNetworkEntryV1[] = [];
   readonly #open = new Map<string, BrowserNetworkEntryV1>();
 
+  clear() {
+    this.#entries = [];
+    this.#open.clear();
+  }
   /** Takes one DevTools Network event; false when it is not one. */
   message(method: string, params: Params): boolean {
     const id = typeof params.requestId === 'string' ? params.requestId : '';

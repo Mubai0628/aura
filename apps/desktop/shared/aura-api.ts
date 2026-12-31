@@ -132,12 +132,14 @@ export interface AuraApiV1 extends SessionConsentsApi, AgentCollaborationApi {
   offlinePreview(html: string): Promise<import('./offline-preview.js').PreviewResult>;
   readonly speech: import('./speech.js').SpeechApi;
   mainErrors?: import('./main-errors-api.js').MainErrorsApiV1;
+  onInstallerExit?(listener: import('./installer-exit.js').InstallerListener): () => void;
   git: GitApiV1;
   packages: import('./package-api.js').PackageApiV1;
   memory: import('./memory-api.js').MemoryApiV1;
   projectionCompatibility?: import('./projection-compatibility-api.js').ProjectionCompatibilityApiV1;
   terminal?: import('./terminal-api.js').TerminalApiV1;
   notifications?: import('./notifications.js').NotificationsApiV1;
+  uiState?: import('./ui-state.js').DesktopUiStateApiV1;
   browser?: import('./browser-api.js').BrowserApiV1;
   chrome?: import('./chrome-control-api.js').ChromeControlApiV1;
   computer?: import('./computer-control-api.js').ComputerControlApiV1;
@@ -242,12 +244,30 @@ export interface AuraApiV1 extends SessionConsentsApi, AgentCollaborationApi {
     request: AgentMainParams['agent.related.start'],
   ): Promise<ResultEnvelope<AgentMainResult['agent.related.start']>>;
   /** The user's 继续 for a turn a restart cut off: "继续" goes ahead of the paused queue. */
+  previewAgentChanges(
+    request: AgentMainParams['agent.changes.preview'],
+  ): Promise<ResultEnvelope<AgentMainResult['agent.changes.preview']>>;
+  restoreAgentChanges(
+    request: AgentMainParams['agent.changes.restore'],
+  ): Promise<ResultEnvelope<AgentMainResult['agent.changes.restore']>>;
+  resolveAgentSubmission(
+    request: AgentMainParams['agent.submission.resolve'],
+  ): Promise<ResultEnvelope<AgentMainResult['agent.submission.resolve']>>;
   continueAgent(
     request: AgentMainParams['agent.continue'],
   ): Promise<ResultEnvelope<AgentMainResult['agent.continue']>>;
   requestAgentCompaction(
     request: AgentMainParams['agent.compaction.request'],
   ): Promise<ResultEnvelope<AgentMainResult['agent.compaction.request']>>;
+  listTaskBriefs(
+    request: AgentMainParams['agent.task_brief.list'],
+  ): Promise<ResultEnvelope<AgentMainResult['agent.task_brief.list']>>;
+  startNewTaskBoundary(
+    request: AgentMainParams['agent.task_brief.boundary'],
+  ): Promise<ResultEnvelope<AgentMainResult['agent.task_brief.boundary']>>;
+  reopenTaskBrief(
+    request: AgentMainParams['agent.task_brief.reopen'],
+  ): Promise<ResultEnvelope<AgentMainResult['agent.task_brief.reopen']>>;
   /** The user's Slash command menu (built-in and prompt commands). */
   listCommands(
     request: AgentMainParams['agent.commands.catalog'],
@@ -819,6 +839,10 @@ export interface AuraApiV1 extends SessionConsentsApi, AgentCollaborationApi {
   setModelProviderConnections(
     request: P05MainParams['models.provider.set_connections'],
   ): Promise<ResultEnvelope<P05MainResult['models.provider.set_connections']>>;
+  /** A provider's independent per-minute upload limit in MiB. */
+  setModelProviderUploadLimit(
+    request: P05MainParams['models.provider.set_upload_limit'],
+  ): Promise<ResultEnvelope<P05MainResult['models.provider.set_upload_limit']>>;
   replaceModelCredential(
     request: P05MainParams['models.endpoint.replace_credential'],
     secret: Uint8Array,

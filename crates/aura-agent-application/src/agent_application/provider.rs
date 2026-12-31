@@ -26,6 +26,7 @@ pub(super) struct Request {
     /// Another of the provider's connections is still untried in this run, so a temporary
     /// failure goes there instead of being retried on this one.
     pub single_attempt: bool,
+    pub step_retry_streak: u32,
     pub backup_waiting: bool,
     /// The step asks again after the provider went silent in the middle of the answer of the
     /// step before it, so it waits longer for the provider's next bytes.
@@ -44,6 +45,9 @@ const REASONING_RETRY_NOTE: &str = "The previous attempt at this step was stoppe
 /// The note after an attempt cut off because its answer ran past the connection's total time.
 const TOTAL_RETRY_NOTE: &str = "The previous attempt at this step was cut off: the answer took longer than the connection allows, and none of it was kept. A shorter response may finish in time; large content can be split into several smaller calls.";
 
+/// The note after an attempt leaked raw tool-call protocol markup into assistant text.
+const LEAKED_TOOL_MARKUP_RETRY_NOTE: &str = "The previous attempt at this step was stopped: it wrote raw tool-call markup into plain text instead of calling tools through the tool interface, and none of it was kept. Issue each tool call through the structured tool interface with the exact declared tool names, and never emit XML or DSML tool tags in assistant text.";
+
 /// The note that ends the request of a step asked again after the provider failed the step before
 /// it with `code`, when that failure tells the model something it can act on. It is the last
 /// message, after everything the cut-off request sent, so the provider's cache of that request
@@ -53,6 +57,7 @@ pub(super) fn retry_note(code: &str) -> Option<&'static str> {
         aura_persistence_v2::model::transient_retry::STREAM_IDLE => Some(IDLE_RETRY_NOTE),
         "model_reasoning_loop" => Some(REASONING_RETRY_NOTE),
         "model_transport_total_timeout" => Some(TOTAL_RETRY_NOTE),
+        aura_model_transport::LEAKED_TOOL_MARKUP => Some(LEAKED_TOOL_MARKUP_RETRY_NOTE),
         _ => None,
     }
 }
@@ -228,6 +233,7 @@ impl ModelRequestAuthorizer for Request {
         plan: &ProviderRequestPlan,
         attempt: TransportAttemptId,
         request_id: NetworkRequestId,
+        fresh_connection: bool,
     ) -> Result<aura_network_control::ProviderTransportGatewayRequest, ModelTransportError> {
         if *snapshot != self.snapshot {
             return Err(error("model.snapshot_changed"));
@@ -260,6 +266,7 @@ impl ModelRequestAuthorizer for Request {
             plan,
             attempt,
             request_id,
+            fresh_connection || self.step_retry_streak > 0,
             UtcTimestamp::now(),
         )
         .await
@@ -282,6 +289,10 @@ pub(super) async fn execute(
     // The step's live tool input is forgotten when this stream ends, however it ends.
     let _live = super::tool_input::Forget(model_step);
     let session = request.identity.session_id;
+    let turn_task_id = request.identity.turn_task_id;
+    let backup_waiting = request.backup_waiting;
+    let single_attempt = request.single_attempt;
+    let step_retry_streak = request.step_retry_streak;
     let (maintenance, sub_agent) = app
         .store
         .read(StoreStep::operation("memory.model.priority"), move |db| {
@@ -312,11 +323,74 @@ pub(super) async fn execute(
     // The compiler and authorizer share the same frozen request, never a model
     // supplied network mode. A second immutable value is not a second authority.
     let (events, mut receive) = TransportEventChannel::bounded(128);
-    let policy = TransportRetryPolicy::new(
-        std::time::Duration::from_millis(250),
-        std::time::Duration::from_secs(2),
-        std::time::Duration::from_secs(30),
-    );
+    let (base_backoff, max_backoff) = if cfg!(any(test, feature = "test-hooks")) {
+        (std::time::Duration::from_millis(25), std::time::Duration::from_millis(100))
+    } else {
+        (std::time::Duration::from_secs(1), std::time::Duration::from_secs(4))
+    };
+    let policy =
+        TransportRetryPolicy::new(base_backoff, max_backoff, std::time::Duration::from_secs(65));
+    let max_display_attempts = MAX_TRANSPORT_ATTEMPTS.saturating_add(super::transient::MAX_RETRIES);
+    let _ = step_retry_streak;
+    let last_reason = std::sync::Mutex::new(String::from("连接模型服务波动"));
+    let retry_observer = |event: TransportRetryEvent| {
+        if maintenance {
+            return;
+        }
+        let Some(turn_id) = turn_task_id else {
+            return;
+        };
+        let now = UtcTimestamp::now();
+        match event {
+            TransportRetryEvent::Waiting { next_attempt, max_attempts, delay, failure } => {
+                let reason = super::transient::retry_reason_label(&failure).to_owned();
+                *last_reason.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    reason.clone();
+                let wait_until = UtcTimestamp::from_value(
+                    now.value()
+                        + time::Duration::milliseconds(
+                            i64::try_from(delay.as_millis()).unwrap_or(i64::MAX),
+                        ),
+                );
+                let display_max = if backup_waiting || single_attempt {
+                    max_attempts
+                } else {
+                    max_display_attempts
+                };
+                super::retry_status::set(
+                    turn_id,
+                    aura_projection_contract::AgentModelRetryingView {
+                        phase: aura_projection_contract::AgentModelRetryPhase::Waiting,
+                        attempt: next_attempt,
+                        max_attempts: display_max,
+                        reason,
+                        since: now,
+                        wait_until: Some(wait_until),
+                    },
+                );
+            }
+            TransportRetryEvent::Connecting { attempt, max_attempts } => {
+                let reason =
+                    last_reason.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+                let display_max = if backup_waiting || single_attempt {
+                    max_attempts
+                } else {
+                    max_display_attempts
+                };
+                super::retry_status::set(
+                    turn_id,
+                    aura_projection_contract::AgentModelRetryingView {
+                        phase: aura_projection_contract::AgentModelRetryPhase::Connecting,
+                        attempt,
+                        max_attempts: display_max,
+                        reason,
+                        since: now,
+                        wait_until: None,
+                    },
+                );
+            }
+        }
+    };
     let transport = ModelTransport::new(
         network,
         store,
@@ -352,6 +426,7 @@ pub(super) async fn execute(
         initial_compatibility_overrides: BTreeSet::new(),
         cancellation: cancel,
         events: &events,
+        retry_observer: Some(&retry_observer),
     }));
     // The stream loop's event transaction is a real journal write, and it used to run
     // inline on this async task: a Provider that answered quickly could still park the reactor on
@@ -363,19 +438,32 @@ pub(super) async fn execute(
         Some(run) => StoreStep::run(run, "agent.provider.stream_event"),
         None => StoreStep::operation("agent.provider.stream_event"),
     };
-    // What arrives within `stream::BATCH` of the first event is stored in one transaction; a call
-    // that ends stores what was still held first.
+    // What arrives within `stream::BATCH` of the first event is stored in one transaction; only
+    // one flush runs at a time so deltas stay strictly ordered without stalling the live stream.
     let (mut batch, mut due) = (Vec::new(), None);
-    loop {
+    let mut in_flight: Option<
+        std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send + '_>>,
+    > = None;
+    let result = loop {
         tokio::select! {
-            result=&mut execution=>{
-                store_stream(app, stream_step, batch).await?;
-                return Ok(result?);
+            result = &mut execution => {
+                break result;
             }
-            event=receive.recv()=>{
+            event = receive.recv() => {
                 let event = event.ok_or_else(|| anyhow::anyhow!("model.event_channel_closed"))?;
                 if let Some(session) = session {
                     app.execution.team.heard(session);
+                }
+                if let Some(turn_id) = turn_task_id
+                    && matches!(
+                        &event.event,
+                        ModelStreamEvent::AssistantTextDelta { .. }
+                            | ModelStreamEvent::ReasoningDelta { .. }
+                            | ModelStreamEvent::ToolCallStarted { .. }
+                            | ModelStreamEvent::ResponseCompleted { .. }
+                    )
+                {
+                    super::retry_status::clear(turn_id);
                 }
                 // A tool call's growing input is only counted; nothing of it is stored.
                 if !super::tool_input::observe(&event) {
@@ -383,29 +471,73 @@ pub(super) async fn execute(
                     due = due.or_else(|| Some(tokio::time::Instant::now() + stream::BATCH));
                 }
             }
+            res = async { in_flight.as_mut().expect("guarded").await }, if in_flight.is_some() => {
+                in_flight = None;
+                res?;
+                if !batch.is_empty() {
+                    due = Some(tokio::time::Instant::now());
+                }
+            }
             () = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)),
-                if due.is_some() => {
+                if due.is_some() && in_flight.is_none() => {
                 due = None;
-                store_stream(app, stream_step, std::mem::take(&mut batch)).await?;
+                let events = std::mem::take(&mut batch);
+                if !events.is_empty() {
+                    in_flight = Some(Box::pin(flush_stream_batch(
+                        app,
+                        stream_step,
+                        stream_run,
+                        events,
+                        cancel,
+                    )));
+                }
             }
         }
+    };
+    if let Some(flush) = in_flight {
+        flush.await?;
     }
+    while let Ok(event) = receive.try_recv() {
+        if !super::tool_input::observe(&event) {
+            batch.push(event);
+        }
+    }
+    flush_stream_batch(app, stream_step, stream_run, batch, cancel).await?;
+    Ok(result?)
 }
 
-async fn store_stream(
+async fn flush_stream_batch(
     app: &AgentApplication,
     step: StoreStep,
+    run: Option<AgentRunId>,
     events: Vec<aura_model_domain::ModelStreamEventEnvelope>,
+    cancel: &ModelCancellationToken,
 ) -> anyhow::Result<()> {
     if events.is_empty() {
         return Ok(());
     }
-    app.store
-        .write(step, move |journal| {
+    match app
+        .store
+        .write_retained(step, move |journal| {
             journal.database.unit_of_work(|tx| stream::append_all(tx, &events))
         })
         .await
-        .map_err(|error| anyhow::anyhow!("{error}"))
+    {
+        Ok(_) => Ok(()),
+        Err(agent_store::StoreError::Unknown { receipt: Some(receipt), operation, waited_ms }) => {
+            if !cancel.is_cancelled()
+                && app.follow_late_write(run, receipt, cancel).await == Some(true)
+            {
+                return Ok(());
+            }
+            Err(anyhow::Error::new(agent_store::StoreError::Unknown {
+                operation,
+                waited_ms,
+                receipt: Some(receipt),
+            }))
+        }
+        Err(error) => Err(anyhow::Error::new(error)),
+    }
 }
 
 #[cfg(test)]
@@ -444,7 +576,12 @@ mod tests {
     #[test]
     fn each_retry_note_is_one_canonical_line() {
         let stream_idle = aura_persistence_v2::model::transient_retry::STREAM_IDLE;
-        for code in [stream_idle, "model_reasoning_loop", "model_transport_total_timeout"] {
+        for code in [
+            stream_idle,
+            "model_reasoning_loop",
+            "model_transport_total_timeout",
+            aura_model_transport::LEAKED_TOOL_MARKUP,
+        ] {
             let note = retry_note(code).expect(code);
             assert_eq!(note.lines().count(), 1, "{code}");
             assert!(!note.chars().any(char::is_control), "{code}");
@@ -453,6 +590,7 @@ mod tests {
         assert!(IDLE_RETRY_NOTE.contains("cut off") && IDLE_RETRY_NOTE.contains("smaller calls"));
         assert!(REASONING_RETRY_NOTE.contains("Decide the next step early"));
         assert!(TOTAL_RETRY_NOTE.contains("longer than the connection allows"));
+        assert!(LEAKED_TOOL_MARKUP_RETRY_NOTE.contains("raw tool-call markup"));
         assert_eq!(retry_note("server_is_overloaded"), None, "an overload says nothing to act on");
     }
 }

@@ -56,8 +56,10 @@ pub(super) fn through_coverage(
         closing_question: None,
         instruction_envelope: bounded_instructions(
             &original.instruction_envelope,
+            &original.tool_schema_set,
             items,
             &retained,
+            snapshot,
         ),
         conversation_items: items.to_vec(),
         tool_schema_set: original.tool_schema_set.clone(),
@@ -72,11 +74,16 @@ pub(super) fn through_coverage(
 
 fn bounded_instructions(
     original: &CompiledInstructionEnvelope,
+    tool_schema_set: &aura_tool_contract::ToolSchemaSetSnapshotV1,
     items: &[LogicalConversationItem],
     retained: &BTreeSet<EventId>,
+    snapshot: &ModelExecutionSnapshot,
 ) -> CompiledInstructionEnvelope {
     let mut envelope = original.clone();
     let Some(mut replay) = envelope.task_state_replay.take() else { return envelope };
+    if !aura_model_transport::supports_task_state_replay(snapshot, &envelope, tool_schema_set) {
+        return envelope;
+    }
     let Some(state) = envelope.ordered_blocks.last() else { return envelope };
     let retained_updates =
         replay.updates.iter().take_while(|update| retained.contains(&update.after)).count();
@@ -117,12 +124,17 @@ fn measure(prefix: &RequestPrefix, snapshot: &ModelExecutionSnapshot) -> anyhow:
         Ok(())
     };
     for block in &prefix.instruction_envelope.ordered_blocks {
+        if block.kind == aura_model_domain::LogicalInstructionKind::TaskState
+            && prefix.instruction_envelope.task_state_replay.is_some()
+        {
+            continue;
+        }
         push(block.content.clone(), BudgetTextKind::Text)?;
     }
     if let Some(replay) = &prefix.instruction_envelope.task_state_replay {
-        // The last replay entry is the current state already counted in the envelope.
-        for state in replay.messages().take(replay.updates.len()) {
-            push(state.to_owned(), BudgetTextKind::Text)?;
+        push(replay.leading.clone(), BudgetTextKind::Text)?;
+        for update in aura_model_transport::checkpoint_updates(Some(snapshot), replay).iter() {
+            push(update.content.clone(), BudgetTextKind::Text)?;
         }
     }
     let tools = ProviderTools::compile(&prefix.tool_schema_set, snapshot.api_format)?;

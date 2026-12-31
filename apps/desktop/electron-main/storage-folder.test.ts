@@ -126,6 +126,11 @@ test('closing for the move restarts only when a launcher started Aura; the rest 
   expect(requestAgent).not.toHaveBeenCalled();
   for (const [route, params] of [
     ['storage.overview', {}],
+    ['storage.checkpoints.list', { view: { scope: 'projects' }, offset: 0 }],
+    [
+      'storage.checkpoints.apply',
+      { expected_revision: 'b'.repeat(64), change: { action: 'clean' } },
+    ],
     ['storage.check', { folder: 'D:/AuraData' }],
     ['storage.move.request', { folder: null }],
     ['storage.move.withdraw', {}],

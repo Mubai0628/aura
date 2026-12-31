@@ -20,6 +20,7 @@ use std::{
 pub type SelectedEmbedding = (Arc<dyn EmbeddingSource>, HybridProfile);
 type Selection = dyn Fn() -> Result<Option<SelectedEmbedding>, EmbeddingError> + Send + Sync;
 type ProjectResumer = dyn Fn() -> bool + Send + Sync;
+type CanvasWorker = dyn Fn(usize) -> bool + Send + Sync;
 
 // Idle poll observes external deletion. Work with more notes yields to queries between rounds.
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -30,7 +31,8 @@ pub struct SemanticEngine {
     pub(super) scheduler: EmbeddingScheduler,
     registered: Mutex<BTreeMap<String, Weak<Vault>>>,
     project_resumer: Mutex<Option<Arc<ProjectResumer>>>,
-    canvas_worker: Mutex<Option<Arc<ProjectResumer>>>,
+    canvas_worker: Mutex<Option<Arc<CanvasWorker>>>,
+    input_until: Mutex<Option<Instant>>,
     started: AtomicBool,
     runner: OnceLock<Thread>,
     manual: bool,
@@ -118,6 +120,7 @@ impl SemanticEngine {
             registered: Mutex::default(),
             project_resumer: Mutex::default(),
             canvas_worker: Mutex::default(),
+            input_until: Mutex::default(),
             started: AtomicBool::default(),
             runner: OnceLock::new(),
             manual,
@@ -155,7 +158,10 @@ impl SemanticEngine {
         self.wake();
     }
 
-    pub(crate) fn set_canvas_worker(&self, advance: impl Fn() -> bool + Send + Sync + 'static) {
+    pub(crate) fn set_canvas_worker(
+        &self,
+        advance: impl Fn(usize) -> bool + Send + Sync + 'static,
+    ) {
         *self.canvas_worker.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(advance));
         self.wake();
     }
@@ -208,7 +214,19 @@ impl SemanticEngine {
                 let mut cursor = 0;
                 while let Some(engine) = weak.upgrade() {
                     let _ = engine.runner.set(thread::current());
-                    let wait = match pace.next(Instant::now(), || host.sample()) {
+                    let now = Instant::now();
+                    let active = engine
+                        .input_until
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .is_some_and(|until| until > now);
+                    if active {
+                        pace.interacting();
+                    }
+                    let wait = match pace.next(now, || {
+                        let pressure = host.sample();
+                        if active { pressure.max(pacing::Pressure::Elevated) } else { pressure }
+                    }) {
                         Ok(budget) => {
                             let pending = engine.tick(budget, &mut cursor);
                             pace.after_work(Instant::now(), pending)
@@ -228,6 +246,13 @@ impl SemanticEngine {
         }
     }
 
+    pub(crate) fn canvas_input(&self) {
+        // Cover the interval to the next active pull, even if a release packet is lost.
+        *self.input_until.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Instant::now() + Duration::from_millis(650));
+        self.wake();
+    }
+
     pub(crate) fn wake(&self) {
         if let Some(thread) = self.runner.get() {
             thread.unpark();
@@ -236,10 +261,9 @@ impl SemanticEngine {
 
     fn tick(&self, budget: Budget, cursor: &mut usize) -> bool {
         let selected = self.selected();
-        let canvas = self.canvas_worker.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let graph_pending = canvas.is_some_and(|advance| advance());
         if matches!(selected, Ok(None)) {
-            return graph_pending;
+            let canvas = self.canvas_worker.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            return canvas.is_some_and(|advance| advance(budget.notes));
         }
         let mut more = if matches!(selected, Ok(Some(_))) {
             let resume = self.project_resumer.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -252,7 +276,6 @@ impl SemanticEngine {
             registered.retain(|_, weak| weak.strong_count() > 0);
             registered.values().filter_map(Weak::upgrade).collect::<Vec<_>>()
         };
-        more |= graph_pending;
         // Stop between vaults when the slice expires. Rotate the starting
         // point so a long global backfill cannot starve the last project.
         for index in 0..vaults.len() {
@@ -293,7 +316,9 @@ impl SemanticEngine {
                 }
             }
         }
-        more
+        let canvas = self.canvas_worker.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let graph_pending = canvas.is_some_and(|advance| advance(budget.notes));
+        more | graph_pending
     }
 
     /// Reconcile using the same batched worker path without waiting for its next sweep.
@@ -306,6 +331,27 @@ impl SemanticEngine {
 }
 
 impl Vault {
+    pub(crate) fn hydrate_vectors_if_current(&self) {
+        if let Some(vectors) = self.semantic.get()
+            && let Ok(Some((source, _))) = vectors.engine.selected()
+        {
+            let _ = vectors.try_hydrate_readonly(self, source.as_ref());
+        }
+    }
+
+    pub(crate) fn rebind_vectors_for_metadata_edit(
+        &self,
+        path: &str,
+        old_hash: &str,
+        new_hash: &str,
+        before_recall_rev: Option<u64>,
+    ) {
+        if let Some(vectors) = self.semantic.get() {
+            vectors.rebind_note_revision(self, path, old_hash, new_hash, before_recall_rev);
+            vectors.engine.wake();
+        }
+    }
+
     pub fn vector_path(&self) -> PathBuf {
         self.cache.with_extension("vectors.db")
     }
@@ -400,6 +446,58 @@ impl State {
 }
 
 impl VaultVectors {
+    pub(crate) fn rebind_note_revision(
+        &self,
+        vault: &Vault,
+        path: &str,
+        old_hash: &str,
+        new_hash: &str,
+        before_recall_rev: Option<u64>,
+    ) {
+        if !self.path.is_file() {
+            return;
+        }
+        let Ok(plan) = self.reconcile.try_lock() else {
+            return;
+        };
+        let Ok(Some((source, _))) = self.engine.selected() else {
+            return;
+        };
+        let space = source.space().id();
+        let Ok(mut db) =
+            super::store::VectorStore::open(&self.path, vault.identity(), &space.to_string())
+        else {
+            return;
+        };
+        if !matches!(db.rebind_note_revision(path, old_hash, new_hash), Ok(true)) {
+            return;
+        }
+        drop(db);
+        let file = FileRevision::read(&self.path);
+        let after_recall_rev = Some(vault.recall_revision_blocking());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.reset {
+            return;
+        }
+        if state.vectors.as_ref().is_some_and(|m| m.space == *space) {
+            state.commit_revision = state.commit_revision.wrapping_add(1);
+            let next_revision = state.commit_revision;
+            if let Some(snapshot) = state.vectors.as_mut() {
+                Arc::make_mut(&mut snapshot.matrix).rebind_revision(path, old_hash, new_hash);
+                snapshot.revision = next_revision;
+                if let Some(file) = file {
+                    snapshot.file = file;
+                }
+            }
+            if plan.is_none()
+                && let (Some(before), Some(after)) = (before_recall_rev, after_recall_rev)
+                && state.complete.as_ref() == Some(&(space.clone(), before))
+            {
+                state.complete = Some((space.clone(), after));
+            }
+        }
+    }
+
     pub fn ready(&self, vault: &Vault, space: &ContentHash) -> Result<u32, EmbeddingError> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.current(vault, &self.path, space) {

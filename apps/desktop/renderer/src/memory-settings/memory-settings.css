@@ -8,26 +8,61 @@
   overflow-wrap: anywhere;
 }
 
+.memory-import-wait,
+.memory-import-common {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.memory-import-common {
+  margin-inline-start: 0.4em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .memory-import-wait,
+  .memory-import-common {
+    animation: import-note-in 140ms ease-out both;
+  }
+
+  .memory-import-wait {
+    animation-delay: 100ms;
+  }
+
+  @keyframes import-note-in {
+    from {
+      opacity: 0;
+      transform: translateY(2px);
+    }
+  }
+}
+
 .memory-import-candidates {
+  min-width: 0;
   max-block-size: 18rem;
   margin: 8px 0;
   padding: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   border-top: 1px solid var(--line);
   list-style: none;
 }
 
 .memory-import-candidates li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
   min-height: 27px;
+  padding: 4px 0;
   border-bottom: 1px solid var(--line-soft);
 }
 
 .memory-import-candidates label {
   display: flex;
-  flex: 1;
+  flex: 1 0 min(12rem, 100%);
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -36,7 +71,8 @@
 
 .memory-import-candidates small {
   flex: none;
-  max-width: 45%;
+  max-width: min(20rem, 100%);
+  overflow-wrap: anywhere;
   color: var(--quiet);
   font-size: 12px;
 }
@@ -84,4 +120,74 @@
 .memory-note-fields dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.memory-import-mode-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 6px 0 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.memory-import-mode-picker > p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.memory-import-mode-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.memory-import-mode-card {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.memory-import-mode-card small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.memory-import-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.memory-import-fallback span {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memory-import-mode-badge {
+  display: inline-block;
+  margin-inline-end: 6px;
+  font-size: 12px;
+  color: var(--muted);
 }

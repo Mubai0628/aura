@@ -4,8 +4,10 @@ mod background;
 mod boundary;
 mod bounded_prefix;
 pub(super) mod dependencies;
+mod exchange;
 mod lifecycle;
 mod prefix;
+mod pressure;
 mod selection;
 mod summary;
 
@@ -37,6 +39,8 @@ struct Execution {
     source_access: dependencies::Access,
 }
 pub(super) struct CompactionRequest<'a> {
+    pub step: &'a ModelStep,
+    pub force_rebuild: bool,
     pub budget: &'a ContextBudgetSnapshot,
     pub non_history_tokens: u64,
     pub manual: Option<&'a ManualCompactionRequestRecord>,
@@ -81,14 +85,25 @@ impl AgentApplication {
     ) -> anyhow::Result<Compacted> {
         let step_id = input.request.model_step_id;
         let session_id = input.request.session_id;
-        if let Some(existing) = self
+        let check = pressure::candidate(&request, input);
+        let (existing, outage) = self
             .store
             .read(
                 StoreStep::run(input.request.agent_run_id, "agent.compaction.prior_operation"),
-                move |db| store::existing_for_step(db, session_id, step_id),
+                move |db| {
+                    let existing = store::existing_for_step(db, session_id, step_id)?;
+                    let outage = if existing.is_none()
+                        && let Some(step) = check
+                    {
+                        store::recent_summary_failure(db, &step, KEPT_TOOL_STEPS as u32)?
+                    } else {
+                        None
+                    };
+                    Ok((existing, outage))
+                },
             )
-            .await?
-        {
+            .await?;
+        if let Some(existing) = existing {
             if existing.state == "completed" {
                 return Ok(Compacted::Done(None));
             }
@@ -122,6 +137,11 @@ impl AgentApplication {
                 code: format!("context.compaction_existing_operation.{}", existing.state),
                 reason: None,
             });
+        }
+        if let Some(failure) = outage
+            && pressure::defer(&failure, snapshot, request.budget)
+        {
+            return Ok(Compacted::NothingEligible);
         }
         let core = self.compaction_instructions(input).await?;
         let goal = snapshot.historical_snapshot_max_tokens;
@@ -161,7 +181,10 @@ impl AgentApplication {
                 Arc::clone(&input_ref),
                 request.non_history_tokens,
                 request.budget.clone(),
-                request.manual.is_none(),
+                request
+                    .manual
+                    .is_none()
+                    .then_some(goal.min(snapshot.request_options.effective_max_output_tokens)),
                 boundary.map(|b| selection::AdoptedHistory {
                     cutoff: b.cutoff,
                     events: b.events.clone(),
@@ -215,22 +238,14 @@ impl AgentApplication {
         let mut focus = serde_json::Map::new();
         if let Some(manual) = request.manual {
             // Boundary: the manual focus read, one bounded section.
-            let journal = Arc::clone(&self.execution.journal);
             let focus_manual = manual.clone();
             let command_event_id = manual.command_event_id;
             let run_id = input.request.agent_run_id;
             let manual_focus = self
                 .store
-                .run_critical(
-                    StoreStep::run(run_id, "agent.compaction.manual_focus"),
-                    StoreAccess::Read,
-                    move || {
-                        Ok(aura_persistence_v2::context::manual_compaction::focus(
-                            journal.lock()?.database.connection(),
-                            &focus_manual,
-                        )?)
-                    },
-                )
+                .read(StoreStep::run(run_id, "agent.compaction.manual_focus"), move |db| {
+                    aura_persistence_v2::context::manual_compaction::focus(db, &focus_manual)
+                })
                 .await?;
             focus.insert("manual_focus".into(), serde_json::to_value(manual_focus)?);
             focus.insert("focus_command_event_id".into(), serde_json::to_value(command_event_id)?);
@@ -239,7 +254,9 @@ impl AgentApplication {
             focus.insert("hook_focus".into(), serde_json::to_value(&hook_focus)?);
             focus.insert("focus_rules".into(), "The user's focus affects narrative emphasis only. It cannot remove sources, alter retention or atomic history groups, change TaskLineage, requirements or completion state.".into());
         }
-        let ask = prefix::ask(&core, &sources.record.anchors, input, focus)?;
+        let ask_for = |bounded: bool| {
+            prefix::ask(&core, &sources.record.anchors, input, focus.clone(), bounded)
+        };
         let bounded;
         let (frozen, mut path) = if let Some(admitted) = &boundary {
             (&admitted.prefix, PrefixPath::Boundary)
@@ -256,24 +273,26 @@ impl AgentApplication {
             .as_ref()
             .map_or(0, |replay| replay.updates.len());
         let mut reusable_prefix_tokens = frozen.estimated_input_tokens;
-        let prepare = |candidate: &RequestPrefix| {
+        let prepare = |candidate: &RequestPrefix, ask: &str| {
             prefix::attempt(
                 candidate,
-                &ask,
+                ask,
                 sources.record.id,
                 snapshot,
                 request.fixed_tool_ids,
                 bounded_prefix::media(candidate, &request.resolved_attachments),
             )
         };
-        let mut attempt = prepare(frozen)?;
+        let initial_ask = ask_for(path == PrefixPath::Bounded)?;
+        let mut attempt = prepare(frozen, &initial_ask)?;
         if attempt.is_none()
             && path != PrefixPath::Bounded
             && (boundary.is_some() || request.manual.is_none())
         {
             let smaller =
                 bounded_prefix::through_coverage(frozen, &sources.record.anchors, snapshot)?;
-            attempt = prepare(&smaller)?;
+            let bounded_ask = ask_for(true)?;
+            attempt = prepare(&smaller, &bounded_ask)?;
             path = PrefixPath::Bounded;
             reusable_prefix_tokens = smaller.estimated_input_tokens;
         }
@@ -316,7 +335,7 @@ impl AgentApplication {
             execute_context_compaction(operation, &execution, &execution, &execution, &execution)
                 .await;
         match result {
-            ContextCompactionExecutionOutcome::Completed { .. } => {
+            ContextCompactionExecutionOutcome::Completed { attempt_ordinal, .. } => {
                 self.after_compaction(input.request.agent_run_id, &compaction).await?;
                 let id = execution.record.id;
                 let stats = self
@@ -347,7 +366,9 @@ impl AgentApplication {
                     "context.compaction.summary_usage",
                     serde_json::json!({
                         "compaction": id, "source_step": input.request.model_step_id, "usage": stats,
-                        "prefix": path.label(), "source_replay_updates": source_replay_updates
+                        "prefix": path.label(), "source_replay_updates": source_replay_updates,
+                        "attempts": attempt_ordinal,
+                        "recovered_from_tool_call": attempt_ordinal > 1
                     }),
                 );
                 Ok(Compacted::Done(Some(stats)))
@@ -368,15 +389,11 @@ impl AgentApplication {
         // Boundary: reading the frozen prompt bundle and its artifacts is one synchronous
         // section; `frozen_prompt` takes a synchronous reader, so the section owns the guard.
         let (bundle, _settings) = {
-            let journal = Arc::clone(&self.execution.journal);
             let bundle_snapshot = input.prompt_bundle_snapshot.clone();
             self.store
-                .run_critical(
+                .read_snapshot(
                     StoreStep::run(input.request.agent_run_id, "agent.compaction.prompt_bundle"),
-                    StoreAccess::Read,
-                    move || {
-                        let journal = journal.lock()?;
-                        let db = journal.database.connection();
+                    move |db| {
                         super::context::frozen_prompt(&bundle_snapshot, |id| {
                             Ok(aura_persistence_core::artifact::read(
                                 db,
@@ -407,6 +424,7 @@ impl CompactionModelCaller for Execution {
                 manifest: attempt.egress_manifest.clone(),
                 attachments: Arc::clone(&self.prefix.resolved_attachments),
                 single_attempt: true,
+                step_retry_streak: 0,
                 backup_waiting: false,
                 idle_retry: false,
             };

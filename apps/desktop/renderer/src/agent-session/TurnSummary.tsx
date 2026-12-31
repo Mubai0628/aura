@@ -13,14 +13,28 @@ export function TurnSummary({ item }: { item: AgentTurnView }) {
   const duration = turnDuration(item);
   const goal = item.goal;
   if (!duration && !goal) return null;
+  const phase = goal ? goalPhase(goal, false, false) : undefined;
   return (
     <p className="agent-turn-summary">
-      {goal ? (
+      {goal && phase ? (
         <span className="agent-turn-goal" role="status">
-          Goal {GOAL_WORDS[goalPhase(goal, false, false)]} · Token {amount(goal.consumed_tokens)} /{' '}
-          {goal.budget.max_tokens == null ? '未设预算' : amount(goal.budget.max_tokens)} · 模型步数{' '}
-          {goal.consumed_turns} / {goal.budget.max_turns ?? '未设预算'}
-          {goal.latest_check_model_step ? ' · 已检查进度' : ''}
+          <span className={`agent-turn-goal-chip is-${phase}`}>Goal {GOAL_WORDS[phase]}</span>
+          <span className="agent-turn-goal-chip">
+            Token{' '}
+            <span className="agent-turn-goal-value">
+              {amount(goal.consumed_tokens)} /{' '}
+              {goal.budget.max_tokens == null ? '未设预算' : amount(goal.budget.max_tokens)}
+            </span>
+          </span>
+          <span className="agent-turn-goal-chip">
+            模型步数{' '}
+            <span className="agent-turn-goal-value">
+              {goal.consumed_turns} / {goal.budget.max_turns ?? '未设预算'}
+            </span>
+          </span>
+          {goal.latest_check_model_step ? (
+            <span className="agent-turn-goal-chip">已检查进度</span>
+          ) : null}
         </span>
       ) : null}
       {duration && Number.isFinite(Date.parse(item.turn.updated_at)) ? (

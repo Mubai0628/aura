@@ -7,7 +7,7 @@ use super::*;
 use aura_agent_domain::AgentStartRequest;
 use aura_domain_common::CommandInvocationId;
 
-const PNG_BASE64: &str = "iVBORw0KGgoAAAAN";
+use super::l13_2_attachments::PNG_BASE64;
 
 /// The refusal a route gave, as text; a route that answered is a failed test.
 async fn refused(runtime: &crate::RuntimeState, method: &str, params: Value) -> String {

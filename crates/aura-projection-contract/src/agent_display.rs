@@ -59,6 +59,10 @@ pub struct AgentAssistantView {
     /// parts are already done. Absent once the compaction ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_compacting: Option<AgentContextCompactingView>,
+    /// Automatic compaction before this step did not produce a new summary, so Aura
+    /// continued with the existing context. Absent when compaction succeeded or did not run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_compaction_failed: Option<AgentContextCompactionFailedView>,
     /// While the step runs, when the last compaction part before its request ended: a step that
     /// has written nothing since has been waiting on the model from then, not from its start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,6 +105,14 @@ pub struct AgentContextCompactingView {
     pub since: UtcTimestamp,
     /// The parts of this compaction already done, when it is done in parts.
     pub finished_parts: u32,
+}
+
+/// A non-blocking automatic compaction failure before a step that proceeded with existing context.
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AgentContextCompactionFailedView {
+    pub code: String,
+    pub at: UtcTimestamp,
 }
 
 /// A compaction just before a step: who asked for it and how much recent history stayed as it was.
@@ -150,9 +162,78 @@ pub struct AgentToolInputView {
 #[serde(deny_unknown_fields)]
 pub struct AgentPeerInputView {
     pub delivery_id: EventId,
+    /// Whether a cancelled run was stopped by the receiving user. Absent for non-cancellations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_stopped: Option<bool>,
     pub source_session_id: SessionId,
     pub source_session_title: Option<String>,
     pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTurnMemoryOrganizationState {
+    Running,
+    Completed,
+    Skipped,
+    Failed,
+    Interrupted,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTurnMemoryOrganizationAction {
+    Created,
+    Updated,
+    Superseded,
+    Conflicted,
+    Event,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTurnMemoryOrganizationItem {
+    pub action: AgentTurnMemoryOrganizationAction,
+    pub scope: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    pub summary: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AgentTurnMemoryOrganizationView {
+    pub state: AgentTurnMemoryOrganizationState,
+    pub created: u32,
+    pub updated: u32,
+    pub events: u32,
+    pub ignored: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<AgentTurnMemoryOrganizationItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub updated_at: UtcTimestamp,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentModelRetryPhase {
+    Waiting,
+    Connecting,
+}
+
+/// In-memory retry state while a running turn waits to retry or reconnect to the model.
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AgentModelRetryingView {
+    pub phase: AgentModelRetryPhase,
+    pub attempt: u32,
+    pub max_attempts: u32,
+    pub reason: String,
+    pub since: UtcTimestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_until: Option<UtcTimestamp>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
@@ -187,6 +268,12 @@ pub struct AgentTurnView {
     /// Set when Aura sent this turn's "继续" by itself after Core restarted, and why.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_continued: Option<AgentAutoContinuedView>,
+    /// End-of-turn background memory organization status and applied items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_organization: Option<AgentTurnMemoryOrganizationView>,
+    /// In-memory live retry state while a running turn waits to retry or reconnect to the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_retrying: Option<AgentModelRetryingView>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
@@ -207,4 +294,10 @@ pub struct AgentSessionProjection {
     /// Set while a branch's older turns are still being carried.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_copying: Option<AgentBranchCopyingView>,
+    /// Session-scoped Working Task Briefs (active and archived) when any exist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_brief: Option<aura_agent_domain::AgentTaskBriefSessionView>,
+    /// Chronological archive and reopen boundary markers for the conversation timeline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_boundaries: Vec<aura_agent_domain::AgentTaskBoundaryView>,
 }

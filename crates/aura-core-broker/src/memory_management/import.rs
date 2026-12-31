@@ -21,11 +21,18 @@ pub(super) fn run(
                 .filter(|project| project.online_root.is_some())
                 .map(|project| MemoryImportProject { workspace_id: project.id, name: project.name })
                 .collect();
-            return Ok(serde_json::to_value(MemoryImportProjects { projects })?);
+            return Ok(serde_json::to_value(MemoryImportProjects {
+                projects,
+                default_model: None,
+            })?);
         }
         "memory.import.prepare" => {
             let input: MemoryImportPrepare = decode(params)?;
             memory.prepare_import(vault(&input.vault)?.as_ref(), &input)?
+        }
+        "memory.import.switch_mode" => {
+            let input: MemoryImportSwitchMode = decode(params)?;
+            memory.switch_import_mode(vault(&input.vault)?.as_ref(), &input)?
         }
         "memory.import.get" => {
             let input: MemoryImportQuery = decode(params)?;
@@ -39,7 +46,11 @@ pub(super) fn run(
             let input: MemoryImportTaskRequest = decode(params)?;
             let vault = vault(&input.vault)?;
             if method == "memory.import.advance" {
-                memory.advance_import(&vault, input.task_id)?
+                if let Some(after) = input.scan_after {
+                    memory.scan_import(&vault, input.task_id, after)?
+                } else {
+                    memory.advance_import(&vault, input.task_id)?
+                }
             } else {
                 vault.cancel_import(input.task_id)?
             }

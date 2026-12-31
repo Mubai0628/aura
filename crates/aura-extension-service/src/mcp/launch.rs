@@ -167,15 +167,25 @@ pub(crate) fn stdio_plan(
     let working_directory =
         working_directory.as_ref().map(PathBuf::from).unwrap_or_else(|| scratch.to_path_buf());
     if matches!(program_extension(&program).as_deref(), Some("cmd" | "bat")) {
+        // Sweep stale wrappers from earlier launches; ignore any still held by a running session.
+        if let Ok(entries) = std::fs::read_dir(scratch) {
+            for entry in entries.filter_map(Result::ok) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with("launch-") && name.ends_with(".cmd") {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
         // CMD takes no arguments after a script: the call line is Core-written, with every
         // argument quoted; `"`, `%` and line breaks were refused when the server was checked.
-        let script = scratch.join("launch.cmd");
+        let script =
+            scratch.join(format!("launch-{}.cmd", aura_domain_common::CorrelationId::new()));
         let mut line = format!("@call {}", quoted(&resolved.path));
         for argument in arguments {
             line.push(' ');
             line.push_str(&quoted(argument));
         }
-        std::fs::write(&script, format!("{line}\r\n"))?;
+        std::fs::write(&script, format!("@echo off\r\n@chcp 65001 >nul\r\n{line}\r\n"))?;
         let cmd = aura_backend_windows_user::file_binding::capture_trusted_system_cmd()?;
         return Ok(StdioPlan {
             image: cmd,
@@ -196,4 +206,62 @@ pub(crate) fn stdio_plan(
         limits,
         _held: Box::new(held),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_mcp::McpServerConfig;
+
+    #[test]
+    fn cmd_wrappers_enable_utf8_and_use_unique_filenames() {
+        let temp = tempfile::tempdir().expect("temp");
+        let script = temp.path().join("server.cmd");
+        std::fs::write(&script, "@echo off\r\n").expect("cmd");
+        let checked = check(
+            &McpServerConfig {
+                id: "demo".into(),
+                display_name: "Demo".into(),
+                transport: McpTransport::Stdio {
+                    command: script.display().to_string(),
+                    arguments: vec!["--label".into(), "中文参数".into()],
+                    working_directory: None,
+                    environment: vec![],
+                    secret_environment: vec![],
+                },
+                enabled: false,
+                trusted_fingerprint: None,
+                startup_timeout_ms: 5_000,
+                call_timeout_ms: 5_000,
+                available_for_subagents: false,
+            },
+            &HashCache::default(),
+        );
+        let resolved = checked.resolved.expect("resolved");
+        let server = McpServerConfig {
+            id: "demo".into(),
+            display_name: "Demo".into(),
+            transport: McpTransport::Stdio {
+                command: script.display().to_string(),
+                arguments: vec!["--label".into(), "中文参数".into()],
+                working_directory: None,
+                environment: vec![],
+                secret_environment: vec![],
+            },
+            enabled: true,
+            trusted_fingerprint: checked.fingerprint,
+            startup_timeout_ms: 5_000,
+            call_timeout_ms: 5_000,
+            available_for_subagents: false,
+        };
+        let scratch = temp.path().join("scratch");
+        let first = stdio_plan(&server, &resolved, &scratch, &[], None).expect("first plan");
+        let first_path = first.cmd_script.expect("cmd script");
+        let first_text = std::fs::read_to_string(&first_path).expect("read");
+        assert!(first_text.contains("@chcp 65001 >nul"), "{first_text}");
+        assert!(first_text.contains("\"中文参数\""), "{first_text}");
+        let second = stdio_plan(&server, &resolved, &scratch, &[], None).expect("second plan");
+        let second_path = second.cmd_script.expect("cmd script");
+        assert_ne!(first_path, second_path);
+    }
 }

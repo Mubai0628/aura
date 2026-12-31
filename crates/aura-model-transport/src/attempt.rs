@@ -14,9 +14,9 @@ use crate::{
     TransportHttpBody, TransportStore, TransportTimeoutKind,
     engine::AttemptTerminal,
     failure::{
-        adapter_failure, cancelled_failure, finalize_writer, header, protocol_failure,
-        provider_request_id, reasoning_loop_failure, send_envelope, set_attempt_state,
-        timeout_failure, transport_error_failure, wait_optional_deadline,
+        adapter_failure, cancelled_failure, finalize_writer, header, leaked_tool_markup_failure,
+        protocol_failure, provider_request_id, reasoning_loop_failure, send_envelope,
+        set_attempt_state, timeout_failure, transport_error_failure, wait_optional_deadline,
     },
 };
 
@@ -27,6 +27,7 @@ pub(crate) struct AttemptExecution<'a> {
     pub adapter: &'a dyn ModelProtocolDecoder,
     pub attempt_id: TransportAttemptId,
     pub client_request_id: NetworkRequestId,
+    pub fresh_connection: bool,
     pub cancellation: &'a ModelCancellationToken,
     pub events: &'a TransportEventChannel,
     pub attempt: &'a mut TransportAttemptRecord,
@@ -55,6 +56,7 @@ where
             adapter,
             attempt_id,
             client_request_id,
+            fresh_connection,
             cancellation,
             events,
             attempt,
@@ -70,7 +72,13 @@ where
         // model starts is still waiting for its first event.
         let first_event_deadline =
             Instant::now() + Duration::from_millis(endpoint_timeouts.first_event_ms);
-        let open = self.network.open(snapshot, request_plan, attempt_id, client_request_id);
+        let open = self.network.open(
+            snapshot,
+            request_plan,
+            attempt_id,
+            client_request_id,
+            fresh_connection,
+        );
         tokio::pin!(open);
         let response = tokio::select! {
             () = cancellation.cancelled() => {
@@ -178,6 +186,9 @@ where
         let mut sequence = 0_u64;
         let mut pending_terminal = None;
         let mut reasoning = crate::reasoning_loop::ReasoningLoopGuard::default();
+        let tools_exposed = !request_plan.request_evidence.tool_name_bindings.is_empty();
+        let mut leaked_markup =
+            crate::leaked_tool_markup::LeakedToolMarkupGuard::new(tools_exposed);
         loop {
             let phase_deadline = stream_idle_deadline.unwrap_or(first_event_deadline);
             let chunk = tokio::select! {
@@ -272,6 +283,15 @@ where
                     }
                 };
                 let looped = reasoning.observe(&decoded);
+                let (decoded, leaked) = leaked_markup.filter(decoded);
+                if leaked {
+                    abort_writer(raw_writer.take())?;
+                    return Ok(AttemptTerminal::Failed {
+                        failure: leaked_tool_markup_failure(attempt_id),
+                        emitted_valid_event,
+                        next_sequence: sequence,
+                    });
+                }
                 if let Err(error) = emit_events(EmitEventsRequest {
                     store: &self.store,
                     channel: events,
@@ -338,6 +358,15 @@ where
                     });
                 }
             };
+            let (decoded, leaked) = leaked_markup.filter(decoded);
+            if leaked {
+                abort_writer(raw_writer.take())?;
+                return Ok(AttemptTerminal::Failed {
+                    failure: leaked_tool_markup_failure(attempt_id),
+                    emitted_valid_event,
+                    next_sequence: sequence,
+                });
+            }
             if let Err(error) = emit_events(EmitEventsRequest {
                 store: &self.store,
                 channel: events,
@@ -365,6 +394,17 @@ where
         }
         match decoder.finish() {
             Ok(mut output) => {
+                if crate::leaked_tool_markup::LeakedToolMarkupGuard::check_output(
+                    &output,
+                    tools_exposed,
+                ) {
+                    abort_writer(raw_writer.take())?;
+                    return Ok(AttemptTerminal::Failed {
+                        failure: leaked_tool_markup_failure(attempt_id),
+                        emitted_valid_event,
+                        next_sequence: sequence,
+                    });
+                }
                 if let Err(error) = derive_provider_tool_call_protocol_bindings(
                     snapshot,
                     &request_plan.request_evidence,

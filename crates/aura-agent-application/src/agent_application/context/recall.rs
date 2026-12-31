@@ -9,8 +9,8 @@ use aura_core_base::append_core_log;
 use aura_memory::{
     MemoryError, MemoryScope, MemorySearch, MemoryWorkspace, Vault,
     recall::{
-        ASSOCIATION_MAX_CANDIDATES, ASSOCIATION_RECENT_ROUNDS, CachedRecall, RecallFailure,
-        RecallHit, RecallPartners, RecallResult,
+        ASSOCIATION_MAX_CANDIDATES, ASSOCIATION_RECENT_ROUNDS, ActivePreferenceRule, CachedRecall,
+        RecallFailure, RecallHit, RecallPartners, RecallResult,
     },
     semantic::{VectorCacheRevision, vector_cache_revision},
 };
@@ -64,6 +64,8 @@ struct Key {
     session: SessionId,
     input: Option<EventId>,
     query: String,
+    focus: aura_memory::recall::DeliveryFocus,
+    has_command_or_failure: bool,
     access: RecallAccess,
     revisions: Revisions,
 }
@@ -77,13 +79,16 @@ struct Revisions {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::agent_application::context) struct RecallAccess {
     pub notes: bool,
+    pub manual: bool,
     pub global: bool,
 }
 
 #[derive(Clone, Default)]
 struct Sources {
+    delivery_check: bool,
     historic: Vec<RecallHistoryHit>,
     memory: Vec<RecallHit>,
+    preferences: Vec<ActivePreferenceRule>,
     partners: Vec<RecallPartners>,
     numbers: Vec<String>,
 }
@@ -140,7 +145,8 @@ impl AgentApplication {
         }
         let (event, latest) =
             latest_input(input).map_or((None, None), |(event, words)| (Some(event), Some(words)));
-        let query = self.contextual_query(turn, input, state, latest.as_deref()).await;
+        let (query, focus, has_command_or_failure) =
+            self.contextual_query(turn, input, state, latest.as_deref()).await;
         if query.is_empty() {
             return None;
         }
@@ -154,9 +160,16 @@ impl AgentApplication {
             OpenedVaults::default()
         };
         let OpenedVaults { vaults, mut failures } = opened;
-        let key = (failures.is_empty()).then(|| revisions(&vaults)).flatten().map(|revisions| {
-            Key { session: turn.session_id, input: event, query: query.clone(), access, revisions }
-        });
+        let key =
+            (failures.is_empty()).then(|| revisions(&vaults)).flatten().map(|revisions| Key {
+                session: turn.session_id,
+                input: event,
+                query: query.clone(),
+                focus,
+                has_command_or_failure,
+                access,
+                revisions,
+            });
         let cached = key.as_ref().and_then(|key| self.recall_cache.get(key));
         let (historic, history_failed) = if let Some(cached) = &cached {
             (cached.historic.clone(), false)
@@ -183,13 +196,14 @@ impl AgentApplication {
             }
         };
         let checked = vaults.iter().map(|vault| vault.scope().scope()).collect::<Vec<_>>();
-        let (result, after, ranked) = if access.notes {
+        let (result, after, ranked, preferences) = if access.notes {
             let aliases = historic
                 .iter()
                 .take(2)
                 .flat_map(|hit| hit.aliases.iter().cloned())
                 .collect::<Vec<_>>();
             let cached_revision = key.as_ref().map(|key| key.revisions.vectors.clone());
+            let cached_prefs = cached.as_ref().map(|row| row.preferences.clone());
             let execution = Arc::clone(&self.execution);
             match tokio::task::spawn_blocking(move || {
                 let request = MemorySearch {
@@ -201,7 +215,9 @@ impl AgentApplication {
                 let cached = cached.as_ref().zip(cached_revision.as_ref()).map(|(row, vectors)| {
                     CachedRecall { hits: &row.memory, partners: &row.partners, vectors }
                 });
-                let result = aura_memory::recall::search(&opened, &request, &aliases, cached);
+                let result = aura_memory::recall::search_for_task(
+                    &opened, &request, &aliases, cached, focus,
+                );
                 let after = revisions(&vaults);
                 let mut ranked = result.hits.clone();
                 execution.journal.memory().augment_native_recall(
@@ -210,21 +226,46 @@ impl AgentApplication {
                     &request.query,
                     &mut ranked,
                 );
-                (result, after, ranked)
+                ranked.retain(|hit| !hit.associated || focus.accepts(hit));
+                if has_command_or_failure && ranked.len() > 1 {
+                    boost_actionable_notes(&mut ranked);
+                }
+                let preferences = cached_prefs.unwrap_or_else(|| {
+                    let healthy: Vec<Arc<Vault>> = vaults
+                        .iter()
+                        .filter(|vault| {
+                            !result.failures.iter().any(|failure| {
+                                failure.scope == vault.scope().scope()
+                                    && failure
+                                        .vault_id
+                                        .as_deref()
+                                        .is_none_or(|id| id == vault.identity())
+                            })
+                        })
+                        .cloned()
+                        .collect();
+                    load_active_preferences(&healthy)
+                });
+                (result, after, ranked, preferences)
             })
             .await
             {
-                Ok((mut result, after, ranked)) => {
+                Ok((mut result, after, ranked, preferences)) => {
                     failures.append(&mut result.failures);
-                    (result, after, ranked)
+                    (result, after, ranked, preferences)
                 }
                 Err(_) => {
                     failures.extend(checked.iter().copied().map(unavailable_vault));
-                    (RecallResult { incomplete: true, ..Default::default() }, None, Vec::new())
+                    (
+                        RecallResult { incomplete: true, ..Default::default() },
+                        None,
+                        Vec::new(),
+                        Vec::new(),
+                    )
                 }
             }
         } else {
-            (RecallResult::default(), revisions(&[]), Vec::new())
+            (RecallResult::default(), revisions(&[]), Vec::new(), Vec::new())
         };
         self.execution.journal.memory().record_recall(workspace, &checked, &failures);
         if history_failed || !failures.is_empty() || result.incomplete {
@@ -242,8 +283,10 @@ impl AgentApplication {
             );
         }
         let mut sources = Sources {
+            delivery_check: access.manual && focus.needs_delivery_check() && ranked.is_empty(),
             historic,
             memory: result.hits,
+            preferences: preferences.clone(),
             partners: result.partners,
             numbers: Vec::new(),
         };
@@ -257,6 +300,19 @@ impl AgentApplication {
             self.recall_cache.store(key, sources.clone());
         }
         sources.memory = ranked;
+        let scope_key = |scope: MemoryScope| match scope {
+            MemoryScope::Project => 0u8,
+            MemoryScope::Global => 1u8,
+        };
+        let seen_notes: BTreeSet<(u8, MemoryId)> = sources
+            .memory
+            .iter()
+            .map(|hit| (scope_key(hit.note.scope), hit.note.metadata.id))
+            .collect();
+        sources.preferences = preferences
+            .into_iter()
+            .filter(|pref| !seen_notes.contains(&(scope_key(pref.scope), pref.id)))
+            .collect();
         let visible = input
             .recent_history_items
             .iter()
@@ -286,6 +342,59 @@ impl AgentApplication {
         sources.memory.truncate(ASSOCIATION_MAX_CANDIDATES - sources.historic.len());
         Some(sources)
     }
+}
+
+const MAX_ACTIVE_PREFERENCES: usize = 6;
+const MAX_PROJECT_PREFERENCES: usize = 4;
+const MAX_GLOBAL_PREFERENCES: usize = 2;
+
+fn boost_actionable_notes(hits: &mut [RecallHit]) {
+    for hit in hits.iter_mut() {
+        let cat = hit.note.metadata.category.as_str();
+        if matches!(cat, "commands" | "known-issues" | "experience") {
+            hit.note.score *= 1.15;
+        }
+    }
+    hits.sort_by(|a, b| b.note.score.total_cmp(&a.note.score));
+}
+
+fn load_active_preferences(vaults: &[Arc<Vault>]) -> Vec<ActivePreferenceRule> {
+    let mut project_prefs = Vec::new();
+    let mut global_prefs = Vec::new();
+    for vault in vaults {
+        match vault.scope().scope() {
+            MemoryScope::Project => {
+                if let Ok(rows) = vault.high_priority_preferences(MAX_ACTIVE_PREFERENCES) {
+                    project_prefs.extend(rows);
+                }
+            }
+            MemoryScope::Global => {
+                if let Ok(rows) = vault.high_priority_preferences(MAX_ACTIVE_PREFERENCES) {
+                    global_prefs.extend(rows);
+                }
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(MAX_ACTIVE_PREFERENCES);
+    let mut pi = project_prefs.into_iter();
+    let mut gi = global_prefs.into_iter();
+    for _ in 0..MAX_PROJECT_PREFERENCES {
+        if let Some(item) = pi.next() {
+            out.push(item);
+        }
+    }
+    for _ in 0..MAX_GLOBAL_PREFERENCES {
+        if let Some(item) = gi.next() {
+            out.push(item);
+        }
+    }
+    while out.len() < MAX_ACTIVE_PREFERENCES {
+        match pi.next().or_else(|| gi.next()) {
+            Some(item) => out.push(item),
+            None => break,
+        }
+    }
+    out
 }
 
 fn peer_input(input: &ContextPreparationInput) -> bool {

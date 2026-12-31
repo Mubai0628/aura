@@ -382,6 +382,7 @@
               },
               "context": {
                 "catalog_window_tokens": 1,
+                "compaction_threshold_percent": 1,
                 "historical_snapshot_max_tokens": 1,
                 "runtime_corrected_window_tokens": 1,
                 "runtime_correction_basis": {
@@ -448,7 +449,8 @@
                 "catalog_provider_id": "fixture",
                 "type": "models_dev"
               },
-              "updated_at": "2026-10-14T00:00:00Z"
+              "updated_at": "2026-10-14T00:00:00Z",
+              "upload_limit_mib_per_minute": 1
             }
           }
         },
@@ -742,6 +744,7 @@
             },
             "context": {
               "catalog_window_tokens": 1,
+              "compaction_threshold_percent": 1,
               "historical_snapshot_max_tokens": 1,
               "runtime_corrected_window_tokens": 1,
               "runtime_correction_basis": {
@@ -805,7 +808,8 @@
             "catalog_provider_id": "fixture",
             "type": "models_dev"
           },
-          "updated_at": "2026-10-14T00:00:00Z"
+          "updated_at": "2026-10-14T00:00:00Z",
+          "upload_limit_mib_per_minute": 1
         }
       },
       "projection_kind": "endpoint_detail",
@@ -1005,6 +1009,7 @@
             },
             "context": {
               "catalog_window_tokens": 1,
+              "compaction_threshold_percent": 1,
               "historical_snapshot_max_tokens": 1,
               "runtime_corrected_window_tokens": 1,
               "runtime_correction_basis": {
@@ -1068,7 +1073,8 @@
             "catalog_provider_id": "fixture",
             "type": "models_dev"
           },
-          "updated_at": "2026-10-14T00:00:00Z"
+          "updated_at": "2026-10-14T00:00:00Z",
+          "upload_limit_mib_per_minute": 1
         }
       },
       "projection_kind": "endpoint_detail",
@@ -1300,6 +1306,7 @@
           },
           "context": {
             "catalog_window_tokens": 1,
+            "compaction_threshold_percent": 1,
             "historical_snapshot_max_tokens": 1,
             "runtime_corrected_window_tokens": 1,
             "runtime_correction_basis": {
@@ -1361,7 +1368,8 @@
             "catalog_provider_id": "fixture",
             "type": "models_dev"
           },
-          "updated_at": "2026-10-14T00:00:00Z"
+          "updated_at": "2026-10-14T00:00:00Z",
+          "upload_limit_mib_per_minute": 1
         }
       },
       "projection_kind": "model_profile",
@@ -1569,6 +1577,7 @@
           },
           "context": {
             "catalog_window_tokens": 1,
+            "compaction_threshold_percent": 1,
             "historical_snapshot_max_tokens": 1,
             "runtime_corrected_window_tokens": 1,
             "runtime_correction_basis": {
@@ -1630,7 +1639,8 @@
             "catalog_provider_id": "fixture",
             "type": "models_dev"
           },
-          "updated_at": "2026-10-14T00:00:00Z"
+          "updated_at": "2026-10-14T00:00:00Z",
+          "upload_limit_mib_per_minute": 1
         }
       },
       "projection_kind": "model_profile",
@@ -1820,6 +1830,7 @@
           },
           "context": {
             "catalog_window_tokens": 1,
+            "compaction_threshold_percent": 1,
             "historical_snapshot_max_tokens": 1,
             "runtime_corrected_window_tokens": 1,
             "runtime_correction_basis": {
@@ -1881,7 +1892,8 @@
             "catalog_provider_id": "fixture",
             "type": "models_dev"
           },
-          "updated_at": "2026-10-14T00:00:00Z"
+          "updated_at": "2026-10-14T00:00:00Z",
+          "upload_limit_mib_per_minute": 1
         }
       },
       "projection_kind": "model_profile",

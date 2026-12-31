@@ -1,0 +1,108 @@
+.continuation-meter {
+  font-size: var(--note-text, 12px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.continuation-meter summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 24px;
+  list-style: none;
+}
+.continuation-meter summary::before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: rotate(-45deg);
+}
+.continuation-meter[open] > summary::before,
+.attempt-breakdown[open] > summary::before {
+  transform: translateY(-1px) rotate(45deg);
+}
+.continuation-meter summary strong {
+  margin-inline-start: auto;
+  font-size: var(--name-text, 14px);
+}
+.attempt-charts {
+  margin-top: 7px;
+  display: grid;
+  grid-template-columns: 1.45fr 1.15fr 1fr;
+  gap: 7px clamp(12px, 3cqi, 32px);
+}
+.attempt-usage {
+  display: contents;
+}
+.attempt-chart {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 6px;
+}
+.attempt-chart > div:first-child {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: var(--muted);
+}
+.attempt-chart b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.attempt-track {
+  display: flex;
+  height: 7px;
+  background: var(--line);
+}
+.attempt-track i {
+  display: block;
+}
+.meter-input {
+  background: var(--accent);
+}
+.meter-output {
+  background: var(--warning-dot);
+}
+.meter-done,
+.meter-hit {
+  background: var(--success-dot);
+}
+.meter-pending {
+  background: repeating-linear-gradient(120deg, var(--warning) 0 3px, var(--warning-soft) 3px 5px);
+}
+.attempt-incomplete {
+  grid-column: 1 / -1;
+  color: var(--warning);
+}
+.attempt-breakdown {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.attempt-breakdown section {
+  border-top: 1px solid var(--line);
+  padding-block: 8px;
+}
+@container (max-width: 540px) {
+  .attempt-charts {
+    grid-template-columns: 1fr 1fr;
+  }
+  .attempt-usage .attempt-chart:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@container (max-width: 340px) {
+  .attempt-charts {
+    grid-template-columns: 1fr;
+  }
+  .continuation-meter summary {
+    flex-wrap: wrap;
+  }
+}

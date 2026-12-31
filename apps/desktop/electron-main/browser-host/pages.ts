@@ -5,6 +5,7 @@
  * model, which then drives it as its own page. Every load passes the site policy.
  */
 import { randomUUID } from 'node:crypto';
+import type { BrowserContinuity } from './continuity.js';
 import {
   MODEL_PAGE_ID,
   type BrowserAssistState,
@@ -61,6 +62,7 @@ export interface PageViews {
 
 export interface BrowserRequest {
   webContentsId?: number | undefined;
+  method?: string;
   resourceType: string;
   url: string;
 }
@@ -96,10 +98,13 @@ const USER: PageAccess = { kind: 'user', readOnly: false, approvedHosts: [] };
 const pageKey = (sessionId: string, pageId: string) => `${sessionId}\u0000${pageId}`;
 
 export class BrowserPages {
+  continuity?: BrowserContinuity;
+
   readonly #views: PageViews;
   readonly #limit: number;
   readonly #now: () => number;
   readonly #pages = new Map<string, Page>();
+  #installerHold: AbortSignal | undefined;
   readonly #released = new ReleasedPages();
   readonly #listeners = new Set<(state: BrowserPageState) => void>();
   readonly #shown = new Set<(sessionId: string, pageId: string, bounds: BrowserBounds) => void>();
@@ -142,6 +147,61 @@ export class BrowserPages {
     return page === undefined ? this.#released.state(sessionId, pageId) : { ...page.state };
   }
 
+  async ensureRecovered(session: string, page: string, access?: PageAccess) {
+    return this.continuity?.tabs.resume(session, page, access) ?? 'live';
+  }
+
+  visible(session: string, page: string) {
+    return !this.heldForInstaller && this.#pages.get(pageKey(session, page))?.shown === true;
+  }
+
+  get heldForInstaller() {
+    return this.#installerHold !== undefined;
+  }
+
+  /** A WebContentsView lies outside the inert renderer DOM. Hide it without destroying
+   * its page, so cancelling a sealed replacement can hand it back intact. */
+  holdForInstaller(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (this.#installerHold === signal) return;
+    if (this.#installerHold) throw Error('browser.exit_pending');
+    this.#installerHold = signal;
+    signal.addEventListener(
+      'abort',
+      () => {
+        if (this.#installerHold !== signal) return;
+        this.#installerHold = undefined;
+        for (const item of this.#pages.values()) {
+          if (item.shown && !item.view.webContents.isDestroyed()) item.view.setVisible(true);
+        }
+      },
+      { once: true },
+    );
+    for (const item of this.#pages.values()) if (item.shown) item.view.setVisible(false);
+  }
+
+  markRecovered(session: string, page: string, priorHandoff: boolean, notice?: string) {
+    const target = this.#pages.get(pageKey(session, page));
+    if (!target) return;
+    if (page === MODEL_PAGE_ID) target.userHad = 'navigated';
+    this.#update(target, {
+      priorHandoff,
+      userInControl: priorHandoff,
+      ...(notice ? { notice: { kind: 'failed', text: notice } } : {}),
+    });
+  }
+
+  credentialsChanged(session: string, page: string) {
+    const target = this.#pages.get(pageKey(session, page));
+    if (target) this.#update(target, { loginRevision: (target.state.loginRevision ?? 0) + 1 });
+  }
+
+  restore(sessionId: string, pageId: string, access: PageAccess, url: string) {
+    const page = this.#open(sessionId, pageId, access, { url, byUser: true });
+    if (page) page.userNavigation = false;
+    return page?.view.webContents;
+  }
+
   /** The page, created on first use. */
   open(sessionId: string, pageId: string, access?: PageAccess, url?: string): BrowserPageState {
     const page = this.#open(
@@ -162,7 +222,7 @@ export class BrowserPages {
         other.view.setVisible(false);
       }
     page.view.setBounds(bounds);
-    page.view.setVisible(true);
+    page.view.setVisible(!this.heldForInstaller);
     page.shown = true;
     page.bounds = bounds;
     for (const listener of this.#shown) listener(sessionId, pageId, bounds);
@@ -202,6 +262,7 @@ export class BrowserPages {
   setAssist(sessionId: string, pageId: string, assist: BrowserAssistState | undefined): void {
     const page = this.#pages.get(pageKey(sessionId, pageId));
     if (page === undefined || !driven(page)) return;
+    page.documentId = randomUUID();
     this.#update(page, assist === undefined ? { assist, userInControl: false } : { assist });
   }
 
@@ -318,7 +379,12 @@ export class BrowserPages {
 
   setUserControl(sessionId: string, pageId: string, user: boolean): void {
     const page = this.#pages.get(pageKey(sessionId, pageId));
-    if (page === undefined || !driven(page)) return;
+    if (
+      page === undefined ||
+      (!driven(page) && !this.continuity?.tabs.needsHandoff(sessionId, pageId))
+    )
+      return;
+    if (user || page.state.userInControl !== user) page.documentId = randomUUID();
     if (user) {
       page.userHad = 'took_over';
       page.downloads.interrupt();
@@ -334,10 +400,15 @@ export class BrowserPages {
     const page = this.#pages.get(pageKey(sessionId, pageId));
     if (page === undefined || pageId === MODEL_PAGE_ID) return undefined;
     if (page.state.handedAs !== undefined) return page.state.handedAs;
-    const next = (this.#handedIds.get(sessionId) ?? 0) + 1;
-    this.#handedIds.set(sessionId, next);
+    const high = Math.max(
+      this.#handedIds.get(sessionId) ?? 0,
+      this.continuity?.tabs.highWater(sessionId) ?? 0,
+    );
+    const next = this.continuity?.tabs.regrant(sessionId, pageId) ?? high + 1;
+    this.#handedIds.set(sessionId, Math.max(high, next));
+    page.documentId = randomUUID();
     page.userHad = 'handed_over';
-    this.#update(page, { handedAs: `p${next}` });
+    this.#update(page, { handedAs: `p${next}`, priorHandoff: false });
     return `p${next}`;
   }
 
@@ -398,10 +469,15 @@ export class BrowserPages {
   allowRequest(request: BrowserRequest): boolean {
     const page =
       request.webContentsId === undefined ? undefined : this.#byContents(request.webContentsId);
+    if (this.continuity?.sites.paused(request.url, request.webContentsId)) return false;
     if (request.resourceType === 'mainFrame') {
-      if (page === undefined) return false;
+      if (page === undefined || this.heldForInstaller) return false;
       const verdict = navigationVerdict(this.#policy, this.#access(page), request.url);
-      if (verdict.allow) return true;
+      if (verdict.allow) {
+        this.continuity?.tabs.request(page.view.webContents, request);
+        this.continuity?.forms.request(page.view.webContents.id, request.url, request.method);
+        return true;
+      }
       page.refusals.set(request.url, refusalText(verdict));
       return false;
     }
@@ -484,6 +560,7 @@ export class BrowserPages {
       },
       update: (change) => this.#update(page, change),
     });
+    this.continuity?.created(page.state, view.webContents);
     this.#views.attach(view);
     view.setVisible(false);
     // New pages start blank for DevTools; a released page reloads its own checked address.
@@ -509,12 +586,14 @@ export class BrowserPages {
       const oldest = candidates.sort((a, b) => a.lastUsed - b.lastUsed)[0];
       if (oldest === undefined) return;
       this.#close(oldest, '为节省内存已关闭这个页面，再次打开即可');
-      this.#released.remember(oldest.state, oldest.access);
+      const resume = this.continuity?.tabs.released(oldest.state) ?? oldest.state;
+      this.#released.remember(resume, oldest.access);
     }
   }
 
   #close(page: Page, why: string | undefined): void {
     if (this.#pages.get(page.key) !== page) return;
+    this.continuity?.gone(page.state, page.view.webContents);
     this.#pages.delete(page.key);
     this.#views.detach(page.view);
     if (!page.view.webContents.isDestroyed()) page.view.webContents.close();

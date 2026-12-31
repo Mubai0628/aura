@@ -276,6 +276,7 @@ pub fn p06_prepared_tool_continuation_fixture(
             runtime_effective_window_tokens: base
                 .execution_snapshot
                 .runtime_effective_window_tokens,
+            compaction_threshold_percent: base.execution_snapshot.compaction_threshold_percent,
             output_request: output_request.clone(),
             history_cutoff: SessionSequence::new(2),
         },
@@ -427,6 +428,7 @@ fn build_prepared_fixture(
             model_step_id,
             model_profile_id: scope.model_profile_id,
             runtime_effective_window_tokens: 32_768,
+            compaction_threshold_percent: None,
             output_request: output_request.clone(),
             history_cutoff: SessionSequence::new(1),
         },
@@ -527,6 +529,7 @@ fn build_prepared_fixture(
         model_config_revision: 1,
         runtime_effective_window_tokens: 32_768,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions {
             effective_max_output_tokens: output_request.effective_max_output_tokens,
             temperature: None,
@@ -543,6 +546,8 @@ fn build_prepared_fixture(
         context_snapshot_id: prepared.context.snapshot.id,
         prompt_bundle_snapshot_id: prompt_bundle_snapshot.id,
         endpoint_fingerprint: ContentHash::blake3(b"p06-fixture-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at,
     };
     Ok(P06PreparedFixture {

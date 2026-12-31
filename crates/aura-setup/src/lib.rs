@@ -3,6 +3,7 @@
 //! rights.
 #![forbid(unsafe_code)]
 
+pub mod coordination;
 pub mod data_choice;
 pub mod folder_check;
 pub mod host;

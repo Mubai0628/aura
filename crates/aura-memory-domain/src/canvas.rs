@@ -198,6 +198,8 @@ pub struct GraphSession {
 #[serde(deny_unknown_fields)]
 pub struct GraphPullRequest {
     pub session: GraphSession,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interacting: Option<bool>,
     pub acknowledge_through: GraphCounter,
     pub base_graph_revision: Option<GraphCounter>,
 }

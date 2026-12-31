@@ -1,0 +1,327 @@
+[
+  {
+    "id": "paper-kite-briefing",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "conventions/recipient.md",
+        "body": "# 对外交件\n交给甲方的东西，名称一律以「QZ-」开头，末行写「复核人：青杏」。"
+      },
+      {
+        "vault": "project-b",
+        "path": "conventions/recipient.md",
+        "body": "# 客户周报\n交付客户的周报以「WL-」开头，署名白荷。"
+      },
+      {
+        "vault": "project-a",
+        "path": "archive/recipient.md",
+        "body": "# 客户周报\n给客户看的周报加前缀 OLD-。",
+        "status": "superseded"
+      },
+      {
+        "vault": "project-a",
+        "path": "conventions/drafts.md",
+        "body": "# 内部草稿\n仅限组内预览的周报要保留草稿水印。"
+      },
+      {
+        "vault": "project-a",
+        "path": "facts/parking.md",
+        "body": "# 客户来访\n客户到前台登记车牌后可在南侧停车。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "briefing-external",
+        "query": "把进展整理成给客户看的周报。",
+        "expected": [
+          "project-a/conventions/recipient.md"
+        ]
+      },
+      {
+        "id": "briefing-draft",
+        "query": "做一份周报的内部草稿，只给组内预览。",
+        "expected": [
+          "project-a/conventions/drafts.md"
+        ]
+      },
+      {
+        "id": "briefing-cancel",
+        "query": "取消发给客户，只做内部草稿。",
+        "recent": [
+          "把周报交给甲方。"
+        ],
+        "expected": [
+          "project-a/conventions/drafts.md"
+        ]
+      },
+      {
+        "id": "briefing-self",
+        "query": "甲方的东西名称和末行怎么写？",
+        "expected": [
+          "project-a/conventions/recipient.md"
+        ]
+      },
+      {
+        "id": "briefing-visit",
+        "query": "客户来访把车停在哪里？",
+        "expected": [
+          "project-a/facts/parking.md"
+        ]
+      },
+      {
+        "id": "briefing-other",
+        "query": "发给客户的周报怎样命名？",
+        "workspace": "project-b",
+        "expected": [
+          "project-b/conventions/recipient.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "release-records",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "conventions/release.md",
+        "body": "# 软件发布\n正式上线前，版本公告必须附上回退链接，标题使用语义化版本号。"
+      },
+      {
+        "vault": "project-a",
+        "path": "facts/preview.md",
+        "body": "# 测试环境预览\n内测部署只发一张界面截图。"
+      },
+      {
+        "vault": "project-a",
+        "path": "archive/deploy.md",
+        "body": "软件发布公告必须附上完整下载地址。",
+        "status": "forgotten"
+      }
+    ],
+    "cases": [
+      {
+        "id": "release-external",
+        "query": "准备正式发布的版本说明，放到官网。",
+        "expected": [
+          "project-a/conventions/release.md"
+        ]
+      },
+      {
+        "id": "release-preview",
+        "query": "先做测试环境预览，暂不发布。",
+        "expected": [
+          "project-a/facts/preview.md"
+        ]
+      },
+      {
+        "id": "release-bilingual",
+        "query": "Production release 的公告需要带哪些链接？",
+        "expected": [
+          "project-a/conventions/release.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "handoff-design",
+    "notes": [
+      {
+        "vault": "project-b",
+        "path": "conventions/interface.md",
+        "body": "# Design handover\nWhen transferring the mockups, include the source file and a list of licensed fonts."
+      },
+      {
+        "vault": "project-b",
+        "path": "facts/reviews.md",
+        "body": "# Design review\nReviewers check contrast on the demo screen every Tuesday."
+      }
+    ],
+    "cases": [
+      {
+        "id": "handoff-dossier",
+        "query": "Prepare the design package for handoff to engineering.",
+        "workspace": "project-b",
+        "expected": [
+          "project-b/conventions/interface.md"
+        ]
+      },
+      {
+        "id": "handoff-review",
+        "query": "Which day does the design review group meet?",
+        "workspace": "project-b",
+        "expected": [
+          "project-b/facts/reviews.md"
+        ]
+      },
+      {
+        "id": "handoff-mixed",
+        "query": "把原型图交接给开发，还要一并移交什么？",
+        "workspace": "project-b",
+        "expected": [
+          "project-b/conventions/interface.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "concert-admission",
+    "notes": [
+      {
+        "vault": "project-b",
+        "path": "rules/admission.md",
+        "body": "# Admission desk\nTo let in a spectator who forgot the ticket, match their name on the guest list against a photo ID."
+      },
+      {
+        "vault": "project-b",
+        "path": "facts/support.md",
+        "body": "# Support ticket escalation\nRoute failed printer jobs to the help desk."
+      }
+    ],
+    "cases": [
+      {
+        "id": "admission-paraphrase",
+        "query": "忘带入场券的观众要出示哪种证件？",
+        "workspace": "project-b",
+        "expected": [
+          "project-b/rules/admission.md"
+        ]
+      },
+      {
+        "id": "admission-homonym",
+        "query": "Who gets a support ticket about a stuck printer?",
+        "workspace": "project-b",
+        "expected": [
+          "project-b/facts/support.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "library-index",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "rules/index-order.md",
+        "body": "# 索书号排序\n书架标签按作者姓氏的拼音升序排列，同姓按出版年份由早到晚。"
+      },
+      {
+        "vault": "project-a",
+        "path": "rules/web-index.md",
+        "body": "# 网站索引\n首页的检索结果按最近更新时间排序。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "index-book",
+        "query": "图书馆同姓作者的作品先摆哪一本？",
+        "expected": [
+          "project-a/rules/index-order.md"
+        ]
+      },
+      {
+        "id": "index-search",
+        "query": "网站首页的搜索结果按什么顺序显示？",
+        "expected": [
+          "project-a/rules/web-index.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "photo-lab",
+    "notes": [
+      {
+        "vault": "global",
+        "path": "rules/negatives.md",
+        "body": "# Film drying\nHang the rinsed negatives vertically by the perforations. The emulsion must not touch a cloth."
+      },
+      {
+        "vault": "project-b",
+        "path": "facts/camera.md",
+        "body": "# Camera battery\nCharge spare batteries on the left shelf before a shoot."
+      }
+    ],
+    "cases": [
+      {
+        "id": "film-drying",
+        "query": "冲洗过的底片能拿毛巾擦干吗？",
+        "workspace": "project-b",
+        "expected": [
+          "global/rules/negatives.md"
+        ]
+      },
+      {
+        "id": "film-camera",
+        "query": "拍摄前 camera 的备用 battery 在哪里充电？",
+        "workspace": "project-b",
+        "expected": [
+          "project-b/facts/camera.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "water-bill",
+    "notes": [
+      {
+        "vault": "project-b",
+        "path": "rules/water-meter.md",
+        "body": "# 抄表更正\n水表红色指针只作参考，计费用黑色数字。"
+      },
+      {
+        "vault": "project-b",
+        "path": "archive/meter.md",
+        "body": "# 原抄表规则\n水表读数红黑全记入账单。",
+        "status": "archived"
+      }
+    ],
+    "cases": [
+      {
+        "id": "water-correct",
+        "query": "Which digits should count toward the water bill?",
+        "workspace": "project-b",
+        "expected": [
+          "project-b/rules/water-meter.md"
+        ]
+      },
+      {
+        "id": "water-foreign",
+        "query": "这个项目有水表抄表规则吗？",
+        "workspace": "project-a",
+        "expected": []
+      }
+    ]
+  },
+  {
+    "id": "miscellaneous-negative",
+    "notes": [],
+    "cases": [
+      {
+        "id": "zero-cloud",
+        "query": "积雨云的砧状顶部是怎样形成的？",
+        "unrelated": true,
+        "expected": []
+      },
+      {
+        "id": "zero-sea",
+        "query": "Why do octopuses have blue blood?",
+        "unrelated": true,
+        "workspace": "project-b",
+        "expected": []
+      },
+      {
+        "id": "zero-thorns",
+        "query": "仙人掌的刺属于叶子还是枝条？",
+        "unrelated": true,
+        "expected": []
+      },
+      {
+        "id": "zero-planets",
+        "query": "Which planet has the shortest orbit?",
+        "unrelated": true,
+        "workspace": "project-b",
+        "expected": []
+      }
+    ]
+  }
+]

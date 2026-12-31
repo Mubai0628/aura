@@ -62,6 +62,7 @@ impl View {
                 .canvas_pull(
                     self.channel,
                     GraphPullRequest {
+                        interacting: None,
                         session: self.session,
                         acknowledge_through: self.through,
                         base_graph_revision: base,
@@ -86,6 +87,7 @@ impl View {
                         .canvas_pull(
                             self.channel,
                             GraphPullRequest {
+                                interacting: None,
                                 session: self.session,
                                 acknowledge_through: self.through,
                                 base_graph_revision: Some(self.revision),
@@ -133,6 +135,29 @@ fn at(node: GraphNodeId, revision: u64, x: f64, y: f64, fixed: bool) -> GraphPla
         at: Some(GraphPoint { x, y }),
         fixed,
     }
+}
+
+#[test]
+fn unchanged_view_is_reusable_until_a_pin_or_vault_head_moves() {
+    let temp = tempfile::tempdir().expect("temporary Vault");
+    let memory = MemoryService::new(roots(temp.path(), &temp.path().join("notes")));
+    let first = note(&memory, "lunar");
+    let mut view = View::open(&memory, &[]);
+    let reusable = || {
+        let channels = memory.canvas_streams.0.lock().expect("stream registry");
+        let state = channels.by_owner[&view.channel].ready.as_ref().expect("accepted snapshot");
+        memory.projection_current(state, &[])
+    };
+    assert!(reusable());
+    view.place_one(&memory, &[], at(first, 0, 60., 30., false)).expect("place");
+    assert!(!reusable());
+    view.pull(&memory, &[]);
+    let vault = memory.global_vault().expect("Vault");
+    let entry = vault.read_path(&WorkspacePath::parse("lunar.md").expect("path")).expect("read");
+    vault.delete(&[(entry.note.metadata.id, entry.hash)], &WriteActor::default()).expect("remove");
+    let channels = memory.canvas_streams.0.lock().expect("stream registry");
+    let saved = channels.by_owner[&view.channel].ready.as_ref().expect("accepted snapshot");
+    assert!(!memory.projection_current(saved, &[]));
 }
 
 fn reset(node: GraphNodeId, revision: u64) -> GraphPlace {

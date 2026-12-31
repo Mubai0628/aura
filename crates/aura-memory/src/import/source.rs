@@ -1,4 +1,7 @@
-use crate::{MAX_NOTE_BYTES, MemoryError, MemoryImportKind, MemoryResult, index::MAX_USER_NOTES};
+use crate::{
+    MAX_NOTE_BYTES, MemoryError, MemoryImportKind, MemoryImportMode, MemoryResult,
+    index::MAX_USER_NOTES,
+};
 use aura_windows_platform::{
     DriveKind, NativeFileAccess, VerifiedFile, drive_kind, final_path_within, hold_directory_chain,
     open_verified_import_source, volume_root_of, windows_ordinal_compare_ignore_case,
@@ -94,6 +97,7 @@ impl Sources {
     pub(super) fn enumerate(
         &self,
         kind: MemoryImportKind,
+        mode: MemoryImportMode,
         paths: &[String],
     ) -> MemoryResult<Vec<SourceFile>> {
         if paths.is_empty()
@@ -117,8 +121,9 @@ impl Sources {
         match kind {
             MemoryImportKind::Files => {
                 for path in paths {
-                    let (file, _parents) =
-                        self.open(Path::new(path)).map_err(|_| MemoryError::ImportLocation)?;
+                    let (file, _parents) = self
+                        .open(Path::new(path), mode)
+                        .map_err(|_| MemoryError::ImportLocation)?;
                     add(file.info().final_path.clone(), file.file().metadata()?.len(), None)?;
                 }
             }
@@ -147,8 +152,8 @@ impl Sources {
                         }
                         if meta.is_dir() {
                             pending.push(path);
-                        } else if meta.is_file() && supported(&path) {
-                            match self.open(&path) {
+                        } else if meta.is_file() && supported(&path, mode) {
+                            match self.open(&path, mode) {
                                 Ok((file, _parents)) => match file.file().metadata() {
                                     Ok(stats) => {
                                         add(file.info().final_path.clone(), stats.len(), None)?
@@ -170,8 +175,12 @@ impl Sources {
         Ok(files)
     }
 
-    fn open(&self, path: &Path) -> Result<(VerifiedFile, Vec<VerifiedFile>), SourceIssue> {
-        if !supported(path) || self.in_vault(path) {
+    pub(super) fn open(
+        &self,
+        path: &Path,
+        mode: MemoryImportMode,
+    ) -> Result<(VerifiedFile, Vec<VerifiedFile>), SourceIssue> {
+        if !supported(path, mode) || self.in_vault(path) {
             return Err(SourceIssue::Location);
         }
         let name = path
@@ -198,8 +207,12 @@ impl Sources {
         Ok((file, held))
     }
 
-    pub(super) fn read(&self, path: &Path) -> Result<Contents, SourceIssue> {
-        let (file, _held) = self.open(path)?;
+    pub(super) fn read(
+        &self,
+        path: &Path,
+        mode: MemoryImportMode,
+    ) -> Result<Contents, SourceIssue> {
+        let (file, _held) = self.open(path, mode)?;
         let len = file.file().metadata().map_err(|_| SourceIssue::Unreadable)?.len();
         if len > MAX_NOTE_BYTES as u64 {
             return Ok(Contents::TooLarge);
@@ -220,8 +233,12 @@ fn eq(a: &OsStr, b: &OsStr) -> bool {
     windows_ordinal_compare_ignore_case(a, b).is_ok_and(|order| order == Ordering::Equal)
 }
 
-fn supported(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str).is_some_and(|ext| {
-        ["txt", "md", "markdown"].iter().any(|accepted| ext.eq_ignore_ascii_case(accepted))
-    })
+fn supported(path: &Path, mode: MemoryImportMode) -> bool {
+    let accepted: &[&str] = match mode {
+        MemoryImportMode::AuraNative => &["txt", "md", "markdown"],
+        MemoryImportMode::OtherAgent => &["txt", "md", "markdown", "json", "jsonl", "yaml", "yml"],
+    };
+    path.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| accepted.iter().any(|allowed| ext.eq_ignore_ascii_case(allowed)))
 }

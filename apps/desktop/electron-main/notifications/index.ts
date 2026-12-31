@@ -10,20 +10,61 @@ import type { AgentSessionsActivity } from '@aura/contracts/generated';
 import type { AppUpdateState } from '../../shared/app-updates.js';
 import {
   NOTIFICATION_FOREGROUND_CHANNEL,
+  NOTIFICATION_IN_APP_CHANNEL,
   NOTIFICATION_OPEN_CHANNEL,
   NOTIFICATION_PREFERENCES_CHANNEL,
   NOTIFICATION_UNSEEN_CHANNEL,
+  NOTIFICATION_UNSEEN_DETAILS_CHANNEL,
+  UPDATES_IN_FRONT,
   isNotificationPreferencesCommand,
+  type InAppSessionNotice,
+  type NotificationPreferences,
   type NotificationTarget,
+  type UnseenNoticeKind,
+  type UnseenSessionNotice,
 } from '../../shared/notifications.js';
 import { publishToRenderer } from '../publish-to-renderer.js';
-import { AttentionBadge, RED_DOT_SIZE, redDotPixels } from './attention-badge.js';
+import { AttentionBadge, BADGE_SIZE, badgePixels, type BadgeTone } from './attention-badge.js';
 import { NotificationPreferencesStore } from './preferences.js';
 import { SessionNotifier, type SessionNoticeKind } from './session-notifier.js';
 import { announceUpdate } from './update-notice.js';
 
 /** How often the conversations are looked at for what they need. */
-const POLL_EVERY_MS = 2_000;
+const POLL_EVERY_MS = 1_500;
+
+function highestBadgeTone(entries: readonly UnseenSessionNotice[]): BadgeTone {
+  if (
+    entries.some(
+      (entry) => entry.kind === 'approval' || entry.kind === 'question' || entry.kind === 'input',
+    )
+  ) {
+    return 'warning';
+  }
+  if (entries.some((entry) => entry.kind === 'failed')) {
+    return 'danger';
+  }
+  return 'completed';
+}
+
+function isWaitingNoticeKind(kind: UnseenNoticeKind | undefined): boolean {
+  return kind === 'approval' || kind === 'question' || kind === 'input';
+}
+
+function noticeAllowed(kind: UnseenNoticeKind, preferences: NotificationPreferences): boolean {
+  switch (kind) {
+    case 'approval':
+      return preferences.approvals;
+    case 'question':
+    case 'input':
+      return preferences.questions;
+    case 'completed':
+      return preferences.completions;
+    case 'failed':
+      return preferences.failures;
+    case 'updates':
+      return preferences.updates;
+  }
+}
 
 const SESSION_TEXT: Record<SessionNoticeKind, { title: string; body: string }> = {
   approval: { title: '需要审批', body: '有操作等你批准' },
@@ -72,20 +113,49 @@ export function registerNotifications(options: {
       foreground === sessionId
     );
   };
-  const dot = nativeImage.createFromBitmap(redDotPixels(), {
-    width: RED_DOT_SIZE,
-    height: RED_DOT_SIZE,
-  });
+  const icons: Record<BadgeTone, Electron.NativeImage> = {
+    warning: nativeImage.createFromBitmap(badgePixels('warning'), {
+      width: BADGE_SIZE,
+      height: BADGE_SIZE,
+    }),
+    danger: nativeImage.createFromBitmap(badgePixels('danger'), {
+      width: BADGE_SIZE,
+      height: BADGE_SIZE,
+    }),
+    completed: nativeImage.createFromBitmap(badgePixels('completed'), {
+      width: BADGE_SIZE,
+      height: BADGE_SIZE,
+    }),
+  };
   const badge = new AttentionBadge({
     inFront,
-    apply: (unseen) => {
+    apply: (unseen, entries) => {
       const window = live();
       if (window === undefined) return;
       const count = unseen.length;
-      window.setOverlayIcon(count > 0 ? dot : null, count > 0 ? `${count} 项需要你查看` : '');
+      const tone = highestBadgeTone(entries);
+      window.setOverlayIcon(
+        count > 0 ? icons[tone] : null,
+        count > 0 ? `${count} 项需要你查看` : '',
+      );
+      if (count === 0) window.flashFrame(false);
       publishToRenderer(window.webContents, NOTIFICATION_UNSEEN_CHANNEL, unseen);
+      publishToRenderer(window.webContents, NOTIFICATION_UNSEEN_DETAILS_CHANNEL, entries);
     },
   });
+  interface ShownNotificationMeta {
+    sessionId?: string;
+    kind?: UnseenNoticeKind;
+  }
+  // A shown notification is kept until clicked, closed, superseded, or cleared.
+  const shown = new Map<Notification, ShownNotificationMeta>();
+  const closeShown = (predicate: (meta: ShownNotificationMeta) => boolean) => {
+    for (const [notification, meta] of [...shown.entries()]) {
+      if (!predicate(meta)) continue;
+      shown.delete(notification);
+      notification.close();
+    }
+  };
   // The window a focus listener was added to: the dot goes and the flashing stops on focus.
   const watched = new WeakSet<BrowserWindow>();
   const watch = () => {
@@ -95,10 +165,9 @@ export function registerNotifications(options: {
     window.on('focus', () => {
       window.flashFrame(false);
       badge.look();
+      closeShown((meta) => meta.sessionId !== undefined && inFront(meta.sessionId));
     });
   };
-  // A shown notification is kept until it is clicked or closed, or its click is lost.
-  const shown = new Set<Notification>();
 
   const open = (target: NotificationTarget) => {
     const window = options.window();
@@ -108,14 +177,19 @@ export function registerNotifications(options: {
     window.focus();
     publishToRenderer(window.webContents, NOTIFICATION_OPEN_CHANNEL, target);
   };
-  const show = (title: string, body: string, target: NotificationTarget) => {
+  const show = (
+    title: string,
+    body: string,
+    target: NotificationTarget,
+    meta: ShownNotificationMeta = {},
+  ) => {
     if (!Notification.isSupported()) return;
     const notification = new Notification({
       title,
       body,
       ...(options.icon ? { icon: options.icon } : {}),
     });
-    shown.add(notification);
+    shown.set(notification, meta);
     notification.on('click', () => {
       shown.delete(notification);
       open(target);
@@ -124,9 +198,9 @@ export function registerNotifications(options: {
     notification.show();
   };
   // The red dot until `key` has been in front, and a flash while Aura is in the background.
-  const attention = (key: string) => {
+  const attention = (key: string, kind: UnseenNoticeKind = 'completed') => {
     watch();
-    badge.add(key);
+    badge.add(key, kind);
     const window = live();
     if (window !== undefined && !window.isFocused()) window.flashFrame(true);
   };
@@ -134,30 +208,51 @@ export function registerNotifications(options: {
   ipcMain.handle(NOTIFICATION_PREFERENCES_CHANNEL, async (event, value: unknown) => {
     options.trust(event);
     if (!isNotificationPreferencesCommand(value)) throw new Error('notifications.invalid_command');
-    return value.kind === 'get' ? store.read() : store.save(value.preferences);
+    if (value.kind === 'get') return store.read();
+    const saved = await store.save(value.preferences);
+    badge.clearMatching((_sessionId, kind) => !noticeAllowed(kind, saved));
+    closeShown((meta) => meta.kind !== undefined && !noticeAllowed(meta.kind, saved));
+    return saved;
   });
   ipcMain.handle(NOTIFICATION_UNSEEN_CHANNEL, (event) => {
     options.trust(event);
     return badge.unseen;
   });
+  ipcMain.handle(NOTIFICATION_UNSEEN_DETAILS_CHANNEL, (event) => {
+    options.trust(event);
+    return badge.entries;
+  });
   ipcMain.handle(NOTIFICATION_FOREGROUND_CHANNEL, (event, value: unknown) => {
     options.trust(event);
     foreground = typeof value === 'string' ? value : null;
     badge.look();
+    closeShown((meta) => meta.sessionId !== undefined && inFront(meta.sessionId));
   });
 
   const notifier = new SessionNotifier({
     read: options.readActivity,
     preferences: () => store.current,
     inFront,
+    onWaitingCleared: (sessionId) => {
+      badge.clearMatching((id, kind) => id === sessionId && isWaitingNoticeKind(kind));
+      closeShown((meta) => meta.sessionId === sessionId && isWaitingNoticeKind(meta.kind));
+    },
     notify: ({ sessionId, kind }) => {
       const title = options.sessionTitle(sessionId);
       const text = SESSION_TEXT[kind];
-      show(text.title, title ? `「${title}」${text.body}` : text.body, {
-        kind: 'session',
-        sessionId,
-      });
-      attention(sessionId);
+      const body = title ? `「${title}」${text.body}` : text.body;
+      closeShown((meta) => meta.sessionId === sessionId);
+      // Update unseen details before publishing the in-app notice so the renderer
+      // sees the matching state when reconciling open banners.
+      attention(sessionId, kind);
+      const window = live();
+      const windowFocused = window !== undefined && window.isFocused() && !window.isMinimized();
+      if (windowFocused) {
+        const payload: InAppSessionNotice = { sessionId, kind, title: text.title, body };
+        publishToRenderer(window.webContents, NOTIFICATION_IN_APP_CHANNEL, payload);
+      } else {
+        show(text.title, body, { kind: 'session', sessionId }, { sessionId, kind });
+      }
     },
   });
   let polling = false;
@@ -196,8 +291,11 @@ export function registerNotifications(options: {
         announced: () => store.announcedUpdate,
         remember: (version) => store.announced(version),
         inFront,
-        show: (title, body) => show(title, body, { kind: 'updates' }),
-        attention,
+        show: (title, body) => {
+          closeShown((meta) => meta.kind === 'updates');
+          show(title, body, { kind: 'updates' }, { sessionId: UPDATES_IN_FRONT, kind: 'updates' });
+        },
+        attention: (key) => attention(key, 'updates'),
       });
     },
     stop() {

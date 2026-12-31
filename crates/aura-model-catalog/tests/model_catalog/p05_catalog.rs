@@ -164,11 +164,13 @@ impl EndpointDiscoveryRequestAuthorizer for LoopbackDiscoveryAuthorizer {
             byte_limits,
             connect_timeout_ms: 2_000,
             timeout_ms: Some(2_000),
+            fresh_connection: false,
         };
         Ok(ProviderTransportGatewayRequest {
             authority: ProviderTransportRequestAuthority::UserConfiguration(identity),
             grant,
             immutable_request,
+            rate_limit_override: None,
         })
     }
 }
@@ -560,6 +562,8 @@ fn provider_card_projection_preserves_catalog_state_and_exact_local_mapping() {
         updated_at: now,
         default_endpoint_id: None,
         backup_endpoint_ids: vec![],
+        upload_limit_mib_per_minute:
+            aura_model_domain::DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE,
     };
     let mut registry = ModelRegistryConfig {
         provider_order: vec![local_provider_id],

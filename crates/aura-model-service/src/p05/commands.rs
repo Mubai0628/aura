@@ -75,6 +75,7 @@ mod context;
 mod credential;
 mod journal_errors;
 mod session_binding;
+mod upload_limit;
 mod window_trial;
 
 pub struct P05CommandDispatch {
@@ -1545,6 +1546,9 @@ impl P05Services {
             model_ipc_method::PROVIDER_SET_CONNECTIONS => {
                 self.dispatch_provider_connections(params, command_invocation_id, correlation_id)
             }
+            model_ipc_method::PROVIDER_SET_UPLOAD_LIMIT => {
+                self.dispatch_provider_upload_limit(params, command_invocation_id, correlation_id)
+            }
             model_ipc_method::CONTEXT_WINDOW_CORRECT
             | model_ipc_method::CONTEXT_WINDOW_CLEAR_USER_OVERRIDE
             | model_ipc_method::CONTEXT_WINDOW_RESET_RUNTIME_CORRECTION => self
@@ -2757,6 +2761,30 @@ mod tests {
 
     use super::super::{P05Services, config_journal::ModelConfigJournalError};
 
+    fn profile_update_request(
+        expected_revision: u64,
+        model_profile_id: aura_domain_common::ModelProfileId,
+        display_name: String,
+        notes: Option<String>,
+        max_output_tokens: Option<u64>,
+        historical_snapshot_max_tokens: u64,
+    ) -> ModelProfileUpdateRequest {
+        ModelProfileUpdateRequest {
+            expected_revision: ExpectedRevision::new(expected_revision),
+            model_profile_id,
+            display_name,
+            notes,
+            enabled: true,
+            request_defaults: ModelRequestDefaults {
+                max_output_tokens,
+                ..ModelRequestDefaults::default()
+            },
+            summary_length_mode: None,
+            compaction_threshold_percent: None,
+            historical_snapshot_max_tokens,
+        }
+    }
+
     struct Fixture {
         _directory: tempfile::TempDir,
         services: P05Services,
@@ -3079,19 +3107,14 @@ mod tests {
 
         let updated: ModelProfileMutationResult = fixture.command(
             model_ipc_method::PROFILE_UPDATE,
-            ModelProfileUpdateRequest {
-                expected_revision: ExpectedRevision::new(4),
-                model_profile_id: profile.value.id,
-                display_name: "Example Model".to_owned(),
-                notes: None,
-                enabled: true,
-                request_defaults: ModelRequestDefaults {
-                    max_output_tokens: Some(4_096),
-                    ..ModelRequestDefaults::default()
-                },
-                summary_length_mode: None,
-                historical_snapshot_max_tokens: 2_048,
-            },
+            profile_update_request(
+                4,
+                profile.value.id,
+                "Example Model".to_owned(),
+                None,
+                Some(4_096),
+                2_048,
+            ),
         );
         assert_eq!(updated.revision, Revision::new(5));
         assert_eq!(updated.value.revision, Revision::new(2));
@@ -3099,19 +3122,14 @@ mod tests {
 
         let no_op: ModelProfileMutationResult = fixture.command(
             model_ipc_method::PROFILE_UPDATE,
-            ModelProfileUpdateRequest {
-                expected_revision: ExpectedRevision::new(5),
-                model_profile_id: updated.value.id,
-                display_name: updated.value.display_name.clone(),
-                notes: updated.value.notes.clone(),
-                enabled: updated.value.enabled,
-                request_defaults: updated.value.request_defaults.clone(),
-                summary_length_mode: None,
-                historical_snapshot_max_tokens: updated
-                    .value
-                    .context
-                    .historical_snapshot_max_tokens,
-            },
+            profile_update_request(
+                5,
+                updated.value.id,
+                updated.value.display_name.clone(),
+                updated.value.notes.clone(),
+                updated.value.request_defaults.max_output_tokens,
+                updated.value.context.historical_snapshot_max_tokens,
+            ),
         );
         assert!(!no_op.changed);
         assert_eq!(no_op.revision, Revision::new(5));
@@ -3269,22 +3287,14 @@ mod tests {
         );
         let profile: ModelProfileMutationResult = fixture.command(
             model_ipc_method::PROFILE_UPDATE,
-            ModelProfileUpdateRequest {
-                expected_revision: ExpectedRevision::new(4),
-                model_profile_id: profile.value.id,
-                display_name: profile.value.display_name,
-                notes: profile.value.notes,
-                enabled: true,
-                request_defaults: ModelRequestDefaults {
-                    max_output_tokens: Some(512),
-                    ..ModelRequestDefaults::default()
-                },
-                summary_length_mode: None,
-                historical_snapshot_max_tokens: profile
-                    .value
-                    .context
-                    .historical_snapshot_max_tokens,
-            },
+            profile_update_request(
+                4,
+                profile.value.id,
+                profile.value.display_name,
+                profile.value.notes,
+                Some(512),
+                profile.value.context.historical_snapshot_max_tokens,
+            ),
         );
         assert_eq!(profile.value.revision, Revision::new(2));
         let current_endpoint =
@@ -3647,22 +3657,14 @@ mod tests {
         );
         let profile: ModelProfileMutationResult = fixture.command(
             model_ipc_method::PROFILE_UPDATE,
-            ModelProfileUpdateRequest {
-                expected_revision: ExpectedRevision::new(4),
-                model_profile_id: profile.value.id,
-                display_name: profile.value.display_name,
-                notes: profile.value.notes,
-                enabled: true,
-                request_defaults: ModelRequestDefaults {
-                    max_output_tokens: Some(1_024),
-                    ..ModelRequestDefaults::default()
-                },
-                summary_length_mode: None,
-                historical_snapshot_max_tokens: profile
-                    .value
-                    .context
-                    .historical_snapshot_max_tokens,
-            },
+            profile_update_request(
+                4,
+                profile.value.id,
+                profile.value.display_name,
+                profile.value.notes,
+                Some(1_024),
+                profile.value.context.historical_snapshot_max_tokens,
+            ),
         );
         let session_id = fixture.seed_session();
         let selector = fixture
@@ -3769,22 +3771,14 @@ mod tests {
         );
         let profile: ModelProfileMutationResult = fixture.command(
             model_ipc_method::PROFILE_UPDATE,
-            ModelProfileUpdateRequest {
-                expected_revision: ExpectedRevision::new(4),
-                model_profile_id: profile.value.id,
-                display_name: profile.value.display_name,
-                notes: profile.value.notes,
-                enabled: true,
-                request_defaults: ModelRequestDefaults {
-                    max_output_tokens: Some(1_024),
-                    ..ModelRequestDefaults::default()
-                },
-                summary_length_mode: None,
-                historical_snapshot_max_tokens: profile
-                    .value
-                    .context
-                    .historical_snapshot_max_tokens,
-            },
+            profile_update_request(
+                4,
+                profile.value.id,
+                profile.value.display_name,
+                profile.value.notes,
+                Some(1_024),
+                profile.value.context.historical_snapshot_max_tokens,
+            ),
         );
         let session_id = fixture.seed_session();
         let refusal = fixture.command_error(

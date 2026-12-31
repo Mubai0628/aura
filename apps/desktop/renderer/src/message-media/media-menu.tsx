@@ -41,7 +41,7 @@ export function mediaMenu(
   scope: FileActionScope,
   path: string,
   host: HTMLElement,
-  preview: ReturnType<typeof usePreviewExpansion>,
+  preview: Pick<ReturnType<typeof usePreviewExpansion>, 'label' | 'toggle' | 'expanded'>,
 ): MenuEntry[] {
   const actions: MenuEntry[] = [];
   const player = host.querySelector<HTMLMediaElement>('audio, video');

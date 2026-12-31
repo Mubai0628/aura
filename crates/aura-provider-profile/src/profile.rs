@@ -104,8 +104,8 @@ pub struct RequestRules {
     pub routing_key: Option<RoutingKey>,
     /// User-Agent names Aura and its version instead of the HTTP library.
     pub aura_user_agent: bool,
-    /// The task's current state goes before the conversation instead of after it, where a
-    /// prefix cache keeps more of a turn's steps (Responses).
+    /// Retained for rule-struct compatibility; all protocols now place the single latest task
+    /// state at the conversation tail rather than before the conversation.
     pub state_before_conversation: bool,
     /// The body marks the stable instructions and the history's tail as cache breakpoints
     /// (Anthropic Messages' `cache_control`), which compatible endpoints may reject.

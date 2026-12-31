@@ -306,10 +306,7 @@ fn offered(request: &Value) -> Vec<String> {
         .iter()
         .filter(|entry| entry.handler.name().starts_with("computer."))
         .filter(|entry| {
-            let wire = aura_model_domain::provider_wire_tool_name(
-                entry.handler.name(),
-                entry.definition.tool_id,
-            );
+            let wire = aura_model_domain::provider_clean_wire_tool_name(entry.handler.name());
             request["tools"].as_array().is_some_and(|tools| {
                 tools.iter().any(|tool| tool["function"]["name"] == wire || tool["name"] == wire)
             })

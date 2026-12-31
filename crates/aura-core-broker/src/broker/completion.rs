@@ -181,6 +181,11 @@ pub struct PostExecutionFacts {
 }
 
 impl PostExecutionOwners {
+    #[must_use]
+    pub fn has_pending(&self) -> bool {
+        self.slots.available_permits() != MAX_PENDING_TAILS
+    }
+
     /// The owner for one Core runtime instance.
     #[must_use]
     pub fn new(runtime: RuntimeInstanceId) -> Self {

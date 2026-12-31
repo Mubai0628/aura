@@ -242,6 +242,7 @@ mod tests {
                 ("Core".into(), "agent.wait.activity"),
                 // Main is quitting, so the Store may record a normal exit.
                 ("Core".into(), "runtime.prepare_exit"),
+                ("Core".into(), "runtime.installer_exit"),
                 // The browser host's answer to one command: it completes Core's wait and is
                 // never replayed; the command it answers is the tool call's own record.
                 ("Core".into(), "browser.host.result"),
@@ -327,7 +328,10 @@ mod tests {
         // `getModelProfileCatalogEntries`: the catalog entries a model's name matches, which
         // the model settings offer to link it to. It reads the catalog and the model settings
         // only, and holds no secret.
-        ("model", 37),
+        // Adds `models.provider.set_upload_limit` (CommandInvocation, both surfaces), the
+        // preload's `setModelProviderUploadLimit`: persists a provider's independent per-minute
+        // upload ceiling (MiB / 60s, default 128) at the expected models revision.
+        ("model", 38),
         // Adds the read-only activity query on both audited surfaces.
         // It is in generated MAIN_ROUTES; Core retains authentication. The model
         // reaches it through Core tools without extending the fixed UI bridge.
@@ -367,7 +371,7 @@ mod tests {
         // one of them from the 多 Agent page. Adds `agent.wait.activity` (TransientInput, both
         // surfaces), the preload's `updateAgentWait`: the window reports activity during a wait,
         // which neither runs a tool nor reaches a model.
-        ("agent", 45),
+        ("agent", 48),
         // Worktrees: what one changed (ReadOnly), where new ones go and choosing that folder
         // (ReadOnly and CommandInvocation), all on both surfaces; the preload's
         // `readAgentTeamChanges`, `readWorktreeLocation` and `setWorktreeLocation`. Main's own
@@ -452,9 +456,9 @@ mod tests {
         // user picked of it (ReadOnly and CommandInvocation, both surfaces), and Main's own
         // folder dialog, opening a part's folder, closing Aura for the launcher's move and
         // closing it for the installed setup program, which moves the installation (Main only).
-        // None of them moves anything while Aura runs; removing old data takes only what no
-        // installation uses.
-        ("storage", 11),
+        // Preload also lists checkpoints and applies a confirmed checkpoint change.
+        // Neither route can be invoked by a model.
+        ("storage", 13),
     ];
 
     /// The two surfaces are not symmetric, and the difference is deliberate. Every
@@ -463,13 +467,14 @@ mod tests {
     /// a Core command: the native directory dialog and folder operations, the local
     /// read models, and attaching the file the user picked as a read-only external
     /// grant.
-    const MAIN_ONLY: [&str; 32] = [
+    const MAIN_ONLY: [&str; 33] = [
         "agent.commands.open_directory",
         // Main opens the Chrome extension's folder in the file manager.
         "chrome.extension.open_folder",
         "agent.files.open_outside",
         "agent.links.open",
         "agent.clipboard.write",
+        "agent.submission.resolve",
         "agent.hooks.select_directory",
         "agent.plugins.open_directory",
         "agent.plugins.select_archive",
@@ -504,12 +509,13 @@ mod tests {
     /// The Core surface holds the authoritative commands. These have no renderer
     /// entry: internal broker channels, the runtime ledger, host preparation,
     /// and lifecycle handshakes. Git reads use the authenticated Main bridge.
-    const CORE_ONLY: [&str; 36] = [
+    const CORE_ONLY: [&str; 38] = [
         "media.host.read",
         "media.host.result",
         // Where an attached file outside the workspace is now, for Main to stream or open
         // it; the window names the attachment and never learns the place.
         "agent.attachments.locate",
+        "agent.submission.receipt",
         "agent.attachments.entry",
         // Where a sub-agent's worktree is, for Main to open it; the window never learns it.
         "agent.team.worktree.folder",
@@ -527,6 +533,7 @@ mod tests {
         // Main says it is quitting before it stops Core, so the Store may record a
         // normal exit; the window never asks for it.
         "runtime.prepare_exit",
+        "runtime.installer_exit",
         // Main is the browser host; it answers Core's browser command here. The window has
         // no way to it.
         "browser.host.result",
@@ -579,8 +586,10 @@ mod tests {
             ("memory.import.projects", RouteIdempotency::ReadOnly),
             ("memory.import.get", RouteIdempotency::ReadOnly),
             ("memory.import.confirm", RouteIdempotency::CommandInvocation),
+            ("memory.import.switch_mode", RouteIdempotency::CommandInvocation),
             ("memory.import.advance", RouteIdempotency::CommandInvocation),
             ("memory.import.cancel", RouteIdempotency::CommandInvocation),
+            ("memory.maintenance.retry", RouteIdempotency::CommandInvocation),
         ] {
             for (surface, auth) in [
                 (RouteSurface::Main, RouteAuth::TrustedRenderer),
@@ -711,6 +720,33 @@ mod tests {
             (RouteSurface::Main, RouteAuth::TrustedRenderer),
             (RouteSurface::Core, RouteAuth::AuthenticatedMain),
         ] {
+            for (method, request, response, idempotency) in [
+                (
+                    "storage.checkpoints.list",
+                    "CheckpointQuery",
+                    "CheckpointReport",
+                    RouteIdempotency::ReadOnly,
+                ),
+                (
+                    "storage.checkpoints.apply",
+                    "CheckpointCommand",
+                    "CheckpointResult",
+                    RouteIdempotency::CommandInvocation,
+                ),
+            ] {
+                let descriptor = registry()
+                    .find(|route| route.surface == surface && route.method == method)
+                    .expect("checkpoint management requires both audited surfaces");
+                assert_eq!(descriptor.owner, RouteOwner::Agent);
+                assert_eq!(descriptor.auth, auth);
+                assert_eq!(descriptor.idempotency, idempotency);
+                assert_eq!(descriptor.cancellation, RouteCancellation::None);
+                assert_eq!(
+                    (descriptor.request_type, descriptor.response_type),
+                    (request, response)
+                );
+                assert!(!descriptor.test_only);
+            }
             let activity_query = registry()
                 .find(|route| route.surface == surface && route.method == "agent.activity.query")
                 .expect("the activity query is exposed on both audited surfaces");

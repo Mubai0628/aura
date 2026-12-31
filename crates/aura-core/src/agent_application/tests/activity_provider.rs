@@ -19,8 +19,8 @@ pub(super) async fn respond(
         1 => "tools.load",
         _ => "tools.call",
     };
-    let entry = release.entry(name).expect("valid local activity Provider fixture");
-    let wire = provider_wire_tool_name(name, entry.definition.tool_id);
+    let _entry = release.entry(name).expect("valid local activity Provider fixture");
+    let wire = aura_model_domain::provider_clean_wire_tool_name(name);
     let tools = body["tools"].as_array().expect("the real request exposes tools");
     assert!(tools.iter().any(|tool| tool["name"] == wire || tool["function"]["name"] == wire));
     let arguments = match step {
@@ -135,6 +135,8 @@ pub(super) fn configure_startup(
         updated_at: now,
         default_endpoint_id: None,
         backup_endpoint_ids: vec![],
+        upload_limit_mib_per_minute:
+            aura_model_domain::DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE,
     };
     let endpoint = ModelEndpointConfig {
         id: endpoint_id,
@@ -183,6 +185,7 @@ pub(super) fn configure_startup(
             runtime_effective_window_tokens: 256000,
             summary_length_mode: None,
             historical_snapshot_max_tokens: 1024,
+            compaction_threshold_percent: None,
         },
         request_defaults: ModelRequestDefaults {
             max_output_tokens: Some(4096),

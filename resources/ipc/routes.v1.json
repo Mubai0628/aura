@@ -1848,6 +1848,17 @@
     "test_only": false
   },
   {
+    "method": "models.provider.set_upload_limit",
+    "owner": "model",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "ModelProviderUploadLimitRequest",
+    "response_type": "ModelProviderMutationResult",
+    "idempotency": "command_invocation",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
     "method": "models.provider.set_all_current_models_subagent_availability",
     "owner": "model",
     "surface": "main",
@@ -2255,6 +2266,17 @@
     "test_only": false
   },
   {
+    "method": "models.provider.set_upload_limit",
+    "owner": "model",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "ModelProviderUploadLimitRequest",
+    "response_type": "ModelProviderMutationResult",
+    "idempotency": "command_invocation",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
     "method": "models.provider.set_all_current_models_subagent_availability",
     "owner": "model",
     "surface": "core",
@@ -2464,6 +2486,72 @@
     "test_only": false
   },
   {
+    "method": "agent.task_brief.list",
+    "owner": "agent",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "AgentTaskBriefListRequest",
+    "response_type": "AgentTaskBriefSessionView",
+    "idempotency": "read_only",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "agent.task_brief.list",
+    "owner": "agent",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "AgentTaskBriefListRequest",
+    "response_type": "AgentTaskBriefSessionView",
+    "idempotency": "read_only",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "agent.task_brief.boundary",
+    "owner": "agent",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "AgentTaskBriefBoundaryRequest",
+    "response_type": "AgentTaskBriefSessionView",
+    "idempotency": "command_invocation",
+    "cancellation": "domain_operation",
+    "test_only": false
+  },
+  {
+    "method": "agent.task_brief.boundary",
+    "owner": "agent",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "AgentTaskBriefBoundaryRequest",
+    "response_type": "AgentTaskBriefSessionView",
+    "idempotency": "command_invocation",
+    "cancellation": "domain_operation",
+    "test_only": false
+  },
+  {
+    "method": "agent.task_brief.reopen",
+    "owner": "agent",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "AgentTaskBriefReopenRequest",
+    "response_type": "AgentTaskBriefSessionView",
+    "idempotency": "command_invocation",
+    "cancellation": "domain_operation",
+    "test_only": false
+  },
+  {
+    "method": "agent.task_brief.reopen",
+    "owner": "agent",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "AgentTaskBriefReopenRequest",
+    "response_type": "AgentTaskBriefSessionView",
+    "idempotency": "command_invocation",
+    "cancellation": "domain_operation",
+    "test_only": false
+  },
+  {
     "method": "agent.message.text",
     "owner": "agent",
     "surface": "main",
@@ -2505,6 +2593,72 @@
     "response_type": "AgentQueryFileSelection",
     "idempotency": "command_invocation",
     "cancellation": "domain_operation",
+    "test_only": false
+  },
+  {
+    "method": "agent.changes.preview",
+    "owner": "agent",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "AgentChangeRequest",
+    "response_type": "AgentChangePreview",
+    "idempotency": "read_only",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "agent.changes.preview",
+    "owner": "agent",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "AgentChangeRequest",
+    "response_type": "AgentChangePreview",
+    "idempotency": "read_only",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "agent.changes.restore",
+    "owner": "agent",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "AgentChangeRestore",
+    "response_type": "AgentChangePreview",
+    "idempotency": "command_invocation",
+    "cancellation": "domain_operation",
+    "test_only": false
+  },
+  {
+    "method": "agent.changes.restore",
+    "owner": "agent",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "AgentChangeRestore",
+    "response_type": "AgentChangePreview",
+    "idempotency": "command_invocation",
+    "cancellation": "domain_operation",
+    "test_only": false
+  },
+  {
+    "method": "agent.submission.receipt",
+    "owner": "agent",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "AgentSubmissionProbe",
+    "response_type": "AgentSubmissionReceipt",
+    "idempotency": "read_only",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "agent.submission.resolve",
+    "owner": "agent",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "AgentSubmissionResolution",
+    "response_type": "AgentSubmissionView",
+    "idempotency": "command_invocation",
+    "cancellation": "none",
     "test_only": false
   },
   {
@@ -5753,6 +5907,28 @@
     "test_only": false
   },
   {
+    "method": "memory.import.switch_mode",
+    "owner": "memory",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "MemoryImportSwitchMode",
+    "response_type": "MemoryImportSnapshot",
+    "idempotency": "command_invocation",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "memory.import.switch_mode",
+    "owner": "memory",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "MemoryImportSwitchMode",
+    "response_type": "MemoryImportSnapshot",
+    "idempotency": "command_invocation",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
     "method": "memory.import.projects",
     "owner": "memory",
     "surface": "main",
@@ -5858,6 +6034,28 @@
     "auth": "authenticated_main",
     "request_type": "MemoryImportTaskRequest",
     "response_type": "MemoryImportSnapshot",
+    "idempotency": "command_invocation",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "memory.maintenance.retry",
+    "owner": "memory",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "MemoryMaintenanceRetryRequest",
+    "response_type": "MemoryDesktopActionResult",
+    "idempotency": "command_invocation",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "memory.maintenance.retry",
+    "owner": "memory",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "MemoryMaintenanceRetryRequest",
+    "response_type": "MemoryDesktopActionResult",
     "idempotency": "command_invocation",
     "cancellation": "none",
     "test_only": false
@@ -6694,6 +6892,17 @@
     "auth": "authenticated_main",
     "request_type": "Record<string, never>",
     "response_type": "Record<string, boolean>",
+    "idempotency": "transient_input",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "runtime.installer_exit",
+    "owner": "runtime",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "Record<string, string>",
+    "response_type": "Record<string, string>",
     "idempotency": "transient_input",
     "cancellation": "none",
     "test_only": false
@@ -7762,6 +7971,50 @@
     "request_type": "MentionedFileRequest",
     "response_type": "AttachmentLocation",
     "idempotency": "read_only",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "storage.checkpoints.list",
+    "owner": "agent",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "CheckpointQuery",
+    "response_type": "CheckpointReport",
+    "idempotency": "read_only",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "storage.checkpoints.list",
+    "owner": "agent",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "CheckpointQuery",
+    "response_type": "CheckpointReport",
+    "idempotency": "read_only",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "storage.checkpoints.apply",
+    "owner": "agent",
+    "surface": "main",
+    "auth": "trusted_renderer",
+    "request_type": "CheckpointCommand",
+    "response_type": "CheckpointResult",
+    "idempotency": "command_invocation",
+    "cancellation": "none",
+    "test_only": false
+  },
+  {
+    "method": "storage.checkpoints.apply",
+    "owner": "agent",
+    "surface": "core",
+    "auth": "authenticated_main",
+    "request_type": "CheckpointCommand",
+    "response_type": "CheckpointResult",
+    "idempotency": "command_invocation",
     "cancellation": "none",
     "test_only": false
   },

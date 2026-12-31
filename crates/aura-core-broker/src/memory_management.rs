@@ -47,6 +47,14 @@ fn forget_vault(
     Ok(memory.desktop_vault(request.scope, project.as_ref())?)
 }
 
+pub fn resolve_vault(
+    memory: &MemoryService,
+    runtime: Option<&aura_workspace::WorkspaceRuntime>,
+    request: &MemoryVaultRequest,
+) -> anyhow::Result<std::sync::Arc<Vault>> {
+    forget_vault(memory, runtime, request)
+}
+
 fn decode<T: serde::de::DeserializeOwned>(params: Value) -> anyhow::Result<T> {
     Ok(serde_json::from_value(params)?)
 }
@@ -139,13 +147,11 @@ pub fn run(
         "memory.vault.standing.set" => {
             let input: MemoryStandingSetRequest = decode(params)?;
             let workspace = workspace(runtime_workspace, input.vault.workspace_id)?;
-            serde_json::to_value(
-                memory.desktop_vault(input.vault.scope, workspace.as_ref())?.set_standing(
-                    input.id,
-                    &input.expected_hash,
-                    input.enabled,
-                )?,
-            )?
+            let updated = memory
+                .desktop_vault(input.vault.scope, workspace.as_ref())?
+                .set_standing(input.id, &input.expected_hash, input.enabled)?;
+            let _ = memory.sync_canvas_metadata_only();
+            serde_json::to_value(updated)?
         }
         "memory.settings.get" => {
             let _: aura_agent_domain::EmptyToolInput = decode(params)?;

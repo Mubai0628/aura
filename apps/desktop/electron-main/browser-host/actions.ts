@@ -538,6 +538,10 @@ async function act(
       const state = pages.state(session, pageId);
       if (outcome === 'closed' || state === undefined || state.closed || contents.isDestroyed())
         return done(command, 'about:blank', { outcome: 'closed', page: null });
+      if (outcome !== 'done') {
+        pages.setUserControl(session, pageId, true);
+        return done(command, 'about:blank', { outcome, page: null });
+      }
       await settle(contents, 5_000);
       return done(command, url(), {
         outcome,
@@ -592,22 +596,32 @@ export async function execute(
   if (pageId === undefined)
     return refused(command, 'about:blank', NO_SUCH_PAGE(command.page ?? ''));
   const handed = pageId !== MODEL_PAGE_ID;
-  const state = pages.state(session, pageId);
-  const open = state !== undefined && !state.closed;
-  const current = () => pages.contents(session, pageId)?.getURL() ?? 'about:blank';
-  if (action.kind === 'close') {
-    if (handed) return refused(command, current(), USER_PAGE_CLOSE);
-    pages.close(session, MODEL_PAGE_ID);
-    return done(command, 'about:blank', { closed: open });
-  }
-  if (action.kind !== 'open' && !open)
-    return refused(command, 'about:blank', '还没有打开页面：先用 browser.open 打开一个页面。');
   const access = {
     kind: 'model' as const,
     readOnly: command.access.read_only,
     approvedHosts: command.access.approved_hosts,
     fileRoot: command.access.file_root ?? undefined,
   };
+  if (action.kind !== 'open' && action.kind !== 'close') {
+    const prior = await pages.ensureRecovered(session, pageId, access);
+    if (prior === 'closed')
+      return refused(command, 'about:blank', '该页已关闭，请先让用户核对目标。');
+    if (prior === 'awaiting-user' || prior === 'invalid')
+      return refused(command, 'about:blank', '上次的页面需要用户重新打开或交还，未恢复操作权。');
+  }
+  const state = pages.state(session, pageId);
+  const open = state !== undefined && !state.closed;
+  const current = () => pages.contents(session, pageId)?.getURL() ?? 'about:blank';
+  if (pages.continuity?.sites.active || (state?.userInControl && action.kind !== 'request_user'))
+    return refused(command, 'about:blank', TAKEN_OVER);
+  if (action.kind === 'close') {
+    if (handed) return refused(command, current(), USER_PAGE_CLOSE);
+    await pages.continuity?.tabs.closeGroup([{ sessionId: session, pageId }]);
+    pages.close(session, MODEL_PAGE_ID);
+    return done(command, 'about:blank', { closed: open });
+  }
+  if (action.kind !== 'open' && !open)
+    return refused(command, 'about:blank', '还没有打开页面：先用 browser.open 打开一个页面。');
   if (!open && !handed)
     pages.open(session, MODEL_PAGE_ID, access, action.kind === 'open' ? action.url : undefined);
   pages.setAccess(session, pageId, access);
@@ -615,7 +629,23 @@ export async function execute(
   if (contents === undefined)
     return refused(command, 'about:blank', '页面没有打开，请重试 browser.open。');
   const debug = isDebugging(action);
-  if (isInput(action) || debug) {
+  const privateView = contents as unknown as import('electron').WebContents;
+  const security = pages.continuity?.accounts;
+  const initialDocument = pages.documentId(session, pageId);
+  const writing = isInput(action) || debug || action.kind === 'navigate';
+  const stale = () =>
+    pages.contents(session, pageId) !== contents ||
+    !pages.policy.enabled ||
+    pages.continuity?.sites.active ||
+    contents.isDestroyed() ||
+    (handed && commandPage(pages, command) !== pageId);
+  const changed = () =>
+    initialDocument !== pages.documentId(session, pageId) ||
+    !!(command.expected_document_id && command.expected_document_id !== initialDocument);
+  const held = () => !!pages.state(session, pageId)?.userInControl;
+  if (writing) {
+    if (changed())
+      return refused(command, current(), '页面已经变化，请先调用 browser.snapshot 获取新快照。');
     if (pages.state(session, pageId)?.userInControl) return refused(command, current(), TAKEN_OVER);
     const touched = pages.userHad(session, pageId);
     if (touched !== undefined) return refused(command, current(), TOUCHED[touched].refusal);
@@ -631,9 +661,12 @@ export async function execute(
   // While the model waits for the user's help, the page is the user's, not Aura's at work.
   const working = action.kind !== 'request_user';
   if (working) pages.setAgentActive(session, pageId, true);
+  let tools: PageDebugger | undefined;
+  let acted = false;
   try {
     await settle(contents, 5_000);
     const devtools = deps.debuggerFor(contents);
+    tools = devtools;
     await devtools.ready();
     const scale = await deps.emulate(session, pageId, devtools);
     const why = debuggingRefusal(
@@ -644,9 +677,69 @@ export async function execute(
     );
     if (why || (debug && contents.isLoading()))
       return refused(command, current(), why ?? '页面仍在加载，本次调试未执行。请先刷新页面快照。');
-    if (debug && (pages.state(session, pageId)?.userInControl || pages.userHad(session, pageId)))
-      return refused(command, current(), TAKEN_OVER);
+    const protectedView = security && (await security.protected(privateView));
+    if (working && protectedView) {
+      pages.setUserControl(session, pageId, true);
+      return refused(command, 'about:blank', TAKEN_OVER);
+    }
+    const privateSite = !!(
+      security &&
+      (protectedView || (await security.debugBlocked(privateView, true)))
+    );
+    if (privateSite && (debug || action.kind === 'console')) {
+      devtools.forgetPrivate();
+      return refused(
+        command,
+        'about:blank',
+        '此页可能包含登录凭据，无法使用脚本、控制台或网络调试。请使用普通页面快照。',
+      );
+    }
+    if (
+      stale() ||
+      (working && held()) ||
+      (writing && (changed() || pages.userHad(session, pageId)))
+    )
+      return refused(command, 'about:blank', TAKEN_OVER);
+    if (privateSite || !working) {
+      devtools.forgetPrivate();
+      devtools.redactLogs = true;
+    }
+    devtools.guard = (method) => {
+      if (stale() || held() || pages.continuity?.forms.sensitive(privateView)) return false;
+      const raw =
+        method.startsWith('Input.') ||
+        method === 'DOM.focus' ||
+        method === 'Runtime.callFunctionOn' ||
+        (method === 'Runtime.evaluate' && action.kind === 'type') ||
+        debug;
+      if (raw && writing && changed()) return false;
+      if (raw) acted = true;
+      return true;
+    };
     const result = await act(deps, command, pageId, contents, devtools, scale);
+    if (
+      action.kind === 'request_user' &&
+      result.outcome.outcome === 'completed' &&
+      (result.outcome.result as { outcome?: string }).outcome !== 'done'
+    )
+      return result;
+    if (stale() || held() || (security && (await security.protected(privateView)))) {
+      devtools.forgetPrivate();
+      if (!stale()) pages.setUserControl(session, pageId, true);
+      if (acted) throw Error('网页进入登录或接管状态。请先让用户核对上次操作。');
+      return refused(command, 'about:blank', TAKEN_OVER);
+    }
+    if (security && (await security.debugBlocked(privateView))) {
+      devtools.forgetPrivate();
+      if (debug || action.kind === 'console')
+        return refused(command, 'about:blank', '当前网页暂停调试。');
+      if (result.outcome.outcome === 'completed') {
+        const data = result.outcome.result as Record<string, unknown>;
+        if ('console' in data) data.console = [];
+        if ('dialogs' in data) data.dialogs = [];
+      }
+    }
+    if (stale() || held()) return refused(command, 'about:blank', TAKEN_OVER);
     if (result.outcome.outcome === 'completed' && LOOKS.has(action.kind))
       pages.modelLooked(session, pageId);
     const observedDocument = pages.documentId(session, pageId);
@@ -662,6 +755,13 @@ export async function execute(
       },
     };
   } finally {
+    if (tools) {
+      tools.guard = undefined;
+      if (tools.redactLogs) {
+        tools.forgetPrivate();
+        tools.redactLogs = held();
+      }
+    }
     if (working) pages.setAgentActive(session, pageId, false);
   }
 }

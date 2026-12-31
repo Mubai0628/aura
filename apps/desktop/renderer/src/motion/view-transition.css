@@ -1,0 +1,288 @@
+/* Native View Transitions for screen, session, and sub-agent switches.
+   view-transition-name is attached only while data-vt is set so resting views avoid extra
+   stacking contexts and fixed overlays remain unaffected. */
+
+::view-transition {
+  pointer-events: none;
+}
+
+/* Keep floating toast notifications undisturbed above view transitions. */
+html[data-vt] .notification-viewport {
+  view-transition-name: aura-notifications;
+}
+
+html[data-vt]::view-transition-group(aura-notifications) {
+  z-index: 100;
+  animation: none;
+}
+
+html[data-vt]::view-transition-old(aura-notifications),
+html[data-vt]::view-transition-new(aura-notifications) {
+  animation: none;
+}
+
+/* GPU-composited radial expansion between workspace and settings, originating from the toggle button. */
+html[data-vt='screen-radial']::view-transition-group(root) {
+  animation: none;
+}
+
+html[data-vt='screen-radial']::view-transition-old(root),
+html[data-vt='screen-radial']::view-transition-new(root) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+
+html[data-vt='screen-radial']::view-transition-old(root) {
+  z-index: 1;
+  animation: vt-radial-old 620ms cubic-bezier(0.32, 0.08, 0.22, 1) both;
+}
+
+html[data-vt='screen-radial']::view-transition-new(root) {
+  z-index: 2;
+  mix-blend-mode: normal;
+  animation: vt-radial-new 620ms cubic-bezier(0.32, 0.08, 0.22, 1) both;
+}
+
+@keyframes vt-radial-old {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.94;
+  }
+}
+
+@keyframes vt-radial-new {
+  from {
+    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+    opacity: 0.92;
+  }
+
+  to {
+    clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
+    opacity: 1;
+  }
+}
+
+/* GPU-composited curved S-wave wipe scoped to the main stage; sidebar sits above so the wide veil flows cleanly out. */
+html[data-vt='session-wave'] .left-pane-slot {
+  view-transition-name: session-sidebar;
+}
+
+html[data-vt='session-wave']::view-transition-group(session-sidebar) {
+  z-index: 5;
+  animation: none;
+}
+
+html[data-vt='session-wave']::view-transition-old(session-sidebar),
+html[data-vt='session-wave']::view-transition-new(session-sidebar) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+  animation: none;
+}
+
+html[data-vt='session-wave']
+  .workspace-shell
+  > :not(.left-pane-slot, .left-panel-resizer, .left-sidebar-reopen) {
+  view-transition-name: session-stage;
+}
+
+html[data-vt='session-wave']::view-transition-old(root),
+html[data-vt='session-wave']::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: var(--ease-out);
+}
+
+html[data-vt='session-wave']::view-transition-group(session-stage) {
+  z-index: 2;
+  animation: none;
+  overflow: clip;
+}
+
+html[data-vt='session-wave']::view-transition-old(session-stage),
+html[data-vt='session-wave']::view-transition-new(session-stage) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+
+html[data-vt='session-wave']::view-transition-old(session-stage) {
+  z-index: 1;
+  animation: vt-wave-old 620ms cubic-bezier(0.32, 0.08, 0.22, 1) both;
+}
+
+html[data-vt='session-wave']::view-transition-new(session-stage) {
+  z-index: 2;
+  mix-blend-mode: normal;
+  animation: vt-wave-new 620ms cubic-bezier(0.32, 0.08, 0.22, 1) both;
+}
+
+@keyframes vt-wave-old {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.96;
+  }
+}
+
+@keyframes vt-wave-new {
+  from {
+    clip-path: polygon(
+      -120px 0%,
+      -16px 0%,
+      -64px 16%,
+      -12px 34%,
+      -66px 52%,
+      -16px 70%,
+      -60px 86%,
+      -24px 100%,
+      -120px 100%
+    );
+  }
+
+  to {
+    clip-path: polygon(
+      -120px 0%,
+      calc(var(--vt-stage-w, 100vw) + 64px) 0%,
+      calc(var(--vt-stage-w, 100vw) + 16px) 16%,
+      calc(var(--vt-stage-w, 100vw) + 68px) 34%,
+      calc(var(--vt-stage-w, 100vw) + 14px) 52%,
+      calc(var(--vt-stage-w, 100vw) + 64px) 70%,
+      calc(var(--vt-stage-w, 100vw) + 20px) 86%,
+      calc(var(--vt-stage-w, 100vw) + 56px) 100%,
+      -120px 100%
+    );
+  }
+}
+
+/* Wide translucent blurred S-wave mist band pixel-locked to the polygon centerline via transform3d. */
+.vt-wave-veil {
+  position: fixed;
+  width: 280px;
+  pointer-events: none;
+  overflow: visible;
+  view-transition-name: session-wave-veil;
+}
+
+.vt-wave-veil svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: blur(14px);
+}
+
+.vt-wave-veil-mist {
+  opacity: 0.78;
+}
+
+.vt-wave-veil-light {
+  opacity: 0.72;
+}
+
+html[data-vt='session-wave']::view-transition-group(session-wave-veil) {
+  z-index: 3;
+  animation: none;
+  pointer-events: none;
+}
+
+html[data-vt='session-wave']::view-transition-old(session-wave-veil) {
+  display: none;
+}
+
+html[data-vt='session-wave']::view-transition-new(session-wave-veil) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+  mix-blend-mode: normal;
+  animation:
+    vt-wave-veil-move 620ms cubic-bezier(0.32, 0.08, 0.22, 1) both,
+    vt-wave-veil-fade 620ms linear both;
+}
+
+@keyframes vt-wave-veil-move {
+  from {
+    transform: translate3d(-180px, 0, 0);
+  }
+
+  to {
+    transform: translate3d(calc(var(--vt-stage-w, 100vw) - 100px), 0, 0);
+  }
+}
+
+@keyframes vt-wave-veil-fade {
+  0% {
+    opacity: 0;
+  }
+
+  8% {
+    opacity: 1;
+  }
+
+  88% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Closing a sub-agent record slides and fades the outgoing snapshot over the parent conversation. */
+html[data-vt='subagent-back'] .conversation-workspace {
+  view-transition-name: subagent-stage;
+}
+
+html[data-vt='subagent-back']::view-transition-group(subagent-stage) {
+  animation: none;
+}
+
+html[data-vt='subagent-back']::view-transition-old(subagent-stage),
+html[data-vt='subagent-back']::view-transition-new(subagent-stage) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+
+html[data-vt='subagent-back']::view-transition-old(subagent-stage) {
+  z-index: 2;
+  animation: vt-subagent-out 200ms var(--ease-out) both;
+}
+
+html[data-vt='subagent-back']::view-transition-new(subagent-stage) {
+  z-index: 1;
+  animation: none;
+}
+
+@keyframes vt-subagent-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-wave-veil {
+    display: none;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

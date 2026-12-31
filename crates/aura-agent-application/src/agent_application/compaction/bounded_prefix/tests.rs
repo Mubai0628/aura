@@ -88,7 +88,7 @@ fn fixture() -> (RequestPrefix, CompactionAnchorManifest, ModelExecutionSnapshot
 }
 
 #[test]
-fn compaction_bounded_prefix_replays_the_current_state_once_on_the_wire() {
+fn compaction_bounded_prefix_keeps_single_tail_state_once_on_the_wire() {
     let (original, manifest, mut snapshot) = fixture();
     let ask = "Compaction request: write the summary.";
     let compaction_id = ContextProjectionSnapshotId::new();
@@ -98,6 +98,7 @@ fn compaction_bounded_prefix_replays_the_current_state_once_on_the_wire() {
             .is_none()
     );
     let bounded = through_coverage(&original, &manifest, &snapshot).expect("bounded prefix");
+    assert!(bounded.instruction_envelope.task_state_replay.is_none());
     let selected = prefix::attempt(&bounded, ask, compaction_id, &snapshot, &[], Arc::from([]))
         .expect("evaluate bounded prefix")
         .expect("room for a summary");
@@ -137,27 +138,17 @@ fn compaction_bounded_prefix_replays_the_current_state_once_on_the_wire() {
         })
         .expect("encode without issuing a model request");
     let body: serde_json::Value = serde_json::from_slice(&wire.body).expect("request body");
+    assert!(!body["instructions"].as_str().expect("instructions").contains(CURRENT_STATE));
     let input = body["input"].as_array().expect("Responses input");
-    let state = request.instruction_envelope.task_state_replay.expect("replay kept");
-    assert_eq!(
-        state.updates.last().expect("current update").after,
-        event_id(&bounded.conversation_items[1])
-    );
-    assert_eq!(
-        state.updates[0],
-        original.instruction_envelope.task_state_replay.expect("original replay").updates[0]
-    );
-    assert_eq!(input.iter().filter(|item| item["content"][0]["text"] == CURRENT_STATE).count(), 1,);
+    assert_eq!(input.iter().filter(|item| item["content"][0]["text"] == CURRENT_STATE).count(), 1);
+    assert_eq!(input[input.len() - 2]["role"], "user");
+    assert_eq!(input[input.len() - 2]["content"][0]["text"], CURRENT_STATE);
     assert_eq!(input.last().expect("closing question")["content"][0]["text"], ask);
 }
 
 #[test]
-fn compaction_bounded_prefix_uses_the_instruction_block_if_the_last_position_is_taken() {
-    let (mut original, manifest, snapshot) = fixture();
-    let last_retained = event_id(&original.conversation_items[1]);
-    original.instruction_envelope.task_state_replay.as_mut().expect("replay").updates[0].after =
-        last_retained;
-
+fn compaction_bounded_prefix_drops_legacy_replay_and_keeps_instruction_blocks() {
+    let (original, manifest, snapshot) = fixture();
     let bounded = through_coverage(&original, &manifest, &snapshot).expect("bounded prefix");
     assert!(bounded.instruction_envelope.task_state_replay.is_none());
     assert_eq!(
@@ -167,16 +158,9 @@ fn compaction_bounded_prefix_uses_the_instruction_block_if_the_last_position_is_
 }
 
 #[test]
-fn compaction_bounded_prefix_preserves_a_stable_or_absent_replay() {
+fn compaction_bounded_prefix_preserves_envelope_without_replay() {
     let (mut original, manifest, snapshot) = fixture();
-    let replay = original.instruction_envelope.task_state_replay.as_mut().expect("replay");
-    replay.updates.clear();
-    CURRENT_STATE.clone_into(&mut replay.leading);
-    for absent in [false, true] {
-        if absent {
-            original.instruction_envelope.task_state_replay = None;
-        }
-        let bounded = through_coverage(&original, &manifest, &snapshot).expect("bounded prefix");
-        assert_eq!(bounded.instruction_envelope, original.instruction_envelope);
-    }
+    original.instruction_envelope.task_state_replay = None;
+    let bounded = through_coverage(&original, &manifest, &snapshot).expect("bounded prefix");
+    assert_eq!(bounded.instruction_envelope, original.instruction_envelope);
 }

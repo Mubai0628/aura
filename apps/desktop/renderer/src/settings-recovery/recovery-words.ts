@@ -19,6 +19,7 @@ const REFERENCES: Readonly<Record<string, string>> = {
   default_model_profile_id: '默认模型',
   default_provider_id: '默认服务商',
   default_endpoint_id: '默认连接',
+  upload_limit_mib_per_minute: '每分钟上传上限',
   credential_id: '凭据',
   credential_revision: '凭据',
   fixed_tool_ids: '固定的工具',

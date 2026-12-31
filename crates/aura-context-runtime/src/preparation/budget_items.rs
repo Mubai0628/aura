@@ -55,7 +55,11 @@ pub(super) fn build_pending_budget_items(
         if block.kind == LogicalInstructionKind::TaskState
             && let Some(replay) = &assembly.instruction_envelope.task_state_replay
         {
-            for (index, content) in replay.messages().enumerate() {
+            let updates = aura_model_transport::checkpoint_updates(request.provider, replay);
+            for (index, content) in std::iter::once(replay.leading.as_str())
+                .chain(updates.iter().map(|u| u.content.as_str()))
+                .enumerate()
+            {
                 push_text_budget_item(
                     &mut items,
                     content.to_owned(),

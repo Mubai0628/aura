@@ -3,7 +3,10 @@
  * persistent profile; the renderer shows and drives the user's view of them, and Core (B2)
  * drives a session's model page. The settings come from Core and are read again after a save.
  */
+import { join } from 'node:path';
+import { BrowserContinuity } from './continuity.js';
 import {
+  type WebContents,
   BrowserWindow,
   ipcMain,
   session,
@@ -31,6 +34,7 @@ import { parsedRules } from './site-rules.js';
 import { openWorkspacePage } from './workspace-page.js';
 
 export interface BrowserHostOptions {
+  storageOwner?: import('./local-record.js').StorageOwner;
   window(): BrowserWindow | undefined;
   assertTrustedSender(event: IpcMainInvokeEvent): void;
   core():
@@ -40,6 +44,10 @@ export interface BrowserHostOptions {
 }
 
 export interface BrowserHost {
+  /** A rejected save or page veto keeps the installation running. */
+  prepareInstallerExit(signal: AbortSignal): Promise<void>;
+  flush(): Promise<void>;
+  forget(sessionId: string): Promise<void>;
   readonly pages: BrowserPages;
   /** A `browser.settings.*` result passing through Main. */
   applySettings(snapshot: unknown): void;
@@ -58,6 +66,7 @@ function createView(): PageView {
   const view = new WebContentsView({
     webPreferences: {
       partition: BROWSER_PARTITION,
+      preload: join(import.meta.dirname, '../../preload/browser-login.cjs'),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -102,12 +111,18 @@ export function installBrowserHost(options: BrowserHostOptions): BrowserHost {
     window.on('page-title-updated', (event) => event.preventDefault());
     return window as unknown as DevToolsHostWindow;
   });
-  guardProfile(session.fromPartition(BROWSER_PARTITION) as unknown as ProfileSession, pages);
-  pages.onState((state) => {
+  const profile = session.fromPartition(BROWSER_PARTITION);
+  const continuity = new BrowserContinuity(options, pages, profile);
+  pages.continuity = continuity;
+  guardProfile(profile as unknown as ProfileSession, pages);
+  const publish = (state: import('../../shared/browser-api.js').BrowserPageState) => {
     const contents = options.window()?.webContents;
     if (contents !== undefined && !contents.isDestroyed())
       contents.send(BROWSER_STATE_CHANNEL, state);
-  });
+  };
+  pages.onState(publish);
+  const prepare = () =>
+    continuity.tabs.prepare(publish).catch(() => options.log('browser.tabs_unavailable', {}));
 
   let appliedSettings = 0;
   let refreshing: Promise<void> | undefined;
@@ -145,6 +160,7 @@ export function installBrowserHost(options: BrowserHostOptions): BrowserHost {
         const snapshot = await core.requestAgent('browser.settings.get', {});
         // A settings save that arrived while this read waited is newer than its answer.
         if (before === appliedSettings) applySettings(snapshot);
+        await prepare();
       } catch {
         if (before === appliedSettings)
           pages.setPolicy({ enabled: false, allowed: [], blocked: [], closedBecause: 'unread' });
@@ -166,20 +182,32 @@ export function installBrowserHost(options: BrowserHostOptions): BrowserHost {
   const zoom = () => options.window()?.webContents.getZoomFactor() ?? 1;
   const run = async (command: BrowserUserCommand): Promise<BrowserCommandResult> => {
     if (command.kind === 'clear-data') {
-      const profile = session.fromPartition(BROWSER_PARTITION);
-      await Promise.all([profile.clearStorageData(), profile.clearCache()]);
-      return { ok: true };
+      return { ok: false, message: '请在浏览器设置中先查看清除范围。' };
     }
     const { sessionId, pageId } = command;
+    if (pages.heldForInstaller && command.kind !== 'hide')
+      return { ok: false, message: '正在保存浏览器状态。请稍后再试。' };
+    if (continuity.sites.active && command.kind !== 'hide')
+      return { ok: false, message: '正在清除站点数据，请稍后再试。' };
+    const view = () => pages.contents(sessionId, pageId) as unknown as WebContents | undefined;
+    if (['text', 'picture', 'hand-over', 'release-control', 'assist-done'].includes(command.kind)) {
+      const contents = view();
+      if (contents && (await continuity.accounts.protected(contents)))
+        return { ok: false, message: '请先在此页完成登录或验证。' };
+    }
     switch (command.kind) {
       case 'open':
         await refresh();
         if (!pages.policy.enabled)
           return { ok: false, message: closedText(pages.policy, NOT_OPENED) };
+        if ((await pages.ensureRecovered(sessionId, pageId)) === 'closed' && pageId !== 'model')
+          return { ok: false, message: '这个标签页已关闭。' };
         return { ok: true, state: pages.open(sessionId, pageId) };
       case 'show': {
         if (!pages.policy.enabled)
           return { ok: false, message: closedText(pages.policy, NOT_OPENED) };
+        if ((await pages.ensureRecovered(sessionId, pageId)) === 'closed')
+          return { ok: false, message: '这个标签页已关闭。' };
         const scale = zoom();
         const { x, y, width, height } = command.bounds;
         return {
@@ -196,7 +224,9 @@ export function installBrowserHost(options: BrowserHostOptions): BrowserHost {
         await refresh();
         if (!pages.policy.enabled)
           return { ok: false, message: closedText(pages.policy, NOT_OPENED) };
-        return openWorkspacePage(pages, options.core(), command);
+        return openWorkspacePage(pages, options.core(), command, (file) =>
+          continuity.tabs.rememberFile(sessionId, pageId, command.workspaceId, command.path, file),
+        );
       case 'hide':
         pages.hide(sessionId, pageId);
         return { ok: true };
@@ -226,10 +256,12 @@ export function installBrowserHost(options: BrowserHostOptions): BrowserHost {
         pages.history(sessionId, pageId, command.kind);
         return { ok: true };
       case 'close':
+        await continuity.tabs.closeGroup([command]);
         pages.close(sessionId, pageId);
         return { ok: true };
       case 'take-control':
       case 'release-control':
+        if (command.kind === 'release-control' && view()) continuity.accounts.revoke(view()!);
         pages.setUserControl(sessionId, pageId, command.kind === 'take-control');
         // Handing the page back answers the model's request that waits for it.
         if (command.kind === 'release-control') models.answerAssist(sessionId, 'done', pageId);
@@ -239,6 +271,8 @@ export function installBrowserHost(options: BrowserHostOptions): BrowserHost {
           return { ok: false, message: closedText(pages.policy, '页面没有交给模型') };
         if (pages.handOver(sessionId, pageId) === undefined)
           return { ok: false, message: '这个页面已关闭，没有交给模型' };
+        if (view()) continuity.accounts.revoke(view()!);
+        await continuity.tabs.commit(sessionId, true);
         models.handedOver(sessionId, pageId);
         return { ok: true, state: pages.state(sessionId, pageId) };
       }
@@ -259,6 +293,7 @@ export function installBrowserHost(options: BrowserHostOptions): BrowserHost {
       }
       case 'assist-done':
       case 'assist-decline':
+        if (view()) continuity.accounts.revoke(view()!);
         return models.answerAssist(
           sessionId,
           command.kind === 'assist-done' ? 'done' : 'declined',
@@ -275,20 +310,29 @@ export function installBrowserHost(options: BrowserHostOptions): BrowserHost {
     if (command === undefined) return { ok: false, message: '无效的浏览器命令' };
     try {
       return await run(command);
-    } catch (error) {
-      options.log('browser_command_failed', {
-        kind: command.kind,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    } catch {
+      options.log('browser_command_failed', { kind: command.kind });
       return {
         ok: false,
         message: `${browserNotDone(command.kind)}（Aura 内部出错，已写入日志）；请重试，仍不行请重启 Aura。`,
       };
     }
   });
-  ipcMain.handle(BROWSER_PAGES_CHANNEL, (event) => {
+  ipcMain.handle(BROWSER_PAGES_CHANNEL, async (event) => {
     options.assertTrustedSender(event);
-    return pages.states();
+    await prepare();
+    return continuity.tabs.states();
   });
-  return { pages, applySettings, refreshSettings: refresh, bindCore: models.bind };
+  return {
+    pages,
+    applySettings,
+    refreshSettings: refresh,
+    bindCore: models.bind,
+    prepareInstallerExit: (signal) => continuity.close(signal),
+    flush: () => continuity.close(),
+    forget: async (sessionId) => {
+      await continuity.tabs.remove(sessionId);
+      pages.closeSession(sessionId);
+    },
+  };
 }

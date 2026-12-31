@@ -108,6 +108,7 @@ pub fn context(db: &Connection, turn: TurnTaskId) -> StoreResult<Option<serde_js
     let original = turns::load(db, source.source_turn_task_id)?;
     Ok(Some(serde_json::json!({
         "request": source,
+        "resumption": if source.kind == AgentRelatedTurnKind::Recover { Some(super::resumption::progress(db,&original,turn)?) } else { None },
         "turn": original,
         "todo": work::todo(db, original.turn_task_id)?,
         "goal": if original.mode == AgentTaskMode::Goal { Some(work::goal(db, original.turn_task_id)?) } else { None },

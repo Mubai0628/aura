@@ -82,10 +82,13 @@ export function installMainErrorHandlers(
   processEvents: EventEmitter,
   appEvents: EventEmitter,
   reporter: MainErrorReporter,
+  canQuit: () => boolean = () => true,
 ) {
   const exception = (reason: unknown) => reporter.report('uncaught_exception', reason);
   const rejection = (reason: unknown) => reporter.report('unhandled_rejection', reason);
-  const quitting = () => reporter.beginQuit();
+  const quitting = () => {
+    if (canQuit()) reporter.beginQuit();
+  };
   // Mark quit before any existing listener can fail. The default Electron error
   // dialog yields to the explicit process listener installed here.
   appEvents.prependListener('before-quit', quitting);

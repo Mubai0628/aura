@@ -37,12 +37,9 @@ impl AgentApplication {
             let permission = (*permission).clone();
             let step = (*step).clone();
             self.store
-            .run_critical(
+            .read_snapshot(
                 StoreStep::run(run_id, "agent.context.assemble"),
-                StoreAccess::Read,
-                move || -> anyhow::Result<_> {
-                    let store = app.execution.journal.lock()?;
-                    let db = store.database.connection();
+                move |db| -> anyhow::Result<_> {
                     let run = turns::load_run(db, run_id)?;
                     let turn = turns::load(db, run.turn_task_id)?;
                     let bundle =
@@ -103,6 +100,23 @@ impl AgentApplication {
                     if let Some(peers) = app.peer_prompt_state(db, &turn, delivery.as_ref())? {
                         state["peer_collaboration"] = peers;
                     }
+                    if !peer && run.parent_agent_run_id.is_none() {
+                        let (active_brief, last_archived_brief) =
+                            aura_persistence_v2::agent::task_brief::load_prompt_view(
+                                db,
+                                turn.session_id,
+                            )?;
+                        if let Some(brief) = active_brief {
+                            state["active_task_brief"] = serde_json::to_value(brief)?;
+                        }
+                        if let Some(archived) = last_archived_brief {
+                            state["last_archived_task_brief"] = serde_json::json!({
+                                "brief_id": archived.brief_id,
+                                "title": archived.title,
+                                "archived_at": archived.archived_at,
+                            });
+                        }
+                    }
                     // The tools' own descriptions send a model to the command line first; in the
                     // 小窗 that opens things on the user's desktop instead.
                     if computer
@@ -130,9 +144,13 @@ impl AgentApplication {
         step: &ModelStep,
         budget: u64,
         access: super::compaction::dependencies::Access,
-    ) -> anyhow::Result<(model_context::ModelHistory, super::compaction::AuthorizedCheckpoint)>
-    {
+    ) -> anyhow::Result<(
+        model_context::ModelHistory,
+        super::compaction::AuthorizedCheckpoint,
+        Vec<EventId>,
+    )> {
         let (run, session, step_id) = (turn.agent_run_id, turn.session_id, step.model_step_id);
+        let turn = turn.clone();
         let continuation = step.continuation.clone();
         Ok(self.store
             .read(StoreStep::run(run, "agent.context.history"), move |db| {
@@ -153,13 +171,12 @@ impl AgentApplication {
                     "missing_adopted_groups":history.missing_adopted.len(),
                     "checkpoint":checkpoint.record.as_ref().map(|record| record.id),
                 }));
-                if let AgentContinuation::QueryAnswered { user_event_id, .. } = continuation {
-                    if !matches!(history.items.last(),Some(LogicalConversationItem::User{source_event_id,..}) if *source_event_id==user_event_id) {
-                        return Err(aura_persistence_core::PersistenceCoreError::Invalid("agent.query_answer_history"));
-                    }
-                    history.items.pop();
-                }
-                Ok((history, checkpoint))
+                let additions=match continuation {
+                    AgentContinuation::QueryAnswered{user_event_id,..}=>
+                        detach_answer_batch(db,&turn,user_event_id,&mut history.items)?,
+                    _=>Vec::new(),
+                };
+                Ok((history, checkpoint,additions))
             })
             .await?)
     }
@@ -175,9 +192,8 @@ fn source_input(
         let user = session::user_message(db, turn.session_id, id)?;
         Ok(Some((user.event_id, user.text)))
     };
-    if let AgentContinuation::QueryAnswered { user_event_id, .. } = continuation {
-        return message(*user_event_id);
-    }
+    // A newly answered question and any additions consumed at that boundary share
+    // the same ordering as other user inputs. The last of them supplies the source.
     let mut additions = aura_persistence_v2::agent::inbox::consumed(db, turn.turn_task_id)?
         .into_iter()
         .flat_map(|group| group.user_event_ids)

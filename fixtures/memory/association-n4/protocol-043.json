@@ -1,0 +1,41 @@
+{
+  "study": "association-043",
+  "input_version": "association-query-320/utf8-paragraph-v1",
+  "development_files": [
+    "development.json",
+    "holdout.json",
+    "holdout-online.json",
+    "development-043.json"
+  ],
+  "holdout_file": "holdout-043.json",
+  "development_sha256": "9b8c86c726cfcbeca9cd96256b8dbb297272afc25834e1cf4ac085de58db4e01",
+  "holdout_sha256": "a6e953ba92f2bac566a62eaeb5e7e9acbb5b512e165ef9682d0f8136a7c9f4af",
+  "counts": {
+    "development": {
+      "topics": 27,
+      "notes": 52,
+      "probes": 60,
+      "unrelated": 13,
+      "zero_expected": 14
+    },
+    "holdout": {
+      "topics": 9,
+      "notes": 17,
+      "probes": 20,
+      "unrelated": 12,
+      "zero_expected": 12
+    }
+  },
+  "profiles": [
+    "openai/text-embedding-3-small/1536",
+    "alibaba-cn/qwen3.7-text-embedding-flash/1024"
+  ],
+  "selection": "D55 grid 0.20..0.96 step 0.02 x k(60,20,100) x (maximum,mean_vector). Maximize evidence at 3, minimize interference fraction at 3, maximize evidence at 6, prefer k=60 and maximum, then lower median of longest contiguous optimum. Use development only.",
+  "gate": "Quality::qualifies vs optimized literal. All unrelated empty. At 3 and production, strictly more evidence, no interference fraction increase, same zero_expected successes, zero wrong_old and cross_scope. At 6 diagnostic only. Research freezes never qualify for release.",
+  "comparison": "legacy literal, filtered literal, bounded expansion, reranked production, then live agent delivery. Prior revealed folds are development regression only.",
+  "budget": {
+    "candidates": 12,
+    "remainder_tokens": 80000,
+    "association_tokens": 8000
+  }
+}

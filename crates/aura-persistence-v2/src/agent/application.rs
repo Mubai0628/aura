@@ -96,6 +96,30 @@ pub fn submitted(
 pub fn cancellation_requested(db: &Connection, run: AgentRunId) -> StoreResult<bool> {
     Ok(facts::latest::<bool>(db, &run.to_string(), "agent.cancel_requested")?.unwrap_or(false))
 }
+/// The sender's withdrawal takes precedence even if two windows stop the same receiver.
+/// Older cancelled runs have no positive receipt and cannot be resumed as if still assigned.
+pub fn request_peer_stop(
+    tx: &Transaction<'_>,
+    run: AgentRunId,
+    at: UtcTimestamp,
+    recipient: bool,
+) -> StoreResult<()> {
+    if !recipient || !cancellation_requested(tx, run)? {
+        let task = turns::load(tx, turns::load_run(tx, run)?.turn_task_id)?;
+        if !task.state.terminal() && super::peer_input::delivery(tx, &task)?.is_some() {
+            facts::append(
+                tx,
+                EventId::new(),
+                &run.to_string(),
+                "agent.peer_recipient_stop",
+                &recipient,
+                at,
+            )?;
+        }
+    }
+    request_cancel(tx, run, at)
+}
+
 pub fn request_cancel(tx: &Transaction<'_>, run: AgentRunId, at: UtcTimestamp) -> StoreResult<()> {
     let r = turns::load_run(tx, run)?;
     let t = turns::load(tx, r.turn_task_id)?;
@@ -158,7 +182,8 @@ pub fn after_batch(
     if old.state != (AgentRunState::ToolsRunning { tool_batch_id: batch })
         || group.agent_run_id != run_id
         || group.tool_batch_id != batch
-        || !crate::context::history(tx, turn.session_id)?.iter().any(|g| g == group)
+        || crate::context::history_by_tool_batch(tx, turn.session_id, batch)?.as_ref()
+            != Some(group)
     {
         return Err(Error::Conflict);
     }

@@ -79,6 +79,11 @@ pub(super) const ALONE: &[Alone] = &[
     Alone {
         package: "aura-memory",
         kind: Kind::Test,
+        test: "large_vault_perf::large_vault_2500_notes_dense_graph_indexes_and_latency",
+    },
+    Alone {
+        package: "aura-memory",
+        kind: Kind::Test,
         test: "performance_long_queries::measure_long_instructions_on_10000_notes",
     },
     Alone {

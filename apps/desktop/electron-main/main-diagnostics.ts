@@ -13,6 +13,7 @@ export function installMainDiagnostics(options: {
   contents: () => WebContents | undefined;
   trust: (event: IpcMainInvokeEvent) => void;
   stop: () => void;
+  canQuit?: () => boolean;
   flush: () => Promise<unknown> | undefined;
   /** Set when Aura should exit with a code of its own once Core has stopped. */
   exitCode?: () => number | undefined;
@@ -37,11 +38,12 @@ export function installMainDiagnostics(options: {
       }
     },
   });
-  installMainErrorHandlers(process, app, reporter);
+  installMainErrorHandlers(process, app, reporter, options.canQuit);
   registerMainErrorsIpc(reporter, options.trust);
   app.on(
     'before-quit',
     createMainQuitHandler({
+      canQuit: () => options.canQuit?.() ?? true,
       stop: options.stop,
       flush: options.flush,
       quit: () => {

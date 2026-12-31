@@ -33,6 +33,16 @@ pub(super) const ROUTES: &[RouteDescriptor] = &[
         None
     ),
     route!(
+        "runtime.installer_exit",
+        Runtime,
+        Core,
+        AuthenticatedMain,
+        "Record<string, string>",
+        "Record<string, string>",
+        TransientInput,
+        None
+    ),
+    route!(
         "runtime.command_outcome",
         Runtime,
         Core,

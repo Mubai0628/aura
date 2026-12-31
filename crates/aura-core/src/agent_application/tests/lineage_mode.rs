@@ -46,9 +46,14 @@ async fn plan_and_goal_survive_normal_completion_and_the_next_user_turn() {
             .first()
             .map(ToString::to_string)
             .expect("one real model request");
+        let model_request_lower = model_request.to_ascii_lowercase();
         assert!(
-            model_request.contains("finish a single turn through normal.complete"),
-            "{mode:?} request keeps the explicit single-turn completion"
+            model_request_lower.contains("a complete final answer ends a single turn"),
+            "{mode:?} request allows a complete final answer to end a single turn"
+        );
+        assert!(
+            model_request_lower.contains("`normal.complete` stays optional"),
+            "{mode:?} request keeps normal.complete optional"
         );
         assert!(
             model_request.contains("mode.disposition"),
@@ -208,6 +213,131 @@ async fn protocol_end_turn_loop_stops_without_marking_the_turn_completed() {
         2,
         "one reminder request then stop"
     );
+}
+
+#[tokio::test]
+async fn plan_and_goal_plain_answer_completes_single_turn_and_keeps_mode_active() {
+    for mode in [AgentTaskMode::Plan, AgentTaskMode::Goal] {
+        let host = crate::r03_tests::Fixture::new();
+        let provider = Provider::scenario(Scenario::Text).await;
+        let (runtime, start) = begin(&host, &provider, mode).await;
+        let request = AgentRunRequest {
+            session_id: start.turn.session_id,
+            agent_run_id: start.run.agent_run_id,
+        };
+        let done =
+            wait(&runtime, &request, |p| matches!(p.turn.state, TurnTaskState::Completed { .. }))
+                .await;
+        assert_eq!(done.turn.mode, mode);
+        assert_eq!(
+            provider.requests.lock().expect("requests").len(),
+            1,
+            "{mode:?} plain answer finishes the single turn in one request"
+        );
+        let crate::StartupMode::Ready(services) = &runtime.startup_mode else {
+            panic!("Core ready")
+        };
+        services.agent_required().idle(done.run.agent_run_id).await.expect("completion boundary");
+        let history: AgentSessionProjection = serde_json::from_value(
+            crate::r03_tests::success(
+                &runtime,
+                "agent.history",
+                json!({
+                    "session_id": start.turn.session_id,
+                    "before_turn_task_id": null,
+                    "within_turn": null,
+                    "limit": 10
+                }),
+            )
+            .await,
+        )
+        .expect("history");
+        let episode = history.mode_episode.expect("mode episode remains active");
+        assert_eq!(episode.mode, mode);
+        let turn_view = history.turns.last().expect("completed turn view");
+        assert_eq!(
+            turn_view.final_text_source,
+            Some(aura_agent_domain::AgentFinalTextSource::AssistantStep {
+                model_step_id: done.model_steps[0].model_step_id
+            })
+        );
+        let natural_count: i64 = {
+            let store = services.broker.lock().expect("store");
+            store
+                .database
+                .connection()
+                .query_row(
+                    "SELECT COUNT(*) FROM events WHERE owner=?1 AND kind='agent.natural_completed'",
+                    [done.turn.turn_task_id.to_string()],
+                    |row| row.get(0),
+                )
+                .expect("natural_completed count")
+        };
+        assert_eq!(natural_count, 1, "{mode:?} records one natural completion");
+
+        let model = {
+            let store = services.broker.lock().expect("store");
+            aura_persistence_v2::model::step_snapshot(
+                store.database.connection(),
+                done.model_steps[0].model_step_id,
+            )
+            .expect("completed step snapshot")
+            .model_profile_id
+        };
+        crate::r03_tests::success(
+            &runtime,
+            "models.session.set_binding",
+            json!({
+                "expected_revision": "0",
+                "session_id": start.turn.session_id,
+                "model_profile_id": model
+            }),
+        )
+        .await;
+        crate::r03_tests::success(
+            &runtime,
+            "agent.submit",
+            json!(AgentSubmitRequest {
+                computer_mode: None,
+                session_id: start.turn.session_id,
+                text: "Follow up in the same mode".into(),
+                destination: AgentInputLane::NextTurn,
+                skill_ids: Vec::new(),
+                reasoning_effort: None,
+                speed_mode: None,
+                attachments: Vec::new(),
+                references: Vec::new(),
+            }),
+        )
+        .await;
+        let next_mode = tokio::time::timeout(std::time::Duration::from_secs(45), async {
+            loop {
+                let history: AgentSessionProjection = serde_json::from_value(
+                    crate::r03_tests::success(
+                        &runtime,
+                        "agent.history",
+                        json!({
+                            "session_id": start.turn.session_id,
+                            "before_turn_task_id": null,
+                            "within_turn": null,
+                            "limit": 10
+                        }),
+                    )
+                    .await,
+                )
+                .expect("history");
+                if let Some(latest) =
+                    history.turns.last().filter(|t| t.turn.turn_task_id != done.turn.turn_task_id)
+                {
+                    return (latest.turn.mode, history.mode_episode.expect("mode kept").mode);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            }
+        })
+        .await
+        .expect("next turn started");
+        assert_eq!(next_mode, (mode, mode));
+    }
 }
 
 #[tokio::test]

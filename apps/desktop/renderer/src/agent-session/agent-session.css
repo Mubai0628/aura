@@ -8,7 +8,26 @@
    while it works: it only has to be observable, not readable. The retry for a
    page that brought nothing is the one thing it ever shows. */
 .agent-history-sentinel {
+  position: relative;
   min-height: 1px;
+  overflow-anchor: none;
+}
+.agent-history-loading {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  z-index: 2;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
 }
 .agent-history-sentinel p {
   display: flex;
@@ -24,15 +43,7 @@
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
   min-width: 0;
-  /* A turn out of sight keeps the size it
-     last had instead of being laid out again for every width the drag passes through. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 480px;
-}
-/* Count turns only. Mounting a selection popover must not change the previous turn's paint
-   containment and round its text to a different device pixel. */
-.agent-turn:nth-last-child(-n + 2 of .agent-turn) {
-  content-visibility: visible;
+  contain: style;
 }
 .agent-turn > header {
   display: flex;
@@ -73,6 +84,7 @@
 .agent-sending {
   position: relative;
   margin-top: 16px;
+  margin-bottom: 87px;
   line-height: 1.7;
 }
 .agent-sending-files {
@@ -91,6 +103,84 @@
 @keyframes agent-sending-slow {
   from {
     opacity: 0;
+  }
+}
+.agent-message-flight-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.agent-message-flight-layer .agent-sending-flight-y {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  box-sizing: border-box;
+  will-change: transform;
+}
+.agent-message-flight-layer .agent-sending-flight {
+  position: relative;
+  width: 100%;
+  max-width: none;
+  isolation: isolate;
+  margin: 0;
+  background: none;
+  box-sizing: border-box;
+  will-change: transform;
+}
+.agent-sending-flight .agent-user-message-fade,
+.agent-sending-flight .agent-user-fold-bar {
+  display: none;
+}
+.agent-sending-flight[data-collapsed='true'] .agent-user-message-fade,
+.agent-sending-flight[data-collapsed='true'] .agent-user-fold-bar {
+  display: flex;
+}
+.agent-sending-flight[data-collapsed='true'] .agent-user-message-fade {
+  opacity: 1;
+}
+.agent-sending-flight::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--surface-muted);
+  border-radius: inherit;
+  content: '';
+  transform-origin: 100% 50%;
+  animation: agent-message-bubble-in 260ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+}
+.agent-sending-flight[data-collapsed='true']::before {
+  transform-origin: 50% 100%;
+  animation: agent-collapsed-bubble-in 320ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+}
+@keyframes agent-message-bubble-in {
+  from {
+    opacity: 0.72;
+    transform: scale(0.94);
+  }
+}
+@keyframes agent-collapsed-bubble-in {
+  from {
+    opacity: 0.94;
+    transform: scale(0.97);
+    box-shadow: var(--shadow-xs);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    box-shadow: none;
+  }
+}
+.agent-flight-hidden {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-sending-flight::before,
+  .agent-sending-flight[data-collapsed='true']::before {
+    animation: none;
   }
 }
 .agent-message-text {
@@ -143,6 +233,10 @@
   margin: 0;
   overflow: visible;
 }
+/* While typing in history, the floating follow button would cover the caret. */
+.agent-conversation:has(.message-editor:focus-within) .agent-follow-dock {
+  visibility: hidden;
+}
 /* The way back to the latest message, centred just above the composer while any of the
    conversation is below the window; a dot when something new arrived meanwhile. The sticky edge
    is the scroll area's content edge, which the composer's clearance already ends. The dock has no
@@ -151,7 +245,7 @@
 .agent-follow-dock {
   position: sticky;
   bottom: 12px;
-  z-index: 5;
+  z-index: 3;
   height: 0;
 }
 .agent-follow {
@@ -186,12 +280,14 @@
   background: var(--accent);
 }
 .agent-inspector {
-  overflow: auto;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 12px;
   height: 100%;
   font-size: 13px;
 }
-.agent-conversation button {
+.agent-conversation button:where(:not(.markdown-file-link)) {
   cursor: pointer;
   min-height: 30px;
 }
@@ -203,9 +299,8 @@
   .agent-conversation {
     padding: 8px 12px 24px;
   }
-  /* Room left of the message for its 复制 (reply-actions.css). */
   .agent-user-message {
-    max-width: calc(100% - max(3%, 34px));
+    max-width: 97%;
   }
 }
 /* Tool chip: readable name and real state instead of a result id. */
@@ -300,7 +395,26 @@
   }
 }
 
-/* Above the "继续" Aura sent by itself after Core restarted: when, and why. */
+.submission-recovery {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-block: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.submission-recovery small {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.submission-recovery button {
+  color: var(--text);
+  cursor: pointer;
+}
 .agent-auto-continued {
   margin: 6px 0 0;
   color: var(--muted);
@@ -312,15 +426,64 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-left: 8px;
+  position: relative;
 }
-.agent-continue button {
-  padding: 2px 12px;
+.agent-action-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.agent-action-notice > span {
+  flex: 1;
+  min-width: 0;
+  padding-block: 4px;
+}
+.agent-notice-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.agent-notice-close:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.agent-notice-close:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+.agent-continue-composer {
+  /* Anchor to the editor frame so a notice never blocks a click into the draft. */
+  position: static;
+}
+.agent-continue-composer .agent-action-notice {
+  position: absolute;
+  right: 10px;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  width: min(340px, 100cqi, calc(100vw - 40px));
+  padding: 6px 6px 6px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
-  font-size: 12px;
+  box-shadow: var(--shadow-popover);
+  color: var(--ink);
 }
-.agent-continue button:hover:not(:disabled) {
-  background: var(--surface-muted);
+.agent-continue:not(.agent-continue-composer) {
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.agent-continue:not(.agent-continue-composer) .agent-action-notice {
+  flex-basis: 100%;
+  color: var(--danger);
 }

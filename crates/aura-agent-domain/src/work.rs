@@ -46,11 +46,51 @@ pub struct TodoReplaceInput {
 }
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct TodoUpdateInput {
-    pub expected_revision: Revision,
+pub struct TodoItemPatch {
     pub item_id: TodoItemId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub status: TodoStatus,
+}
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TodoUpdateInput {
+    pub expected_revision: Revision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<TodoItemId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<TodoStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updates: Option<Vec<TodoItemPatch>>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TodoMutationResult {
+    pub turn_task_id: TurnTaskId,
+    pub revision: Revision,
+    pub items: Vec<TodoItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_note: Option<String>,
+}
+impl TodoMutationResult {
+    pub fn from_state(state: TodoState) -> Self {
+        let has_pending = state.items.iter().any(|item| item.status == TodoStatus::Pending);
+        let has_in_progress = state.items.iter().any(|item| item.status == TodoStatus::InProgress);
+        let sync_note = (has_pending && !has_in_progress).then(|| {
+            "This to-do still has pending items while none is marked in_progress. If work continues now, mark the active item in_progress (todo.update accepts an updates array to mark a finished item completed and the next item in_progress in one call); if remaining items are no longer needed, mark them cancelled or replace the list.".to_owned()
+        });
+        Self {
+            turn_task_id: state.turn_task_id,
+            revision: state.revision,
+            items: state.items,
+            sync_note,
+        }
+    }
+    pub fn into_state(self) -> TodoState {
+        TodoState { turn_task_id: self.turn_task_id, revision: self.revision, items: self.items }
+    }
 }
 impl TodoState {
     pub fn unfinished(&self) -> bool {

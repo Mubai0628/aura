@@ -9,6 +9,7 @@ pub enum RecallFailureKind {
     IndexNotReady,
     ReadFailed,
     Changed,
+    ExpansionTimeout,
     Embedding(aura_memory_embedding::EmbeddingError),
 }
 
@@ -20,6 +21,7 @@ impl RecallFailureKind {
             Self::IndexNotReady => "memory.recall_index_not_ready",
             Self::ReadFailed => "memory.recall_read_failed",
             Self::Changed => "memory.recall_changed",
+            Self::ExpansionTimeout => "memory.recall_expansion_timeout",
             Self::Embedding(error) => error.code(),
         }
     }

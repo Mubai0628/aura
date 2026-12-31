@@ -34,10 +34,13 @@ export function MemoryTimelineView({
   const [selected, setSelected] = useState<string[]>([]);
   const [notes, setNotes] = useState<MemoryBatchRead>();
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [issue, setIssue] = useState('');
   const last = useRef(FIRST);
   const load = useCallback(
     async (query: MemoryTimelineQuery) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
       setIssue('');
       setNotes(undefined);
@@ -53,6 +56,7 @@ export function MemoryTimelineView({
       } catch {
         setIssue('暂时无法读取记忆时间线；可检查筛选条件后重试。');
       } finally {
+        busyRef.current = false;
         setBusy(false);
       }
     },
@@ -69,8 +73,10 @@ export function MemoryTimelineView({
   }, [load]);
   const vault = { scope, workspace_id: workspace_id ?? null };
   const readSelected = async () => {
+    if (busyRef.current) return;
     const [first, ...rest] = selected;
     if (first === undefined) return;
+    busyRef.current = true;
     setBusy(true);
     setIssue('');
     try {
@@ -78,10 +84,13 @@ export function MemoryTimelineView({
     } catch {
       setIssue('未能读取所选记忆；请减少数量或刷新。');
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
   const setStanding = async (id: string, hash: string, enabled: boolean) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setIssue('');
     try {
@@ -105,6 +114,7 @@ export function MemoryTimelineView({
     } catch {
       setIssue('常驻标记未确认更新。请重新读取该笔记后再试。');
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

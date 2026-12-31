@@ -128,12 +128,14 @@ export function usePaneSlide(
   container: RefObject<HTMLElement | null>,
   side: 'left' | 'right',
   pane: Pane,
+  animate = true,
 ): void {
   const was = useRef(pane);
   const moving = useRef<Animation[]>([]);
   useLayoutEffect(() => {
     const before = was.current;
     was.current = pane.place === 'closed' ? { ...pane, width: before.width } : pane;
+    if (!animate || document.documentElement.dataset.vt !== undefined) return;
     const area = container.current;
     if (area && before.place !== pane.place) travelTo(area, side, before, pane, moving);
   });

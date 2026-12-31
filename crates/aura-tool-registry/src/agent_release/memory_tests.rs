@@ -3,7 +3,7 @@ use aura_tool_contract::CompiledToolSchemaV1;
 use serde_json::json;
 
 #[test]
-fn search_publishes_numbers_optional_history_semantics_and_related_notes() {
+fn search_publishes_field_evidence_numbers_optional_history_and_associations() {
     let entries = definitions::entries("2026-09-09T00:00:00Z".parse().expect("release time"))
         .expect("memory tool definitions");
     let entry =
@@ -14,7 +14,7 @@ fn search_publishes_numbers_optional_history_semantics_and_related_notes() {
         .expect("release identity");
     assert_eq!(definition.tool_id.to_string(), original.tool);
     assert_ne!(entry.instance.tool_instance_id.to_string(), original.instance);
-    assert_eq!(definition.tool_version.definition_revision.value(), 5);
+    assert_eq!(definition.tool_version.definition_revision.value(), 6);
     assert_eq!(
         definition.definition_fingerprint.hex(),
         revisions::current("memory.search").expect("released").fingerprint
@@ -22,10 +22,12 @@ fn search_publishes_numbers_optional_history_semantics_and_related_notes() {
 
     let result = serde_json::to_value(&definition.result_contract).expect("search result contract");
     let defs = &result["result_schema"]["document"]["$defs"];
-    let hit = &defs["NativeMemorySearchHit"];
+    let hit = &defs["MemorySearchToolHit"];
     let required = hit["required"].as_array().expect("required hit fields");
     assert!(required.contains(&json!("reference")));
-    for optional in ["superseded_by", "semantic_similarity", "related"] {
+    assert!(required.contains(&json!("matches")));
+    assert!(defs["MemoryQueryResult"]["properties"].get("more").is_some());
+    for optional in ["superseded_by", "related", "subject_matches"] {
         assert!(
             !required.contains(&json!(optional)) && hit["properties"].get(optional).is_some(),
             "{optional}"
@@ -133,4 +135,33 @@ fn the_model_that_writes_a_note_is_asked_to_title_it() {
         assert_eq!(definition.tool_version.definition_revision.value(), revision, "{name}");
         assert!(definition.model_description.contains(guidance), "{name}");
     }
+}
+
+#[test]
+fn memory_queries_must_choose_one_or_more_fields_per_item() {
+    let entries = definitions::entries("2026-09-09T00:00:00Z".parse().expect("release time"))
+        .expect("memory tool definitions");
+    let def = &entries
+        .iter()
+        .find(|e| e.handler.name() == "memory.search")
+        .expect("memory.search definition")
+        .definition;
+    let schema = CompiledToolSchemaV1::compile(def.input_schema.canonical_document())
+        .expect("compile memory search input schema");
+    let valid = |q| schema.validate(&q).valid;
+    assert!(!valid(json!({"scope":"project","query":"2026"})));
+    assert!(!valid(json!({"scope":"project","queries":[{"fields":[],"query":"2026"}]})));
+    assert!(!valid(
+        json!({"scope":"project","queries":[{"fields":["body"],"query":"页眉","subject":{"query":"文档"}}]})
+    ));
+    assert!(valid(
+        json!({"scope":"project","queries":[{"fields":["body"],"query":"页眉","subject":{"fields":["title","tag"],"query":"文档"}}]})
+    ));
+    assert!(!valid(
+        json!({"scope":"project","queries":[{"fields":["body"],"query":"月报"},{"query":"green"}]})
+    ));
+    assert!(!valid(json!({"scope":"project","queries":[{"fields":["all"],"query":"green"}]})));
+    assert!(valid(
+        json!({"scope":"project","queries":[{"fields":["body","filename"],"query":"月报"},{"fields":["created_at"],"query":"2026-09"}]})
+    ));
 }

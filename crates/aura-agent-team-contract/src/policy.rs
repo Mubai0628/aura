@@ -29,9 +29,17 @@ pub const COORDINATOR_TOOLS: &[&str] = &[
 /// drives the user's own Chrome or desktop, which one agent uses at a time.
 #[must_use]
 pub fn main_agent_only(tool: &str) -> bool {
-    ["agents.", "chrome.", "computer.", "task_lineage.", "goal.", "plugin.chrome-control."]
-        .iter()
-        .any(|prefix| tool.starts_with(prefix))
+    [
+        "agents.",
+        "chrome.",
+        "computer.",
+        "task_lineage.",
+        "task_brief.",
+        "goal.",
+        "plugin.chrome-control.",
+    ]
+    .iter()
+    .any(|prefix| tool.starts_with(prefix))
         || [
             "normal.complete",
             "mode.disposition",

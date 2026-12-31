@@ -14,7 +14,11 @@ pub(super) enum Picture {
 
 impl Picture {
     pub(super) fn uses_slot(&self) -> bool {
-        matches!(self, Self::File { .. } | Self::Screenshot { .. } | Self::User { current: false })
+        matches!(self, Self::Screenshot { .. } | Self::User { current: false })
+    }
+
+    pub(super) fn is_file(&self) -> bool {
+        matches!(self, Self::File { .. })
     }
 
     pub(super) fn is_user(&self) -> bool {

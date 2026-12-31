@@ -1,6 +1,7 @@
 mod association;
 mod connection;
 pub(crate) mod history;
+mod intent;
 mod maintenance;
 mod pipeline;
 mod result;
@@ -11,10 +12,17 @@ pub use association::{
     association_query, association_token_budget,
 };
 pub(crate) use connection::RecallReader;
-pub use maintenance::MaintenanceCandidate;
-pub use pipeline::search;
+pub use intent::DeliveryFocus;
+pub use maintenance::{
+    ActivePreferenceRule, MaintenanceCandidate, MaintenanceCatalogEntry, MaintenanceHitRef,
+    MaintenanceNoteSnapshot,
+};
+#[cfg(feature = "test-fixtures")]
+pub use pipeline::RecallTrial;
+pub(crate) use pipeline::safe_tool_document;
+pub use pipeline::{search, search_for_task};
 pub use result::{
     CachedRecall, PartnerKind, RecallFailure, RecallFailureKind, RecallHit, RecallPartners,
     RecallResult,
 };
-pub(crate) use verify::read_current_document;
+pub(crate) use verify::{read_current_document, read_document_with};

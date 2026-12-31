@@ -28,9 +28,9 @@ pub(super) async fn responses_binding_step(
         0 => {
             let release = aura_tool_registry::agent_release::release()
                 .expect("real Provider fixture request and response");
-            let entry =
+            let _entry =
                 release.entry("fs.write").expect("real Provider fixture request and response");
-            let wire = provider_wire_tool_name("fs.write", entry.definition.tool_id);
+            let wire = aura_model_domain::provider_clean_wire_tool_name("fs.write");
             assert!(
                 body["tools"]
                     .as_array()

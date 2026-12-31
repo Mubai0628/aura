@@ -78,6 +78,7 @@ fn a_deepseek_history_rebuild_counts_the_text_its_adapter_sends() {
         model_config_revision: 1,
         runtime_effective_window_tokens: 128_000,
         historical_snapshot_max_tokens: 4_096,
+        compaction_threshold_percent: None,
         request_options: options,
         historical_tool_call_wire_bindings: vec![ProviderToolCallWireBinding {
             tool_call_id: call.tool_call_id,
@@ -99,6 +100,8 @@ fn a_deepseek_history_rebuild_counts_the_text_its_adapter_sends() {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: input.prompt_bundle_snapshot.id,
         endpoint_fingerprint: target.endpoint_fingerprint.clone(),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     };
     let mut assembly = assemble_context_sections(input.section_inputs).expect("prompt assembly");

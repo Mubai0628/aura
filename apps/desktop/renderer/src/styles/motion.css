@@ -19,7 +19,11 @@
 
 /* The right-hand tool area eases in when a tool is opened or switched. */
 .right-workspace > :not(.right-workspace-toolbar) {
-  animation: panel-fade var(--dur-base) var(--ease-out) both;
+  animation: panel-fade var(--dur-base) var(--ease-out) backwards;
+}
+
+.terminal-view:not([hidden]) {
+  animation: panel-fade var(--dur-base) var(--ease-out) backwards;
 }
 
 @keyframes popover-rise {

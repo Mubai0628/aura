@@ -611,16 +611,20 @@ mod tests {
         for (mode, text) in [("plan", &plan), ("goal", &goal)] {
             let routing = text.to_ascii_lowercase();
             assert!(
-                routing.contains("finish a single turn through normal.complete"),
-                "{mode} keeps the explicit single-turn completion"
+                routing.contains("a complete final answer ends a single turn"),
+                "{mode} allows a complete final answer to end a single turn"
+            );
+            assert!(
+                routing.contains("`normal.complete` stays optional"),
+                "{mode} keeps normal.complete optional"
             );
             assert!(
                 text.contains("mode.disposition"),
                 "{mode} states the intent disposition instead of silent inheritance"
             );
             assert!(
-                routing.contains(&format!("a plain answer does not end a {mode} turn")),
-                "{mode} must not promise that prose alone ends its turns"
+                !routing.contains(&format!("a plain answer does not end a {mode} turn")),
+                "{mode} no longer rejects a plain answer for a single turn"
             );
         }
         assert!(
@@ -720,5 +724,100 @@ mod tests {
             .expect("addendum source");
         assert_eq!(addendum.section, PromptSectionClass::Core);
         assert_eq!(addendum.content, "User addendum");
+    }
+
+    #[test]
+    fn core_prompts_clarify_auto_compaction_single_tail_state_and_no_early_completion() {
+        let bundle = ValidatedPromptBundle::embedded().expect("embedded prompt bundle");
+        let settings = PromptSettingsSnapshot { revision: 1, custom_system_addendum: None };
+        let activated = activate_prompt_sources(
+            &bundle,
+            &settings,
+            &PromptActivationInput {
+                agent_mode: PromptAgentMode::Normal,
+                loaded_capabilities: BTreeSet::new(),
+                child_agent: false,
+                recovery_kinds: BTreeSet::new(),
+                compaction: false,
+                maintenance_kind: None,
+            },
+        )
+        .expect("activation");
+        let combined = activated
+            .sources
+            .iter()
+            .filter(|source| source.section == PromptSectionClass::Core)
+            .map(|source| source.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(combined.contains("active task lineage chain in lineages"));
+        assert!(combined.contains("background_lineages"));
+        assert!(combined.contains("automatically compacts conversation history"));
+        assert!(combined.contains("Normal mode has no step limit"));
+        assert!(combined.contains("Aura manages context compaction automatically"));
+        assert!(
+            combined.contains(
+                "Do not use normal.complete or disclosed_limitations to close a turn early"
+            )
+        );
+        assert!(combined.contains("one logical task often spans multiple turns"));
+        assert!(combined.contains("expire_prior never deletes original messages"));
+    }
+
+    #[test]
+    fn core_and_compaction_prompts_document_task_brief_and_preservation_hierarchy() {
+        let bundle = ValidatedPromptBundle::embedded().expect("embedded prompt bundle");
+        let settings = PromptSettingsSnapshot { revision: 1, custom_system_addendum: None };
+        let core_activated = activate_prompt_sources(
+            &bundle,
+            &settings,
+            &PromptActivationInput {
+                agent_mode: PromptAgentMode::Normal,
+                loaded_capabilities: BTreeSet::new(),
+                child_agent: false,
+                recovery_kinds: BTreeSet::new(),
+                compaction: false,
+                maintenance_kind: None,
+            },
+        )
+        .expect("core activation");
+        let core = core_activated
+            .sources
+            .iter()
+            .filter(|source| source.section == PromptSectionClass::Core)
+            .map(|source| source.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(core.contains("task_brief.upsert"));
+        assert!(core.contains("milestone_dispositions"));
+        assert!(core.contains("task_brief.reopen"));
+        assert!(
+            core.contains(
+                "original user messages > active_task_brief > Historical-Snapshot-Summary"
+            )
+        );
+
+        let compaction_activated = activate_prompt_sources(
+            &bundle,
+            &settings,
+            &PromptActivationInput {
+                agent_mode: PromptAgentMode::Normal,
+                loaded_capabilities: BTreeSet::new(),
+                child_agent: false,
+                recovery_kinds: BTreeSet::new(),
+                compaction: true,
+                maintenance_kind: None,
+            },
+        )
+        .expect("compaction activation");
+        let compaction = compaction_activated
+            .sources
+            .iter()
+            .filter(|source| source.section == PromptSectionClass::Compaction)
+            .map(|source| source.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(compaction.contains("active_task_brief is present in Current-Task-State"));
+        assert!(compaction.contains("re-injects it unchanged after compaction"));
     }
 }

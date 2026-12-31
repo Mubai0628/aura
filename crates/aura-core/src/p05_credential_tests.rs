@@ -141,6 +141,8 @@ impl CredentialProjectionFactory for TestProjectionFactory {
                     updated_at: now,
                     default_endpoint_id: None,
                     backup_endpoint_ids: vec![],
+                    upload_limit_mib_per_minute:
+                        aura_model_domain::DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE,
                 },
                 endpoint: ModelEndpointConfig {
                     id: self.endpoint_id,

@@ -48,9 +48,9 @@ export function RollbackDialog({
       {restoreData ? (
         <p className="is-danger" id={warningId}>
           {needsData
-            ? `这次更新升级了数据，${target} 读不了升级后的数据，所以会一起恢复更新前的备份；`
+            ? `这次更新升级了数据，${target} 无法完整读取。回退时将恢复更新前的数据库备份。`
             : '将恢复更新到当前版本之前的备份，'}
-          更新之后的新会话和改动会丢失。
+          更新之后的新会话和改动不会出现在还原的数据库里。工作区文件和网站登录状态不会随数据库回退。
         </p>
       ) : null}
     </QuestionDialog>

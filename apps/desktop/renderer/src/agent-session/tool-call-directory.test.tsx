@@ -138,3 +138,45 @@ test('only unreadable identities retry after a mixed page in a finished turn', a
     vi.useRealTimers();
   }
 });
+
+test('terminal calls do not refetch when stateToken changes', async () => {
+  read.mockResolvedValue({
+    ok: true,
+    value: { session_id: 'ses-term', calls: [call('t1', '读取文件'), call('t2', '列出目录')] },
+  });
+  const hook = renderHook(
+    ({ token }) => useToolCallDirectory('ses-term', 'run', ['t1', 't2'], token, false),
+    { initialProps: { token: 'step-1:1' } },
+  );
+  await act(async () => undefined);
+  expect(read).toHaveBeenCalledTimes(1);
+  hook.rerender({ token: 'step-2:2' });
+  hook.rerender({ token: 'step-3:3' });
+  await act(async () => undefined);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+test('unchanged poll response for an in-progress call keeps the same calls reference', async () => {
+  vi.useFakeTimers();
+  try {
+    const runningCall = () => ({
+      summary: { tool_call_id: 'run-1', outcome: null, display_name: '运行命令' },
+    });
+    read.mockResolvedValue({
+      ok: true,
+      value: { session_id: 'ses-same', calls: [runningCall()] },
+    });
+    const hook = renderHook(() =>
+      useToolCallDirectory('ses-same', 'run', ['run-1'], 'token-1', false),
+    );
+    await act(async () => undefined);
+    const firstCallsRef = hook.result.current.calls;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.calls).toBe(firstCallsRef);
+  } finally {
+    vi.useRealTimers();
+  }
+});

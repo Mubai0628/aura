@@ -1308,6 +1308,7 @@
         "algorithm": "blake3",
         "hex": "8a40d832ad6cac1cfb1019ee81836cdf9f2570caee5e7be5cf11c594df97b130"
       },
+      "upload_limit_bytes_per_minute": 134217728,
       "created_at": "2026-08-29T00:00:05Z"
     },
     "transport_attempt": {
@@ -2824,6 +2825,7 @@
       "tool.batch.rejected"
     ],
     "resource_error_codes": [
+      "tool.resource.prior_effect",
       "tool.resource.http_model_authentication_forbidden",
       "tool.resource.http_request_invalid",
       "tool.resource.http_credential_unavailable",
@@ -3667,6 +3669,14 @@
           "visibility": "renderer_and_model_safe",
           "retry_class": "never",
           "safe_message_key": "tool_resource_lock_key_invalid",
+          "suggested_not_executed_reason": "resource_claim_resolution_failed"
+        },
+        {
+          "code": "tool.resource.prior_effect",
+          "category": "validation",
+          "visibility": "renderer_and_model_safe",
+          "retry_class": "never",
+          "safe_message_key": "tool_resource_prior_effect",
           "suggested_not_executed_reason": "resource_claim_resolution_failed"
         },
         {

@@ -68,12 +68,17 @@ export function WorkspaceSplitPane({
   // filling it nor coming back lays the conversation out again.
   const column = renderedOpen && !rightCompact;
   const divider = rightSidebarVisible && !rightCompact;
-  usePaneSlide(containerRef, 'right', {
-    place: !renderedOpen ? 'closed' : rightExpanded ? 'over' : 'beside',
-    width: effectiveWidth,
-    column,
-    divider,
-  });
+  usePaneSlide(
+    containerRef,
+    'right',
+    {
+      place: !renderedOpen ? 'closed' : rightExpanded ? 'over' : 'beside',
+      width: effectiveWidth,
+      column,
+      divider,
+    },
+    containerWidth > 0,
+  );
 
   const reportCombinedSidebarRatio = useCallback(() => {
     const viewportWidth = Math.max(1, document.documentElement.clientWidth, window.innerWidth);

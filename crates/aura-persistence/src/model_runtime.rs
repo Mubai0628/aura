@@ -776,7 +776,8 @@ fn insert_configuration_transport_attempt_relation(
             ),
             TransportOperationContext::AgentModelAttempt { .. }
             | TransportOperationContext::MemoryEmbedding { .. }
-            | TransportOperationContext::MemoryEmbeddingTarget { .. } => return Ok(()),
+            | TransportOperationContext::MemoryEmbeddingTarget { .. }
+            | TransportOperationContext::MemoryImport { .. } => return Ok(()),
         };
     transaction.execute(
         "INSERT INTO configuration_transport_operation_attempts(

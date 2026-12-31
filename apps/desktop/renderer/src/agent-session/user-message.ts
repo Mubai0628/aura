@@ -36,6 +36,8 @@ const messages: Record<string, string> = {
     '与模型服务的连接中途断开，无法确认这一步是否完成，所以没有自动重发。任务已暂停；在输入框发“继续”即可接着做。',
   model_reasoning_loop:
     '模型在思考中反复回到同一段内容，没有开始回答；已自动重新问了 2 次，仍然如此，任务已暂停。过程输出仍可阅读；可以在输入框发“继续”再试，或换一个思考档位或模型。',
+  model_leaked_tool_markup:
+    '模型把工具调用的内部标记写进了回复正文，没有正常发起工具调用；已自动重新问了 2 次，仍然如此，任务已暂停。过程输出仍可阅读；可以在输入框发“继续”再试，或换一个模型或连接。',
   'context.compaction_failed':
     '压缩较早的对话没有成功，这一步没有完成。任务已暂停，过程输出仍可阅读；在输入框发“继续”即可接着做。',
   'agent.execution_interrupted':
@@ -70,6 +72,8 @@ const messages: Record<string, string> = {
     '模型服务限流（请求太频繁），已重试仍未成功。任务已暂停，过程输出仍可阅读；稍等一会儿在输入框发“继续”即可接着做，也可以换一个模型。',
   'provider_failed: too_many_requests':
     '模型服务限流（请求太频繁），已重试仍未成功。任务已暂停，过程输出仍可阅读；稍等一会儿在输入框发“继续”即可接着做，也可以换一个模型。',
+  'provider_failed: server_error (RateLimit, ':
+    '模型服务当前繁忙（过载或限流，HTTP 429），已自动重试仍未恢复。任务已暂停，过程输出仍可阅读；稍等一会儿在输入框发“继续”即可接着做，也可以换一个模型。',
   'provider_failed: server_error':
     '模型服务的服务端出错，已重试仍未成功，可能是服务商或它的网关暂时故障。任务已暂停，过程输出仍可阅读；稍后在输入框发“继续”即可接着做，也可以换一个模型或连接。',
   'provider_failed: api_error':
@@ -90,6 +94,12 @@ const messages: Record<string, string> = {
     '模型服务的回复无法解压，这一步没有完成。任务已暂停；检查代理或网关设置后在输入框发“继续”。',
   'transport.response_too_large':
     '模型服务的回复超过了大小上限，这一步没有完成。任务已暂停；在输入框发“继续”再试，仍然如此请检查代理或网关。',
+  'transport.request_too_large':
+    '这次发给模型的请求体积超过了单次发送上限（通常是上下文中图片或内容过大），请求没有发出。任务已暂停；请压缩上下文、减少图片或在服务商设置中调高每分钟上传上限后再试。',
+  'network.upload_rate_limited':
+    '短时间内向该服务商上传的数据量超过了本机配置的每分钟上传上限（常见于上下文中包含较多图片或大文件），自动等待重试后仍未通过。任务已暂停，过程输出仍可阅读；稍等片刻、压缩上下文或在模型服务商设置中调高每分钟上传上限后，在输入框发“继续”即可接着做。',
+  'network.local_rate_limited':
+    '短时间内向该服务商发出的请求过于密集，触发了 Aura 的本地保护限流，自动等待重试后仍未通过。任务已暂停，过程输出仍可阅读；稍等片刻在输入框发“继续”即可接着做。',
   // A Provider's own refusal whose code has no sentence of its own, by its kind; only when the
   // Provider replied, as Aura's own refusals before a request carry no status.
   '(QuotaOrBalance, HTTP Some(':
@@ -138,6 +148,21 @@ const messages: Record<string, string> = {
   'configuration.model_profile_not_selected': '请选择一个模型。',
   'model.profile_unavailable': '这个模型当前不可用，请检查模型设置或选择其他模型。',
   'agent.queue_paused': '队列已暂停，确认后可继续。',
+  'agent.file_restore_in_progress': '会话正在进行文件回退。请等回退结束后核对再试。',
+  'agent.submission_busy': '正在核对上次发送或准备退出。请稍后再试。',
+  'agent.submission_pending': '请先核对上条消息是否发送成功，再发送这条草稿。',
+  'agent.submission_protection_unavailable':
+    '无法安全保存待确认消息。消息未发送，请保留草稿并检查系统加密服务。',
+  'agent.submission_too_large': '暂时保存不了这么大的消息。消息未发送，请拆分正文或减少附件。',
+  'agent.submission_reselect': '文件或引用可能已变化，请返回编辑并重新选择。',
+  'agent.submission_stale': '发送状态已更新，请刷新会话再核对。',
+  'agent.submission_unreadable': '无法解密上次的发送记录。请使用原账号登录系统后刷新会话。',
+  'agent.submission_corrupt': '上次的发送记录不完整，未重发。请核对会话和队列。',
+  'agent.submission_unknown': '还无法核对发送结果。请在连接恢复后刷新会话。',
+  'checkpoint.busy': '另一次回退仍在进行。请稍后重新核对文件。',
+  'checkpoint.stale': '预览后有文件发生变化，请重新核对再选择。',
+  'checkpoint.conflict': '所选文件有冲突，已保留现状。请重新核对。',
+  'checkpoint.read_only': '当前会话只读。可以保留现状继续，或先检查写入权限。',
   'agent.session_missing': '这个会话已不可用，请重新打开会话。',
   'session.title_conflict': '会话名称已发生变化，请关闭后重新命名。',
   'agent.core_restarted': '服务已重新启动，消息已保留，确认后可继续队列。',

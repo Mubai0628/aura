@@ -509,7 +509,7 @@ impl PathCatalog {
                 continue;
             }
             scanned_entries = scanned_entries.saturating_add(1);
-            if super::git_metadata::findable(entry, directory)
+            if super::search_scope::findable(entry, directory)
                 && patterns.iter().any(|pattern| pattern.matches(&entry.file_name))
             {
                 matches.push(entry.clone());

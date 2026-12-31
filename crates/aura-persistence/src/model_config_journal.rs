@@ -8,31 +8,24 @@ use aura_projection_contract::ProjectionChange;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CreateModelCredentialSlot, CredentialMutationJournalRecord, CredentialMutationJournalState,
-    ModelCredentialRecord, ModelProjectionDraft, MutationJournalMetadataCommit,
-    MutationJournalRecord, PersistenceCoordinator, PersistenceError, PersistentEventDraft,
-    PrepareMutationJournal, PreparedSessionModelBindingClear,
-    coordinator::insert_event,
-    model_binding::clear_prepared_session_model_bindings,
+    CreateModelCredentialSlot, CredentialMutationJournalRecord, ModelCredentialRecord,
+    ModelProjectionDraft, MutationJournalRecord, PersistenceCoordinator, PersistenceError,
+    PersistentEventDraft, PrepareMutationJournal, PreparedSessionModelBindingClear,
+    model_config_journal_fast::{allows_empty_projection_drafts, first_forbidden_secret_path},
     model_credential::{
         PrepareModelCredentialDeleteChild, PrepareNewModelCredentialChild,
-        commit_new_configured_model_credential_slot, insert_model_credential_slot,
         insert_prepared_model_credential_delete_child, insert_prepared_new_model_credential_child,
-        load_credential_journal, mark_model_credential_delete_pending,
-        validate_credential_projection_drafts,
+        load_credential_journal,
     },
-    model_projection::insert_model_projections,
     mutation_journal::{
-        assert_current_mutation_lease, insert_prepared_mutation_journal, load_mutation_journal,
-        load_mutation_journal_by_idempotency_key,
+        insert_prepared_mutation_journal_encoded, load_mutation_journal_by_idempotency_key,
     },
 };
-use rusqlite::params;
 
 pub const MODEL_CONFIG_MUTATION_JOURNAL_KIND: &str = "model_config";
 pub const MODEL_CONFIG_MUTATION_JOURNAL_SCHEMA_VERSION: u32 = 2;
-const MODEL_CONFIG_RESOURCE_KIND: &str = "model_config";
-const MODEL_CONFIG_RESOURCE_ID: &str = "global";
+pub(crate) const MODEL_CONFIG_RESOURCE_KIND: &str = "model_config";
+pub(crate) const MODEL_CONFIG_RESOURCE_ID: &str = "global";
 
 const LEGACY_MODEL_CONFIG_MUTATION_JOURNAL_SCHEMA_VERSION: u32 = 1;
 
@@ -101,6 +94,15 @@ impl ModelConfigMutationJournalPayload {
     }
 
     pub fn validate(&self, journal_id: MutationJournalId) -> Result<(), PersistenceError> {
+        self.validate_for_state(journal_id, None, None)
+    }
+
+    pub(crate) fn validate_for_state(
+        &self,
+        journal_id: MutationJournalId,
+        state: Option<ModelConfigMutationJournalState>,
+        pre_encoded: Option<&serde_json::Value>,
+    ) -> Result<(), PersistenceError> {
         if self.schema_version != MODEL_CONFIG_MUTATION_JOURNAL_SCHEMA_VERSION {
             return Err(PersistenceError::InvalidRequest(format!(
                 "unsupported model config mutation journal schema version {}",
@@ -179,7 +181,9 @@ impl ModelConfigMutationJournalPayload {
             Some(ModelConfigCredentialChildPhase::AfterConfigPublish) => {}
             None => {}
         }
-        if self.metadata_events.is_empty() || self.projection_drafts.is_empty() {
+        if self.metadata_events.is_empty()
+            || (self.projection_drafts.is_empty() && !allows_empty_projection_drafts(state))
+        {
             return Err(PersistenceError::InvalidRequest(
                 "model config journal requires a frozen event and projection plan".to_owned(),
             ));
@@ -244,8 +248,15 @@ impl ModelConfigMutationJournalPayload {
             self.reserved_aura_revision,
         )?;
 
-        let encoded = serde_json::to_value(self)?;
-        if let Some(path) = first_forbidden_secret_path(&encoded, "$".to_owned()) {
+        let owned_encoded;
+        let encoded = match pre_encoded {
+            Some(value) => value,
+            None => {
+                owned_encoded = serde_json::to_value(self)?;
+                &owned_encoded
+            }
+        };
+        if let Some(path) = first_forbidden_secret_path(encoded) {
             return Err(PersistenceError::InvalidRequest(format!(
                 "model config journal payload contains forbidden secret-bearing field at {path}"
             )));
@@ -320,7 +331,8 @@ impl PersistenceCoordinator {
         journal_id: MutationJournalId,
         payload: ModelConfigMutationJournalPayload,
     ) -> Result<PrepareModelConfigMutationJournalResult, PersistenceError> {
-        payload.validate(journal_id)?;
+        let encoded = serde_json::to_value(&payload)?;
+        payload.validate_for_state(journal_id, None, Some(&encoded))?;
         let idempotency_key = payload.command_invocation_id.to_string();
         if let Some(existing) = self.mutation_journal_by_idempotency_key(
             MODEL_CONFIG_MUTATION_JOURNAL_KIND,
@@ -330,21 +342,43 @@ impl PersistenceCoordinator {
                 .map(Box::new)
                 .map(PrepareModelConfigMutationJournalResult::Existing);
         }
-        let prepared = self.prepare_mutation_journal(PrepareMutationJournal {
+        let payload_json = serde_json::to_string(&encoded)?;
+        let input = PrepareMutationJournal {
             journal_id,
             journal_kind: MODEL_CONFIG_MUTATION_JOURNAL_KIND.to_owned(),
-            idempotency_key: Some(idempotency_key.clone()),
+            idempotency_key: Some(idempotency_key),
             initial_state: model_config_journal_state_name(
                 ModelConfigMutationJournalState::Prepared,
             )
             .to_owned(),
-            payload: serde_json::to_value(payload)?,
+            payload: serde_json::Value::Null,
             resource_kind: MODEL_CONFIG_RESOURCE_KIND.to_owned(),
             resource_id: MODEL_CONFIG_RESOURCE_ID.to_owned(),
+        };
+        let runtime_instance_id = self.runtime_instance_id();
+        let header = self.dispatch(move |connection| {
+            let transaction = connection.transaction()?;
+            let header = insert_prepared_mutation_journal_encoded(
+                &transaction,
+                runtime_instance_id,
+                &input,
+                &payload_json,
+            )?;
+            transaction.commit()?;
+            Ok(header)
         })?;
-        decode_model_config_journal(prepared)
-            .map(Box::new)
-            .map(PrepareModelConfigMutationJournalResult::Prepared)
+        Ok(PrepareModelConfigMutationJournalResult::Prepared(Box::new(
+            ModelConfigMutationJournalRecord {
+                journal_id: header.journal_id,
+                state: ModelConfigMutationJournalState::Prepared,
+                payload,
+                owner_runtime_instance_id: header.owner_runtime_instance_id,
+                lease_epoch: header.lease_epoch,
+                error_code: header.error_code,
+                created_at: header.created_at,
+                updated_at: header.updated_at,
+            },
+        )))
     }
 
     /// Atomically prepares a ModelConfig Parent Journal and its single
@@ -357,7 +391,8 @@ impl PersistenceCoordinator {
         payload: ModelConfigMutationJournalPayload,
         credential_child_journal_id: MutationJournalId,
     ) -> Result<PrepareModelConfigCredentialJournalPairResult, PersistenceError> {
-        payload.validate(parent_journal_id)?;
+        let encoded = serde_json::to_value(&payload)?;
+        payload.validate_for_state(parent_journal_id, None, Some(&encoded))?;
         let child = payload.credential_children.first();
         let slot = payload.credential_slot_creations.first();
         if payload.credential_children.len() != 1
@@ -384,6 +419,7 @@ impl PersistenceCoordinator {
         })?;
         let command_invocation_id = payload.command_invocation_id;
         let correlation_id = payload.correlation_id;
+        let payload_json = serde_json::to_string(&encoded)?;
         let runtime_instance_id = self.runtime_instance_id();
         self.dispatch(move |connection| {
             let transaction = connection.transaction()?;
@@ -407,7 +443,7 @@ impl PersistenceCoordinator {
                 )));
             }
 
-            let parent_generic = insert_prepared_mutation_journal(
+            let parent_header = insert_prepared_mutation_journal_encoded(
                 &transaction,
                 runtime_instance_id,
                 &PrepareMutationJournal {
@@ -418,12 +454,22 @@ impl PersistenceCoordinator {
                         ModelConfigMutationJournalState::Prepared,
                     )
                     .to_owned(),
-                    payload: serde_json::to_value(payload)?,
+                    payload: serde_json::Value::Null,
                     resource_kind: MODEL_CONFIG_RESOURCE_KIND.to_owned(),
                     resource_id: MODEL_CONFIG_RESOURCE_ID.to_owned(),
                 },
+                &payload_json,
             )?;
-            let parent = decode_model_config_journal(parent_generic)?;
+            let parent = ModelConfigMutationJournalRecord {
+                journal_id: parent_header.journal_id,
+                state: ModelConfigMutationJournalState::Prepared,
+                payload,
+                owner_runtime_instance_id: parent_header.owner_runtime_instance_id,
+                lease_epoch: parent_header.lease_epoch,
+                error_code: parent_header.error_code,
+                created_at: parent_header.created_at,
+                updated_at: parent_header.updated_at,
+            };
             let credential_child = insert_prepared_new_model_credential_child(
                 &transaction,
                 runtime_instance_id,
@@ -452,7 +498,8 @@ impl PersistenceCoordinator {
         payload: ModelConfigMutationJournalPayload,
         deletion_reason: crate::ModelCredentialDeletionReason,
     ) -> Result<PrepareModelConfigCredentialDeleteJournalsResult, PersistenceError> {
-        payload.validate(parent_journal_id)?;
+        let encoded = serde_json::to_value(&payload)?;
+        payload.validate_for_state(parent_journal_id, None, Some(&encoded))?;
         if payload.credential_child_phase()
             != Some(ModelConfigCredentialChildPhase::AfterConfigPublish)
             || payload
@@ -473,6 +520,7 @@ impl PersistenceCoordinator {
         let command_invocation_id = payload.command_invocation_id;
         let correlation_id = payload.correlation_id;
         let child_refs = payload.credential_children.clone();
+        let payload_json = serde_json::to_string(&encoded)?;
         let runtime_instance_id = self.runtime_instance_id();
         self.dispatch(move |connection| {
             let transaction = connection.transaction()?;
@@ -497,7 +545,7 @@ impl PersistenceCoordinator {
                 )));
             }
 
-            let parent_generic = insert_prepared_mutation_journal(
+            let parent_header = insert_prepared_mutation_journal_encoded(
                 &transaction,
                 runtime_instance_id,
                 &PrepareMutationJournal {
@@ -508,12 +556,22 @@ impl PersistenceCoordinator {
                         ModelConfigMutationJournalState::Prepared,
                     )
                     .to_owned(),
-                    payload: serde_json::to_value(payload)?,
+                    payload: serde_json::Value::Null,
                     resource_kind: MODEL_CONFIG_RESOURCE_KIND.to_owned(),
                     resource_id: MODEL_CONFIG_RESOURCE_ID.to_owned(),
                 },
+                &payload_json,
             )?;
-            let parent = decode_model_config_journal(parent_generic)?;
+            let parent = ModelConfigMutationJournalRecord {
+                journal_id: parent_header.journal_id,
+                state: ModelConfigMutationJournalState::Prepared,
+                payload,
+                owner_runtime_instance_id: parent_header.owner_runtime_instance_id,
+                lease_epoch: parent_header.lease_epoch,
+                error_code: parent_header.error_code,
+                created_at: parent_header.created_at,
+                updated_at: parent_header.updated_at,
+            };
             let mut credential_children = Vec::with_capacity(child_refs.len());
             for child in child_refs {
                 credential_children.push(insert_prepared_model_credential_delete_child(
@@ -588,15 +646,10 @@ impl PersistenceCoordinator {
         &self,
         journal_id: MutationJournalId,
     ) -> Result<ModelConfigMutationJournalRecord, PersistenceError> {
-        self.model_config_mutation_journal(journal_id)?
+        let record = self
+            .model_config_mutation_journal(journal_id)?
             .ok_or(PersistenceError::MutationJournalNotFound)?;
-        let adopted = self.adopt_mutation_journal_lease(
-            journal_id,
-            MODEL_CONFIG_MUTATION_JOURNAL_KIND,
-            MODEL_CONFIG_RESOURCE_KIND,
-            MODEL_CONFIG_RESOURCE_ID.to_owned(),
-        )?;
-        decode_model_config_journal(adopted)
+        self.adopt_model_config_mutation_journal_record(record)
     }
 
     pub fn transition_model_config_mutation_journal(
@@ -609,23 +662,12 @@ impl PersistenceCoordinator {
         let current = self
             .model_config_mutation_journal(journal_id)?
             .ok_or(PersistenceError::MutationJournalNotFound)?;
-        if current.state != expected_state
-            || !valid_model_config_journal_transition(
-                expected_state,
-                next_state,
-                current.payload.credential_child_phase(),
-            )
-        {
-            return Err(PersistenceError::MutationJournalStateConflict);
-        }
-        let updated = self.transition_mutation_journal(
-            journal_id,
-            MODEL_CONFIG_MUTATION_JOURNAL_KIND,
-            model_config_journal_state_name(expected_state),
-            model_config_journal_state_name(next_state),
+        self.transition_model_config_mutation_journal_record(
+            current,
+            expected_state,
+            next_state,
             error_code,
-        )?;
-        decode_model_config_journal(updated)
+        )
     }
 
     /// Makes every frozen delete child non-resolvable in one SQLite
@@ -634,42 +676,10 @@ impl PersistenceCoordinator {
         &self,
         parent_journal_id: MutationJournalId,
     ) -> Result<Vec<CredentialMutationJournalRecord>, PersistenceError> {
-        let runtime_instance_id = self.runtime_instance_id();
-        self.dispatch(move |connection| {
-            let transaction = connection.transaction()?;
-            let parent_generic = load_mutation_journal(&transaction, parent_journal_id)?
-                .ok_or(PersistenceError::MutationJournalNotFound)?;
-            assert_current_mutation_lease(&transaction, &parent_generic, runtime_instance_id)?;
-            let parent = decode_model_config_journal(parent_generic)?;
-            if parent.state != ModelConfigMutationJournalState::ConfigPublished
-                || parent.payload.credential_child_phase()
-                    != Some(ModelConfigCredentialChildPhase::AfterConfigPublish)
-            {
-                return Err(PersistenceError::MutationJournalStateConflict);
-            }
-            let now = UtcTimestamp::now();
-            let mut children = Vec::with_capacity(parent.payload.credential_children.len());
-            for child_ref in &parent.payload.credential_children {
-                let generic = load_mutation_journal(&transaction, child_ref.child_journal_id)?
-                    .ok_or(PersistenceError::CredentialJournalNotFound)?;
-                assert_current_mutation_lease(&transaction, &generic, runtime_instance_id)?;
-                let child = load_credential_journal(&transaction, child_ref.child_journal_id)?
-                    .ok_or(PersistenceError::CredentialJournalNotFound)?;
-                if child.credential_id != child_ref.credential_id
-                    || child.parent_journal_id != Some(parent_journal_id)
-                    || child.journal_kind != crate::CredentialMutationJournalKind::Delete
-                {
-                    return Err(PersistenceError::CredentialBindingMismatch);
-                }
-                mark_model_credential_delete_pending(&transaction, &child, now)?;
-                children.push(
-                    load_credential_journal(&transaction, child_ref.child_journal_id)?
-                        .ok_or(PersistenceError::CredentialJournalNotFound)?,
-                );
-            }
-            transaction.commit()?;
-            Ok(children)
-        })
+        let parent = self
+            .model_config_mutation_journal(parent_journal_id)?
+            .ok_or(PersistenceError::MutationJournalNotFound)?;
+        self.begin_model_config_credential_deletes_for_record(&parent)
     }
 
     pub fn commit_model_config_mutation_metadata(
@@ -679,36 +689,7 @@ impl PersistenceCoordinator {
         let current = self
             .model_config_mutation_journal(journal_id)?
             .ok_or(PersistenceError::MutationJournalNotFound)?;
-        let expected_state = match (current.state, current.payload.credential_children.is_empty()) {
-            (ModelConfigMutationJournalState::ConfigPublished, true)
-            | (ModelConfigMutationJournalState::CredentialMutationCompleted, false) => {
-                current.state
-            }
-            _ => return Err(PersistenceError::MutationJournalStateConflict),
-        };
-        let credential_slot_creations = current.payload.credential_slot_creations.clone();
-        let session_binding_clears = current.payload.session_binding_clears.clone();
-        let committed = self.commit_mutation_journal_metadata_with(
-            journal_id,
-            crate::mutation_journal::MutationJournalMetadataTransition {
-                journal_kind: MODEL_CONFIG_MUTATION_JOURNAL_KIND,
-                expected_state: model_config_journal_state_name(expected_state),
-                next_state: model_config_journal_state_name(
-                    ModelConfigMutationJournalState::MetadataCommitted,
-                ),
-            },
-            current.payload.metadata_events.clone(),
-            current.payload.projection_drafts.clone(),
-            move |transaction| {
-                let now = UtcTimestamp::now();
-                for slot in &credential_slot_creations {
-                    insert_model_credential_slot(transaction, slot, now)?;
-                }
-                clear_prepared_session_model_bindings(transaction, &session_binding_clears)?;
-                Ok((Vec::new(), Vec::new()))
-            },
-        )?;
-        model_config_metadata_commit(committed)
+        self.commit_model_config_mutation_metadata_record(current)
     }
 
     /// Runtime Visibility Commit Point for endpoint creation with an inline
@@ -720,134 +701,10 @@ impl PersistenceCoordinator {
         &self,
         parent_journal_id: MutationJournalId,
     ) -> Result<ModelConfigCredentialMetadataCommit, PersistenceError> {
-        let runtime_instance_id = self.runtime_instance_id();
-        self.dispatch(move |connection| {
-            let transaction = connection.transaction()?;
-            let parent_generic = load_mutation_journal(&transaction, parent_journal_id)?
-                .ok_or(PersistenceError::MutationJournalNotFound)?;
-            assert_current_mutation_lease(&transaction, &parent_generic, runtime_instance_id)?;
-            let parent = decode_model_config_journal(parent_generic)?;
-            if parent.state != ModelConfigMutationJournalState::CredentialMutationCompleted
-                || parent.payload.credential_child_phase()
-                    != Some(ModelConfigCredentialChildPhase::BeforeConfigPublish)
-                || parent.payload.credential_slot_creations.len() != 1
-            {
-                return Err(PersistenceError::MutationJournalStateConflict);
-            }
-            let child_id = parent
-                .payload
-                .credential_children
-                .first()
-                .map(|child| child.child_journal_id)
-                .ok_or(PersistenceError::MutationJournalStateConflict)?;
-            let child_generic = load_mutation_journal(&transaction, child_id)?
-                .ok_or(PersistenceError::CredentialJournalNotFound)?;
-            assert_current_mutation_lease(&transaction, &child_generic, runtime_instance_id)?;
-            let child = load_credential_journal(&transaction, child_id)?
-                .ok_or(PersistenceError::CredentialJournalNotFound)?;
-            if child.state != CredentialMutationJournalState::FinalCredentialWritten
-                || Some(child.models_revision) != parent.payload.reserved_models_revision
-            {
-                return Err(PersistenceError::CredentialJournalStateConflict);
-            }
-            let slot = parent
-                .payload
-                .credential_slot_creations
-                .first()
-                .ok_or(PersistenceError::CredentialRecordNotFound)?;
-            let now = UtcTimestamp::now();
-            let atomic_group_id = parent_journal_id.to_string();
-            let (credential_record, credential_event) =
-                commit_new_configured_model_credential_slot(
-                    &transaction,
-                    slot,
-                    &child,
-                    &atomic_group_id,
-                    now,
-                )?;
-            let credential_status = credential_record.renderer_status()?;
-            validate_credential_projection_drafts(
-                &parent.payload.projection_drafts,
-                slot.endpoint_id,
-                &credential_status,
-                child.models_revision,
-            )?;
-
-            let mut events = parent.payload.metadata_events.clone();
-            for event in &mut events {
-                if event.atomic_group_id.as_ref().is_some_and(|group| group != &atomic_group_id) {
-                    return Err(PersistenceError::InvalidRequest(
-                        "model config event has a conflicting atomic group".to_owned(),
-                    ));
-                }
-                event.atomic_group_id = Some(atomic_group_id.clone());
-            }
-            events.push(credential_event);
-            let mut event_row_ids = Vec::with_capacity(events.len());
-            for event in events {
-                event_row_ids.push(insert_event(&transaction, &event)?);
-            }
-            let (projection_changes, projection_outbox_ids) = insert_model_projections(
-                &transaction,
-                runtime_instance_id,
-                parent.payload.projection_drafts.clone(),
-            )?;
-
-            let parent_changed = transaction.execute(
-                "UPDATE mutation_journals
-                 SET state='metadata_committed', error_code=NULL, updated_at=?1
-                 WHERE journal_id=?2 AND journal_kind=?3
-                   AND state='credential_mutation_completed'
-                   AND owner_runtime_instance_id=?4 AND lease_epoch=?5",
-                params![
-                    now.to_string(),
-                    parent_journal_id.to_string(),
-                    MODEL_CONFIG_MUTATION_JOURNAL_KIND,
-                    runtime_instance_id.to_string(),
-                    i64::try_from(parent.lease_epoch).map_err(|_| {
-                        PersistenceError::InvalidRequest(
-                            "model config lease epoch exceeds SQLite range".to_owned(),
-                        )
-                    })?,
-                ],
-            )?;
-            let child_changed = transaction.execute(
-                "UPDATE mutation_journals
-                 SET state='metadata_committed', error_code=NULL, updated_at=?1
-                 WHERE journal_id=?2 AND journal_kind=?3
-                   AND state='final_credential_written'
-                   AND owner_runtime_instance_id=?4 AND lease_epoch=?5",
-                params![
-                    now.to_string(),
-                    child_id.to_string(),
-                    child_generic.journal_kind,
-                    runtime_instance_id.to_string(),
-                    i64::try_from(child.lease_epoch).map_err(|_| {
-                        PersistenceError::InvalidRequest(
-                            "credential lease epoch exceeds SQLite range".to_owned(),
-                        )
-                    })?,
-                ],
-            )?;
-            if parent_changed != 1 || child_changed != 1 {
-                return Err(PersistenceError::MutationJournalStateConflict);
-            }
-            let parent = load_mutation_journal(&transaction, parent_journal_id)?
-                .map(decode_model_config_journal)
-                .transpose()?
-                .ok_or(PersistenceError::MutationJournalNotFound)?;
-            let credential_child = load_credential_journal(&transaction, child_id)?
-                .ok_or(PersistenceError::CredentialJournalNotFound)?;
-            transaction.commit()?;
-            Ok(ModelConfigCredentialMetadataCommit {
-                parent,
-                credential_child,
-                credential_record,
-                event_row_ids,
-                projection_changes,
-                projection_outbox_ids,
-            })
-        })
+        let parent = self
+            .model_config_mutation_journal(parent_journal_id)?
+            .ok_or(PersistenceError::MutationJournalNotFound)?;
+        self.commit_model_config_with_credential_metadata_record(parent)
     }
 }
 
@@ -859,10 +716,17 @@ fn decode_model_config_journal(
     {
         return Err(PersistenceError::MutationJournalKindConflict);
     }
+    let state = parse_model_config_journal_state(&generic.state)?;
     let mut encoded_payload = generic.payload;
     migrate_model_config_mutation_journal_payload(&mut encoded_payload)?;
-    let payload: ModelConfigMutationJournalPayload = serde_json::from_value(encoded_payload)?;
-    payload.validate(generic.journal_id)?;
+    if let Some(path) = first_forbidden_secret_path(&encoded_payload) {
+        return Err(PersistenceError::InvalidRequest(format!(
+            "model config journal payload contains forbidden secret-bearing field at {path}"
+        )));
+    }
+    let payload: ModelConfigMutationJournalPayload =
+        serde_json::from_value(encoded_payload.clone())?;
+    payload.validate_for_state(generic.journal_id, Some(state), Some(&encoded_payload))?;
     if generic.idempotency_key.as_deref()
         != Some(payload.command_invocation_id.to_string().as_str())
     {
@@ -870,7 +734,7 @@ fn decode_model_config_journal(
     }
     Ok(ModelConfigMutationJournalRecord {
         journal_id: generic.journal_id,
-        state: parse_model_config_journal_state(&generic.state)?,
+        state,
         payload,
         owner_runtime_instance_id: generic.owner_runtime_instance_id,
         lease_epoch: generic.lease_epoch,
@@ -946,17 +810,6 @@ fn migrate_model_config_mutation_journal_payload(
             "unsupported model config mutation journal schema version {unsupported}"
         ))),
     }
-}
-
-fn model_config_metadata_commit(
-    generic: MutationJournalMetadataCommit,
-) -> Result<ModelConfigMetadataCommit, PersistenceError> {
-    Ok(ModelConfigMetadataCommit {
-        journal: decode_model_config_journal(generic.journal)?,
-        event_row_ids: generic.event_row_ids,
-        projection_changes: generic.projection_changes,
-        projection_outbox_ids: generic.projection_outbox_ids,
-    })
 }
 
 fn validate_reserved_revision(
@@ -1067,7 +920,7 @@ fn validate_prepared_bundle_revisions(
     Ok(())
 }
 
-fn valid_model_config_journal_transition(
+pub(crate) fn valid_model_config_journal_transition(
     current: ModelConfigMutationJournalState,
     next: ModelConfigMutationJournalState,
     child_phase: Option<ModelConfigCredentialChildPhase>,
@@ -1096,7 +949,9 @@ fn valid_model_config_journal_transition(
     )
 }
 
-const fn model_config_journal_state_name(state: ModelConfigMutationJournalState) -> &'static str {
+pub(crate) const fn model_config_journal_state_name(
+    state: ModelConfigMutationJournalState,
+) -> &'static str {
     match state {
         ModelConfigMutationJournalState::Prepared => "prepared",
         ModelConfigMutationJournalState::CredentialStaged => "credential_staged",
@@ -1128,25 +983,6 @@ fn parse_model_config_journal_state(
         "aborted" => Ok(ModelConfigMutationJournalState::Aborted),
         "reconciliation_required" => Ok(ModelConfigMutationJournalState::ReconciliationRequired),
         _ => Err(PersistenceError::MutationJournalStateConflict),
-    }
-}
-
-fn first_forbidden_secret_path(value: &serde_json::Value, path: String) -> Option<String> {
-    match value {
-        serde_json::Value::Object(values) => values.iter().find_map(|(key, value)| {
-            let normalized = key.to_ascii_lowercase().replace('-', "_");
-            if matches!(
-                normalized.as_str(),
-                "secret" | "api_key" | "authorization" | "x_api_key" | "staging_target"
-            ) {
-                return Some(format!("{path}.{key}"));
-            }
-            first_forbidden_secret_path(value, format!("{path}.{key}"))
-        }),
-        serde_json::Value::Array(values) => values.iter().enumerate().find_map(|(index, value)| {
-            first_forbidden_secret_path(value, format!("{path}[{index}]"))
-        }),
-        _ => None,
     }
 }
 

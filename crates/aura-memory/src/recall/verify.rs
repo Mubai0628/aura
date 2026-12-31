@@ -20,7 +20,7 @@ pub(super) fn read_document(
     read_document_with(vault, path, version, include_inactive, |path| vault.fs.read(path))
 }
 
-pub(super) fn read_document_with(
+pub(crate) fn read_document_with(
     vault: &Vault,
     path: &str,
     version: Option<&str>,

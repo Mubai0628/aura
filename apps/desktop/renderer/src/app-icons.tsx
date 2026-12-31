@@ -28,6 +28,7 @@ export type IconName =
   | 'expand'
   | 'filter'
   | 'list'
+  | 'key'
   | 'file'
   | 'folder'
   | 'hand'

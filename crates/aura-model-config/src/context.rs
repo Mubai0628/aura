@@ -32,6 +32,19 @@ pub fn set_user_context_window(
     {
         return Ok(update_result(model));
     }
+    let new_window = window_tokens
+        .or(model.context.catalog_window_tokens)
+        .unwrap_or(aura_model_domain::DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS);
+    if let Some(max_output_tokens) = model.request_defaults.max_output_tokens {
+        let limit_tokens = aura_model_domain::max_output_tokens_limit_for_window(new_window);
+        if max_output_tokens > limit_tokens {
+            return Err(ModelConfigError::OutputLimitExceedsWindowShare {
+                max_output_tokens,
+                window_tokens: new_window,
+                limit_tokens,
+            });
+        }
+    }
     model.context.user_override_revision = model
         .context
         .user_override_revision

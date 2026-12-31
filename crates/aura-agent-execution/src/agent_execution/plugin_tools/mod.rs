@@ -186,8 +186,8 @@ fn problems(error: &anyhow::Error) -> Vec<String> {
     reasons.split('；').map(str::to_owned).filter(|reason| !reason.is_empty()).collect()
 }
 
-/// `path` as a folder of this workspace, where it really is: relative, inside the root after
-/// links are followed, and itself a folder.
+/// `path` as a folder of this workspace, where it really is: relative, no link/junction on the
+/// way, inside the root after canonicalization, and itself a folder.
 fn workspace_folder(
     service: &AgentExecution,
     call: &CallContext,
@@ -202,11 +202,29 @@ fn workspace_folder(
         .map_err(|_| anyhow::anyhow!(WORKSPACE))?;
     resolver.verify_root_identity().map_err(|_| anyhow::anyhow!(WORKSPACE))?;
     let root = resolver.canonical_root().to_path_buf();
-    let folder = std::fs::canonicalize(root.join(relative.as_str().replace('/', "\\")))
-        .map_err(|_| anyhow::anyhow!(OUTSIDE))?;
+    let mut current = root.clone();
+    for part in relative.as_str().split('/') {
+        current.push(part);
+        let meta = std::fs::symlink_metadata(&current).map_err(|_| anyhow::anyhow!(OUTSIDE))?;
+        anyhow::ensure!(!is_reparse_point(&meta), OUTSIDE);
+    }
+    let folder = std::fs::canonicalize(&current).map_err(|_| anyhow::anyhow!(OUTSIDE))?;
     let root = std::fs::canonicalize(&root).map_err(|_| anyhow::anyhow!(WORKSPACE))?;
     anyhow::ensure!(folder.starts_with(&root) && folder.is_dir(), OUTSIDE);
     Ok(folder)
+}
+
+#[cfg(windows)]
+fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    metadata.file_type().is_symlink()
+        || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
+    metadata.file_type().is_symlink()
 }
 
 #[cfg(test)]

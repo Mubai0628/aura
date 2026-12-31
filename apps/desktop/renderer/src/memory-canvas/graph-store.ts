@@ -37,6 +37,8 @@ export interface GraphState {
   readonly pending: boolean;
   /** Increments on every committed transaction so views can memoize on it. */
   readonly version: number;
+  /** A removed endpoint must leave both the drawing and hit targets immediately. */
+  readonly removed?: boolean;
   /**
    * Set on a preview of a first snapshot still arriving: what has come so far, out of how
    * many items. A preview has no revision, so edits wait for the committed state.
@@ -50,7 +52,7 @@ export interface GraphState {
 }
 
 interface Staging {
-  readonly transaction: string;
+  readonly begin: GraphEnvelope;
   readonly base: string | null;
   readonly expected: number;
   readonly pending: boolean;
@@ -60,6 +62,22 @@ interface Staging {
   linked: boolean;
   /** Items already shown in a preview. */
   previewed: number;
+  preview?: GraphState;
+}
+
+function sameView(first: GraphEnvelope, next: GraphEnvelope) {
+  return (
+    (first.view_id ?? null) === (next.view_id ?? null) &&
+    first.graph_generation === next.graph_generation &&
+    first.layout_generation === next.layout_generation &&
+    first.snapshot_id === next.snapshot_id
+  );
+}
+
+function inOrder(previous: string | null, next: string, snapshot: boolean) {
+  if (previous === null) return true;
+  const advance = BigInt(next) - BigInt(previous);
+  return advance >= 0n && (snapshot || advance <= 1n);
 }
 
 export type ApplyOutcome =
@@ -86,6 +104,8 @@ export function emptyGraph(session: GraphSession): GraphState {
  */
 export class GraphAssembler {
   private staging: Staging | undefined;
+  private origin: GraphEnvelope | undefined;
+  private removed: GraphNodeId[] = [];
   private sequence = 0n;
 
   constructor(private state: GraphState) {}
@@ -97,6 +117,13 @@ export class GraphAssembler {
   /** Last envelope sequence received in order; sent back as the acknowledgement. */
   get acknowledged(): string {
     return this.sequence.toString();
+  }
+
+  /** Withdrawal is visible even when the replacement links need more chunks. */
+  withdrawals(): GraphNodeId[] {
+    const removed = this.removed;
+    this.removed = [];
+    return removed;
   }
 
   apply(envelope: GraphEnvelope): ApplyOutcome {
@@ -117,8 +144,18 @@ export class GraphAssembler {
       if (base !== null && base !== this.state.revision) {
         return { kind: 'resync', reason: 'base' };
       }
+      if (this.origin && !sameView(this.origin, envelope)) {
+        return { kind: 'resync', reason: 'view' };
+      }
+      if (
+        !inOrder(this.state.revision, envelope.graph_revision, base === null) ||
+        !inOrder(this.state.layoutRevision, envelope.layout_revision, base === null)
+      ) {
+        return { kind: 'resync', reason: 'revision' };
+      }
+      this.origin ??= envelope;
       this.staging = {
-        transaction: envelope.transaction_id,
+        begin: envelope,
         base,
         expected: payload.item_count,
         pending: payload.pending,
@@ -130,18 +167,44 @@ export class GraphAssembler {
       return { kind: 'staged' };
     }
     const staging = this.staging;
-    if (!staging || staging.transaction !== envelope.transaction_id) {
+    if (
+      !staging ||
+      staging.begin.transaction_id !== envelope.transaction_id ||
+      !sameView(staging.begin, envelope) ||
+      staging.base !== (envelope.base_graph_revision ?? null) ||
+      staging.begin.graph_revision !== envelope.graph_revision ||
+      staging.begin.layout_revision !== envelope.layout_revision
+    ) {
       return { kind: 'resync', reason: 'transaction' };
     }
     if (payload.kind === 'chunk') {
       staging.items.push(...payload.items);
+      for (const item of payload.items) if (item.kind === 'remove_node') this.removed.push(item.id);
       if (staging.items.length > staging.expected) return { kind: 'resync', reason: 'count' };
       staging.linked ||= payload.items.some((item) => item.kind === 'put_link');
       return { kind: 'staged' };
     }
     this.staging = undefined;
+    this.removed = [];
     if (payload.item_count !== staging.expected || staging.items.length !== staging.expected) {
       return { kind: 'resync', reason: 'count' };
+    }
+    if (
+      this.state.revision === envelope.graph_revision &&
+      this.state.layoutRevision === envelope.layout_revision
+    ) {
+      return { kind: 'staged' };
+    }
+    if (
+      staging.base !== null &&
+      staging.items.some(
+        (item) =>
+          item.kind === 'position' &&
+          this.state.positions.get(nodeKey(item.id))?.pin_revision !== undefined &&
+          this.state.positions.get(nodeKey(item.id))?.pin_revision !== item.expected_pin_revision,
+      )
+    ) {
+      return { kind: 'resync', reason: 'pin' };
     }
     this.state = commit(this.state, staging, envelope);
     return { kind: 'committed', state: this.state };
@@ -157,74 +220,91 @@ export class GraphAssembler {
     const staging = this.staging;
     if (!staging || staging.base !== null || this.state.revision !== null) return undefined;
     if (!staging.linked || staging.previewed === staging.items.length) return undefined;
+    const layers = applyItems(
+      staging.preview ?? this.state,
+      staging.items.slice(staging.previewed),
+    );
     staging.previewed = staging.items.length;
-    const nodes = new Map<string, GraphNode>();
-    const links = new Map<string, GraphLink>();
-    const positions = new Map<string, GraphPosition>();
-    applyItems(staging.items, nodes, links, positions);
-    return {
+    staging.preview = {
       ...this.state,
-      nodes,
-      links,
-      positions,
+      ...layers,
       pending: true,
       provisional: { received: staging.items.length, expected: staging.expected },
       ...pinNotice(staging),
     };
+    return staging.preview;
   }
 }
 
 const pinNotice = (staging: Staging) =>
   staging.positionsUnavailable ? { positionsUnavailable: staging.positionsUnavailable } : {};
 
+export function withoutNodes(state: GraphState, ids: readonly GraphNodeId[]): GraphState {
+  if (!ids.some((id) => state.nodes.has(nodeKey(id)))) return state;
+  const changes = ids.map((id): GraphItem => ({ kind: 'remove_node', id }));
+  return { ...state, ...applyItems(state, changes), version: state.version + 1 };
+}
+
 function commit(state: GraphState, staging: Staging, envelope: GraphEnvelope): GraphState {
-  const snapshot = staging.base === null;
-  const nodes = snapshot ? new Map<string, GraphNode>() : new Map(state.nodes);
-  const links = snapshot ? new Map<string, GraphLink>() : new Map(state.links);
-  const positions = snapshot ? new Map<string, GraphPosition>() : new Map(state.positions);
-  applyItems(staging.items, nodes, links, positions);
+  const base = staging.preview ?? (staging.base === null ? emptyGraph(state.session) : state);
+  const items = staging.previewed ? staging.items.slice(staging.previewed) : staging.items;
   return {
     session: state.session,
     revision: envelope.graph_revision,
     layoutRevision: envelope.layout_revision,
-    nodes,
-    links,
-    positions,
+    ...applyItems(base, items),
     pending: staging.pending,
     version: state.version + 1,
     ...pinNotice(staging),
   };
 }
 
-function applyItems(
-  items: readonly GraphItem[],
-  nodes: Map<string, GraphNode>,
-  links: Map<string, GraphLink>,
-  positions: Map<string, GraphPosition>,
-): void {
+function applyItems(state: GraphState, items: readonly GraphItem[]) {
+  let nodes: Map<string, GraphNode> | undefined;
+  let links: Map<string, GraphLink> | undefined;
+  let positions: Map<string, GraphPosition> | undefined;
+  let removed = false;
   for (const item of items) {
     switch (item.kind) {
       case 'put_node':
-        nodes.set(nodeKey(item.node.id), item.node);
+        (nodes ??= new Map(state.nodes)).set(nodeKey(item.node.id), item.node);
         break;
       case 'remove_node': {
         const key = nodeKey(item.id);
-        nodes.delete(key);
-        positions.delete(key);
+        (nodes ??= new Map(state.nodes)).delete(key);
+        (positions ??= new Map(state.positions)).delete(key);
+        removed = true;
         break;
       }
       case 'put_link':
-        links.set(linkKey(item.link.id), item.link);
+        (links ??= new Map(state.links)).set(linkKey(item.link.id), item.link);
         break;
       case 'remove_link':
-        links.delete(linkKey(item.id));
+        (links ??= new Map(state.links)).delete(linkKey(item.id));
         break;
       case 'position':
-        positions.set(nodeKey(item.id), item.position);
+        (positions ??= new Map(state.positions)).set(nodeKey(item.id), item.position);
         break;
     }
   }
-  for (const [key, link] of links) {
-    if (!nodes.has(nodeKey(link.id.a)) || !nodes.has(nodeKey(link.id.b))) links.delete(key);
+  const current = nodes ?? state.nodes;
+  if (removed) {
+    for (const [key, link] of links ?? state.links) {
+      if (!current.has(nodeKey(link.id.a)) || !current.has(nodeKey(link.id.b))) {
+        (links ??= new Map(state.links)).delete(key);
+      }
+    }
+  } else if (links) {
+    for (const item of items) {
+      if (item.kind !== 'put_link') continue;
+      const { id } = item.link;
+      if (!current.has(nodeKey(id.a)) || !current.has(nodeKey(id.b))) links.delete(linkKey(id));
+    }
   }
+  return {
+    nodes: current,
+    links: links ?? state.links,
+    positions: positions ?? state.positions,
+    removed,
+  };
 }

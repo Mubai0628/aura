@@ -1,4 +1,5 @@
 import { AppIcon } from '../app-icons';
+import { useExitBlocker } from '../installer/participants';
 import { ToolIcon } from '../tool-icon';
 import { SmallDialog } from '../ui/SmallDialog';
 import { Stone } from '../ui/Stone';
@@ -28,6 +29,7 @@ export function AgentProfileEditor({
 }) {
   const state = useAgentProfile(sessionId, visible);
   const { profile, draft, problem, busy, dirty } = state;
+  useExitBlocker((dirty || busy) && 'editor');
   const candidate = profile?.generation?.preview;
   const generating = profile?.generation?.state === 'running';
   const outdated = candidate !== undefined && candidate?.base_revision !== profile?.revision;

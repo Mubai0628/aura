@@ -100,7 +100,7 @@ fn why(db: &Connection, turn: &TurnTask, reason: &str, cancelled: bool) -> Store
     Ok(match reason {
         "agent.core_restarted" if !cancelled => {
             if crate::agent::restart_continuation::continued_by_aura(db, turn.turn_task_id)? {
-                "This turn was cut off here: Aura restarted while it was running, then continued it on its own; the 继续 after this note was sent by Aura, not typed by the user.".into()
+                "This turn was cut off here: Aura restarted while it was running, then continued it on its own; the continuation request was sent by Aura, not typed by the user.".into()
             } else {
                 "This turn was cut off here: Aura restarted while it was running.".into()
             }

@@ -78,6 +78,87 @@ fn the_model_read(provider: &Provider, words: &str) -> bool {
 }
 
 #[tokio::test]
+async fn restart_keeps_unconsumed_additions_paused_while_the_answer_is_delivered() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Query).await;
+    let (runtime, request, waiting) = waiting_question(&host, &provider).await;
+    crate::r03_tests::success(
+        &runtime,
+        "agent.submit",
+        json!({
+           "session_id":request.session_id,"text":"DEFER-UNTIL-RESUMED",
+           "destination":{"lane":"addition","turn_task_id":waiting.turn.turn_task_id}
+        }),
+    )
+    .await;
+    let runtime = host.restart(runtime).await;
+    let input = answer(&request, &waiting, QueryAnswerValue::Custom { text: "ANSWER-ONLY".into() });
+    crate::r03_tests::success(&runtime, "agent.query.answer", json!(input)).await;
+    wait(&runtime, &request, |p| matches!(p.turn.state, TurnTaskState::Completed { .. })).await;
+    assert!(the_model_read(&provider, "ANSWER-ONLY"));
+    assert!(!the_model_read(&provider, "DEFER-UNTIL-RESUMED"));
+    let crate::StartupMode::Ready(services) = &runtime.startup_mode else { unreachable!() };
+    let store = services.broker.lock().expect("broker");
+    let queue =
+        aura_persistence_v2::agent::inbox::load(store.database.connection(), request.session_id)
+            .expect("inbox");
+    assert!(queue.paused);
+    assert_eq!(queue.messages.len(), 1);
+    assert_eq!(queue.messages[0].text, "DEFER-UNTIL-RESUMED");
+}
+
+#[tokio::test]
+async fn answering_while_two_additions_are_waiting_keeps_each_once_and_in_order() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Query).await;
+    let (runtime, request, waiting) = waiting_question(&host, &provider).await;
+    for text in ["ADDITION-FIRST-51", "ADDITION-SECOND-83"] {
+        crate::r03_tests::success(
+            &runtime,
+            "agent.submit",
+            json!({
+                "session_id":request.session_id, "text":text,
+                "destination":{"lane":"addition","turn_task_id":waiting.turn.turn_task_id}
+            }),
+        )
+        .await;
+    }
+    let input =
+        answer(&request, &waiting, QueryAnswerValue::Custom { text: "ANSWER-ROOT-27".into() });
+    crate::r03_tests::success(&runtime, "agent.query.answer", json!(input)).await;
+    let settled = wait(&runtime, &request, |p| p.turn.state.terminal()).await;
+    assert!(
+        matches!(settled.turn.state, TurnTaskState::Completed { .. }),
+        "{:?}",
+        settled.turn.state
+    );
+    assert_eq!(settled.turn.turn_task_id, waiting.turn.turn_task_id);
+    let requests = provider.requests.lock().expect("provider requests");
+    assert!(requests.len() > 3);
+    for body in &requests[3..] {
+        let users = body["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .filter(|m| {
+                m["role"] == "user"
+                    && !m["content"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("<Current-Task-State>"))
+            })
+            .map(|m| m["content"].to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut cursor = 0;
+        for marker in ["ANSWER-ROOT-27", "ADDITION-FIRST-51", "ADDITION-SECOND-83"] {
+            assert_eq!(users.matches(marker).count(), 1, "{marker}: {users}");
+            cursor += users[cursor..].find(marker).expect("answer and accepted additions in order")
+                + marker.len();
+        }
+    }
+}
+
+#[tokio::test]
 async fn touching_a_question_moves_its_deadline_and_a_custom_reply_reaches_the_model() {
     let host = crate::r03_tests::Fixture::new();
     let provider = Provider::scenario(Scenario::Query).await;
@@ -142,6 +223,32 @@ async fn touching_a_question_moves_its_deadline_and_a_custom_reply_reaches_the_m
     assert_eq!(answered["summary"]["outcome"]["type"], "succeeded", "{answered}");
     assert_eq!(answered["display"]["summary"], "已回答");
     assert!(answered["display"]["details"].to_string().contains("（自定义）先别动文件"));
+}
+
+#[tokio::test]
+async fn a_late_or_stale_answer_has_a_recoverable_question_error_and_replay_keeps_the_receipt() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Query).await;
+    let (runtime, request, waiting) = waiting_question(&host, &provider).await;
+    let input = answer(&request, &waiting, QueryAnswerValue::Declined);
+    let mut stale = input.clone();
+    stale.expected_revision =
+        aura_domain_common::Revision::new(input.expected_revision.value() + 1);
+    let first = crate::r03_tests::request(&runtime, "agent.query.answer", json!(stale)).await;
+    let crate::StartupMode::Ready(s) = &runtime.startup_mode else { unreachable!() };
+    let app = s.agent_required();
+    let once = aura_domain_common::CommandInvocationId::new();
+    app.answer(once, input.clone()).await.expect("valid answer still goes through");
+    wait(&runtime, &request, |p| matches!(p.turn.state, TurnTaskState::Completed { .. })).await;
+    let original = reply(&runtime);
+    let replay =
+        app.answer(once, input.clone()).await.expect("the same invocation keeps its receipt");
+    assert!(matches!(replay.turn.state, TurnTaskState::Completed { .. }));
+    let late = crate::r03_tests::request(&runtime, "agent.query.answer", json!(input)).await;
+    assert_eq!(reply(&runtime), original);
+    for refused in [first, late] {
+        assert_eq!(refused["error"]["data"]["code"], "agent.query_changed", "{refused}");
+    }
 }
 
 #[tokio::test]

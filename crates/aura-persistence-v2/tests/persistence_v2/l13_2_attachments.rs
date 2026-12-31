@@ -27,7 +27,10 @@ fn drafts() -> Vec<AgentAttachmentDraft> {
             data_base64: PNG_BASE64.into(),
         },
         AgentAttachmentDraft::Text { name: "notes.md".into(), text: NOTES.into() },
-        AgentAttachmentDraft::File { path: "C:/synthetic/docs/spec.pdf".into() },
+        AgentAttachmentDraft::File {
+            path: "C:/synthetic/docs/spec.pdf".into(),
+            expected_hash: None,
+        },
     ]
 }
 

@@ -10,7 +10,11 @@ fn lifecycle_links_states_validation_and_hash_checked_batch_delete_use_the_same_
     std::fs::create_dir(&workspace.root).expect("workspace");
     let service =
         MemoryService::new(VaultRoots::new(temp.path().join("global"), temp.path().join("cache")));
-    let actor = WriteActor { kind: "model_tool".into(), ..Default::default() };
+    let actor = WriteActor {
+        kind: "model_tool".into(),
+        session_id: Some(aura_domain_common::SessionId::new()),
+        ..Default::default()
+    };
     let invoke = |name: &str, args: Value| service.invoke(name, &args, &workspace, &actor);
     let created = invoke(
         "memory.create",
@@ -31,11 +35,14 @@ fn lifecycle_links_states_validation_and_hash_checked_batch_delete_use_the_same_
     );
     invoke("memory.link", json!({"scope":"project","source":a,"target":b,"relation":"conflicts"}))
         .expect("symmetric conflict");
-    let search = invoke("memory.search", json!({"scope":"project","query":"约定"}))
-        .expect("search conflict");
-    assert_eq!(search["hits"].as_array().expect("hits").len(), 2);
+    let search = invoke(
+        "memory.search",
+        json!({"scope":"project","queries":[{"fields":["body"],"query":"约定"}]}),
+    )
+    .expect("search conflict");
+    assert_eq!(search["results"][0]["hits"].as_array().expect("hits").len(), 2);
     assert!(
-        search["hits"]
+        search["results"][0]["hits"]
             .as_array()
             .expect("hits")
             .iter()

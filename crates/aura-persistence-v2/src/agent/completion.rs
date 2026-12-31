@@ -14,15 +14,15 @@ use rusqlite::{Connection, Transaction};
 mod compaction_command;
 pub use compaction_command::finish_compaction_command;
 
-/// A Normal turn ended by the model's own final response.
+/// A turn ended by the model's own final response.
 ///
 /// Every precondition is read and re-checked inside the caller's transaction and
 /// the shared terminal transaction then commits everything together; nothing
 /// fabricates a completion tool call, tool result or user message. `Ok(None)`
 /// means "not eligible", so the existing protocol reminder/stop protection still
 /// governs that turn: truncation, an interrupted stream, a refusal, an empty
-/// answer, pending Tool calls, a formal wait or an unconsumed accepted addition
-/// never completes a turn here.
+/// answer, pending Tool calls, a formal wait, an unresolved mode disposition or
+/// an unconsumed accepted addition never completes a turn here.
 pub fn natural_from_response(
     tx: &Transaction<'_>,
     output: &NormalizedModelOutput,
@@ -60,10 +60,10 @@ fn natural(
     };
     let run = turns::load_run(tx, step.agent_run_id)?;
     let turn = turns::load(tx, run.turn_task_id)?;
-    // Only an adjudicated Normal turn ends this way; Plan/Goal keep their own
-    // explicit completion tools, and an unresolved mode decision is never skipped.
-    if turn.mode != AgentTaskMode::Normal
-        || turn.lineage_resolution_required
+    // Any adjudicated turn (Normal, Plan, or Goal) may end a single turn with a complete
+    // final answer while Plan/Goal episodes stay active across turns. An unresolved
+    // mode.disposition decision on an interrupted/paused Plan or Goal is never skipped.
+    if turn.lineage_resolution_required
         || run.parent_agent_run_id.is_some()
         || run.state != AgentRunState::PreparingContext
         || turn.state.terminal()
@@ -80,7 +80,7 @@ fn natural(
                 | AgentRunState::AwaitingContextRemediation { .. }
         )
         || super::mode::load(tx, turn.session_id)?
-            .is_some_and(|episode| episode.is_active_special() || episode.disposition_required)
+            .is_some_and(|episode| episode.disposition_required)
     {
         return Ok(None);
     }
@@ -460,6 +460,7 @@ fn commit_terminal(
     next_session.active_turn = None;
     next_session.active_lineage = None;
     next_session.open_lineages.retain(|id| *id != previous.lineage_id);
+    lineage::retire_same_root_ancestors(tx, &mut next_session, &next_lineage, at)?;
     next_session.revision =
         Revision::new(session.revision.value().checked_add(1).ok_or(Error::Conflict)?);
     session::save(tx, &session, &next_session, at)?;

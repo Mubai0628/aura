@@ -4,6 +4,8 @@ import {
   OUTCOME_RECOVERY_QUERY_WITHOUT_REPLAY,
   REQUEST_TIMEOUT_CODE,
 } from '../../../shared/ipc-request-failure';
+import { setDraftExtraPresent } from './composer-drafts';
+import { resetSendingForTests, useSending } from './sending';
 import { useComposerSubmission } from './useComposerSubmission';
 
 const submit = vi.fn();
@@ -16,7 +18,10 @@ beforeEach(() => {
     value: { v1: { submitAgentMessage: submit, startAgent: start } },
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetSendingForTests();
+});
 
 test('an idle send without a chosen model preserves the draft without submitting or pausing a queue', async () => {
   const { result } = renderHook(() =>
@@ -165,4 +170,190 @@ test('two submissions before React renders issue only one command', async () => 
     resolve({ ok: true, value: {} });
     await pending;
   });
+});
+test('late acceptance never clears a replacement with the same text or different attachments', async () => {
+  const id = 'same-text';
+  submit.mockRejectedValueOnce(new Error('transport lost'));
+  const { result } = renderHook(() =>
+    useComposerSubmission(id, undefined, 'chosen-model', false, vi.fn()),
+  );
+  act(() => result.current.setDraft('same body'));
+  setDraftExtraPresent(id, 'attachments', true);
+  await act(() => result.current.send([], [{ kind: 'text', name: 'first.txt', text: 'before' }]));
+  act(() => {
+    setDraftExtraPresent(id, 'attachments', true);
+  });
+  act(() => {
+    expect(result.current.reconciled('same body')).toBe(false);
+  });
+  expect(result.current.draft).toBe('same body');
+  expect(result.current.needsReview).toBe(false);
+});
+
+test('a remounted attachment-only submission clears just its own draft after confirmation', async () => {
+  const id = 'attachment-draft';
+  submit.mockRejectedValueOnce(new Error('transport lost'));
+  const open = () =>
+    renderHook(() => useComposerSubmission(id, undefined, 'chosen-model', false, vi.fn()));
+  const first = open();
+  setDraftExtraPresent(id, 'attachments', true);
+  await act(() =>
+    first.result.current.send([], [{ kind: 'text', name: 'only.txt', text: 'file' }]),
+  );
+  first.unmount();
+  const second = open();
+  act(() => {
+    expect(second.result.current.reconciled('')).toBe(true);
+  });
+  expect(second.result.current.needsReview).toBe(false);
+});
+
+test('an accepted message leaves a new draft entered during the IPC round trip intact', async () => {
+  const id = 'later-draft';
+  const pending = Promise.withResolvers<unknown>();
+  submit.mockReturnValueOnce(pending.promise);
+  const { result } = renderHook(() =>
+    useComposerSubmission(id, undefined, 'chosen-model', false, vi.fn()),
+  );
+  act(() => result.current.setDraft('first message'));
+  let task: Promise<boolean>;
+  act(() => {
+    task = result.current.send();
+  });
+  act(() => result.current.setDraft('still editing'));
+  await act(async () => {
+    pending.resolve({ ok: true, value: {} });
+    await task;
+  });
+  expect(result.current.draft).toBe('still editing');
+  expect(submit).toHaveBeenCalledTimes(1);
+});
+
+test('returning a still-unaccepted message to the editor preserves both drafts', () => {
+  const { result } = renderHook(() =>
+    useComposerSubmission('both-drafts', undefined, 'chosen-model', false, vi.fn()),
+  );
+  act(() => result.current.setDraft('follow up'));
+  act(() => result.current.restorePending('original'));
+  expect(result.current.draft).toBe('original\nfollow up');
+  act(() => result.current.restorePending('original'));
+  expect(result.current.draft).toBe('original\nfollow up');
+});
+
+test('onOptimisticClear runs before startSending publishes to subscribers', async () => {
+  const order: string[] = [];
+  const { result } = renderHook(() => {
+    const submission = useComposerSubmission(
+      'clear-order',
+      undefined,
+      'chosen-model',
+      false,
+      vi.fn(),
+    );
+    const sending = useSending('clear-order');
+    if (sending && order.at(-1) !== 'sending') order.push('sending');
+    return submission;
+  });
+  act(() => result.current.setDraft('multi-line'));
+  await act(() =>
+    result.current.send([], [], [], 'multi-line', undefined, undefined, () => {
+      order.push('clear');
+    }),
+  );
+  expect(order[0]).toBe('clear');
+  expect(order[1]).toBe('sending');
+});
+
+test('submitAgentMessage returning a remaining queued message clears sending immediately, drained inbox keeps it accepted', async () => {
+  submit.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      session_id: 'queued-after-submit',
+      revision: '2',
+      paused: false,
+      pause_reason: null,
+      messages: [
+        {
+          message_id: 'm1',
+          created_at: '2026-12-24T12:00:00Z',
+          destination: { lane: 'next_turn' },
+          text: 'hello',
+        },
+      ],
+    },
+  });
+  const queuedHook = renderHook(() => ({
+    submission: useComposerSubmission(
+      'queued-after-submit',
+      undefined,
+      'chosen-model',
+      false,
+      vi.fn(),
+    ),
+    sending: useSending('queued-after-submit'),
+  }));
+  act(() => queuedHook.result.current.submission.setDraft('hello'));
+  await act(() => queuedHook.result.current.submission.send());
+  expect(queuedHook.result.current.sending).toBeUndefined();
+
+  submit.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      session_id: 'drained-after-submit',
+      revision: '2',
+      paused: false,
+      pause_reason: null,
+      messages: [],
+    },
+  });
+  const drainedHook = renderHook(() => ({
+    submission: useComposerSubmission(
+      'drained-after-submit',
+      undefined,
+      'chosen-model',
+      false,
+      vi.fn(),
+    ),
+    sending: useSending('drained-after-submit'),
+  }));
+  act(() => drainedHook.result.current.submission.setDraft('hello'));
+  await act(() => drainedHook.result.current.submission.send());
+  expect(drainedHook.result.current.sending?.accepted).toBe(true);
+});
+
+test('send passes rich attachment previews into sending and preserves clear-before-send order', async () => {
+  const order: string[] = [];
+  let latestSending: ReturnType<typeof useSending>;
+  const { result } = renderHook(() => {
+    const submission = useComposerSubmission(
+      'preview-send',
+      undefined,
+      'chosen-model',
+      false,
+      vi.fn(),
+    );
+    const sending = useSending('preview-send');
+    latestSending = sending;
+    if (sending && order.at(-1) !== 'sending') order.push('sending');
+    return submission;
+  });
+  submit.mockResolvedValueOnce({ ok: false, error: { code: 'E', message: 'failed' } });
+  await act(() =>
+    result.current.send(
+      [],
+      [{ kind: 'file', path: 'C:\\work\\spec.pdf' }],
+      [],
+      'with file',
+      undefined,
+      undefined,
+      () => order.push('clear'),
+      false,
+      [
+        { id: 'img-1', kind: 'image', name: 'shot.png', src: 'data:image/png;base64,AAA=' },
+        { id: 'file-1', kind: 'file', name: 'spec.pdf', bytes: 2048 },
+      ],
+    ),
+  );
+  expect(order).toEqual(['clear', 'sending']);
+  expect(latestSending).toBeUndefined();
 });

@@ -33,7 +33,13 @@ pub enum AgentAttachmentDraft {
     Text { name: String, text: String },
     /// A file selected on this computer. Core classifies workspace files and authorizes an
     /// external file for read access to that one file identity in this conversation.
-    File { path: String },
+    File {
+        path: String,
+        /// A bounded, picked local file must still match the bytes selected before
+        /// admission. It remains a reference, never an inline model upload.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_hash: Option<aura_domain_common::ContentHash>,
+    },
     /// What a terminal printed or a page of the built-in browser showed when the message was
     /// sent. Core keeps it as a file of the conversation under `name` and attaches it as it
     /// attaches a file from outside the workspace, read only.
@@ -164,7 +170,7 @@ pub fn validate_attachment_drafts(drafts: &[AgentAttachmentDraft]) -> Result<(),
                 }
                 total += text.len() as u64;
             }
-            AgentAttachmentDraft::File { path } => {
+            AgentAttachmentDraft::File { path, .. } => {
                 if path.trim().is_empty() || path.len() > 32 * 1024 || path.contains('\0') {
                     return Err(AttachmentError::PathInvalid);
                 }
@@ -214,7 +220,9 @@ impl AgentAttachmentDraft {
             Self::Text { name, text } => {
                 Self::Text { name: name.clone(), text: digest(text.as_bytes()) }
             }
-            Self::File { path } => Self::File { path: path.clone() },
+            // The precondition is checked on the first admission only. It is not a
+            // field in the persisted path reference read by older versions.
+            Self::File { path, .. } => Self::File { path: path.clone(), expected_hash: None },
             Self::Capture { name, text } => {
                 Self::Capture { name: name.clone(), text: digest(text.as_bytes()) }
             }
@@ -441,9 +449,32 @@ mod tests {
         let three = [image("a.png", &part), image("b.png", &part), image("c.png", &part)];
         assert_eq!(validate_attachment_drafts(&three), Err(AttachmentError::TooLarge));
         assert_eq!(
-            validate_attachment_drafts(&[AgentAttachmentDraft::File { path: " ".into() }]),
+            validate_attachment_drafts(&[AgentAttachmentDraft::File {
+                path: " ".into(),
+                expected_hash: None
+            }]),
             Err(AttachmentError::PathInvalid)
         );
+    }
+
+    #[test]
+    fn picked_reference_precondition_round_trips_without_changing_stored_path_receipts() {
+        let old = serde_json::json!({"kind":"file","path":"C:/fixture/file.zip"});
+        let original: AgentAttachmentDraft =
+            serde_json::from_value(old.clone()).expect("legacy file draft");
+        assert_eq!(serde_json::to_value(original.receipt()).expect("legacy receipt"), old);
+        let hash = aura_domain_common::ContentHash::sha256(b"abc");
+        let mut guarded = old.clone();
+        guarded["expected_hash"] = serde_json::to_value(&hash).expect("serialize file hash");
+        let checked: AgentAttachmentDraft =
+            serde_json::from_value(guarded.clone()).expect("verified draft");
+        assert_eq!(serde_json::to_value(&checked).expect("verified wire shape"), guarded);
+        assert_eq!(
+            serde_json::to_value(checked.receipt()).expect("store compatible file receipt"),
+            old
+        );
+        guarded["expected_hash"]["hex"] = serde_json::json!("incomplete");
+        assert!(serde_json::from_value::<AgentAttachmentDraft>(guarded).is_err());
     }
 
     #[test]

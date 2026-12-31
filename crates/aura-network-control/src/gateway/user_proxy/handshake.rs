@@ -22,10 +22,8 @@ pub(super) fn check_endpoint(endpoint: SocketAddr) -> Result<(), NetworkControlE
     })
 }
 
-pub(super) async fn connect(
+pub(super) async fn connect_local_proxy(
     proxy: &ToolNetworkProxyV1,
-    host: &str,
-    port: u16,
 ) -> Result<TcpStream, NetworkControlError> {
     let addresses =
         proxy.loopback_endpoints().map_err(|_| NetworkControlError::DestinationBlocked)?;
@@ -58,13 +56,38 @@ pub(super) async fn connect(
             Err(error) => return Err(error),
         }
     }
-    let mut stream = stream.ok_or_else(|| {
+    let stream = stream.ok_or_else(|| {
         failure(proxy, Kind::Unavailable, "无法连接代理端口（拒绝连接或连接失败）")
     })?;
+    let _ = stream.set_nodelay(true);
+    let keepalive = socket2::TcpKeepalive::new()
+        .with_time(std::time::Duration::from_secs(15))
+        .with_interval(std::time::Duration::from_secs(5));
+    let _ = socket2::SockRef::from(&stream).set_tcp_keepalive(&keepalive);
+    Ok(stream)
+}
+
+pub(super) async fn open_tunnel(
+    proxy: &ToolNetworkProxyV1,
+    stream: &mut TcpStream,
+    host: &str,
+    port: u16,
+) -> Result<(), NetworkControlError> {
     match proxy.protocol {
-        ToolNetworkProxyProtocolV1::Http => http_connect(proxy, &mut stream, host, port).await?,
-        ToolNetworkProxyProtocolV1::Socks5 => socks_connect(proxy, &mut stream, host, port).await?,
+        ToolNetworkProxyProtocolV1::Http => http_connect(proxy, stream, host, port).await,
+        ToolNetworkProxyProtocolV1::Socks5 => socks_connect(proxy, stream, host, port).await,
     }
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(super) async fn connect(
+    proxy: &ToolNetworkProxyV1,
+    host: &str,
+    port: u16,
+) -> Result<TcpStream, NetworkControlError> {
+    let mut stream = connect_local_proxy(proxy).await?;
+    open_tunnel(proxy, &mut stream, host, port).await?;
     Ok(stream)
 }
 

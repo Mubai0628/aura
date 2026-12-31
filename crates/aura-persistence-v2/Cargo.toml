@@ -19,6 +19,7 @@ aura-execution-contract = { path = "../aura-execution-contract" }
 aura-windows-user-contract = { path = "../aura-windows-user-contract" }
 aura-workspace-domain = { path = "../aura-workspace-domain" }
 aura-model-domain = { path = "../aura-model-domain" }
+aura-provider-profile = { path = "../aura-provider-profile" }
 aura-context-domain = { path = "../aura-context-domain" }
 aura-tool-contract = { path = "../aura-tool-contract" }
 aura-tool-domain = { path = "../aura-tool-domain" }
@@ -27,6 +28,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 schemars.workspace = true
 blake3.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 rusqlite = { workspace = true, features = ["trace"] }

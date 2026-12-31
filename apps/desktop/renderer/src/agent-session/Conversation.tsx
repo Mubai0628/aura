@@ -1,6 +1,3 @@
-import { ChosenSkillsLine } from '../composer-skills/SkillChoice';
-import { MessageReferencesLine } from '../composer-references/MessageReferences';
-import { MessageAttachments } from '../composer-attachments/MessageAttachments';
 import { turnFailureMessage } from './turn-failure';
 import { userMessage } from './user-message';
 import { failedAction } from './failure-text';
@@ -13,42 +10,90 @@ import type {
   AgentToolActivityEntry,
 } from '@aura/contracts/generated';
 import type { RefObject } from 'react';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isUnconfirmedCommandOutcome } from '../../../shared/ipc-request-failure';
 import { BranchDialog } from './BranchDialog';
 import { BranchCopying } from './BranchCopying';
 import { BranchOrigin } from './BranchOrigin';
 import { HistorySentinel } from './HistorySentinel';
 import { HookTurnSummary } from './HookTurnSummary';
-import { MessageSenderLine } from './MessageSenderLine';
 import { MessageText } from './MessageText';
+import { pageCacheKey, queueId, utf8Bytes, writePageCache } from './message-text-cache';
 import { PlanCard } from './PlanCard';
-import { ReplyActions, UserCopy } from './ReplyActions';
+import { ReplyActions } from './ReplyActions';
+import { MessageEdits, UserMessage } from './UserMessage';
+import { MessageActionsRef, useMessageActions } from './message-action-distance';
 import { TurnProcess } from './TurnProcess';
 import { PendingAdditions } from './PendingAdditions';
 import { SendingMessage } from './SendingMessage';
-import { endSending, shownIn, useSending } from './sending';
+import { endSending, shownIn, useSending, type Sending } from './sending';
+import { isFlightPlayed } from './message-flight';
+import { useMessageFlight } from './useMessageFlight';
+import { still } from '../motion/still';
 import { useConversationScroll } from './useConversationScroll';
+import { useHistoryAnchor } from './useHistoryAnchor';
+import { NEWEST_TURNS } from './useAgentSession';
+import { useTurnChoice } from './turn-choices';
 import { ToolRecordReads, useToolCallDirectory } from './useToolCallDirectory';
 import { latestToolCompletion } from './tool-completion';
+import { TurnMemorySummary } from './TurnMemorySummary';
 import { TurnSummary } from './TurnSummary';
 import { AppIcon } from '../app-icons';
-import { AutoContinuedNote, ContinueButton } from './TurnContinuation';
-import { continuable } from './turn-continuation';
+import { AutoContinuedNote, ContinueButton, CompletedChanges } from './TurnContinuation';
+import { continuationHeads } from './turn-continuation';
 import { terminalTurn } from './turn-state';
 import { QuoteReply } from './quote-reply/QuoteReply';
 import type { BranchMade } from './branch';
 
+const EMPTY_LOADED_IDS: ReadonlySet<string> = new Set();
 const uncertainRelated = new Set<string>();
-export function Conversation({
+
+function seedSendingTextCache(
+  sessionId: string | undefined,
+  projection: AgentSessionProjection | undefined,
+  sending: Sending | undefined,
+): void {
+  if (!sessionId || !projection || !sending || projection.session_id !== sessionId) return;
+  const last = projection.turns.at(-1);
+  if (!last) return;
+  const isNewTurn =
+    sending.afterTurnId === undefined || last.turn.turn_task_id !== sending.afterTurnId;
+  if (!isNewTurn) return;
+  const fullBytes = utf8Bytes(sending.text);
+  for (const msg of last.user_messages) {
+    if (
+      msg.sealed_revision &&
+      msg.total_bytes === fullBytes &&
+      msg.total_bytes > utf8Bytes(msg.text) &&
+      sending.text.startsWith(msg.text)
+    ) {
+      const id = queueId(sessionId, { kind: 'user', event_id: msg.event_id });
+      writePageCache(pageCacheKey(id, msg.sealed_revision, msg.total_bytes), sending.text);
+    }
+  }
+}
+
+export const Conversation = memo(function ConversationInner({
   sessionId,
   projection,
+  latestTurn,
   viewportRef,
+  viewportElement,
+  flightHost,
   onChanged,
+  onWatchTurnMemory,
   loading,
   error,
   loadOlder,
+  loadNewer,
+  hasNewerTurns = false,
+  newerCursor = null,
+  jumpToLatest,
+  totalTurnsCount,
+  windowStart = 0,
   loadTurnOlder,
+  dynamicallyLoadedSteps = EMPTY_LOADED_IDS,
+  dynamicallyLoadedUsers = EMPTY_LOADED_IDS,
   onToolCompleted,
   title = '',
   onBranched,
@@ -58,12 +103,29 @@ export function Conversation({
   /** The conversation shown, also while its projection loads. */
   sessionId?: string | undefined;
   projection: AgentSessionProjection | undefined;
+  /** The true latest turn even when the mounted viewport window is scrolled into history. */
+  latestTurn?: AgentTurnView | undefined;
   viewportRef: RefObject<HTMLDivElement | null>;
+  /** Reactive viewport DOM node so mount layout effects run once an ancestor ref attaches. */
+  viewportElement?: HTMLDivElement | null | undefined;
+  /** Overlay host positioned above the floating composer dock for send flight animations. */
+  flightHost?: HTMLDivElement | null | undefined;
   onChanged: () => void;
+  onWatchTurnMemory?: ((turnTaskId: string) => void) | undefined;
   loading: boolean;
   error: string | undefined;
-  loadOlder: () => Promise<boolean | undefined>;
-  loadTurnOlder: (id: string) => Promise<boolean | undefined>;
+  loadOlder: (beforeCommit?: () => void) => Promise<boolean | undefined>;
+  loadNewer?: ((beforeCommit?: () => void) => Promise<boolean | undefined>) | undefined;
+  hasNewerTurns?: boolean | undefined;
+  newerCursor?: string | null | undefined;
+  jumpToLatest?: (() => void) | undefined;
+  totalTurnsCount?: number | undefined;
+  windowStart?: number | undefined;
+  loadTurnOlder: (id: string, beforeCommit?: () => void) => Promise<boolean | undefined>;
+  /** Model step IDs prepended via `loadTurnOlder` (never persisted to disk). */
+  dynamicallyLoadedSteps?: ReadonlySet<string> | undefined;
+  /** User event IDs prepended via `loadTurnOlder` (never persisted to disk). */
+  dynamicallyLoadedUsers?: ReadonlySet<string> | undefined;
   onToolCompleted?: ((key: string) => void) | undefined;
   /** This conversation's title, named in the branch dialog. */
   title?: string | undefined;
@@ -76,17 +138,27 @@ export function Conversation({
 }) {
   const [branchTurn, setBranchTurn] = useState<string>();
   const messagesRef = useRef<HTMLDivElement>(null);
+  const actionRef = useMessageActions(viewportRef, messagesRef);
   // A message just sent shows here until the projection has it.
   const shownSession = sessionId ?? projection?.session_id;
   const sending = useSending(shownSession);
+  useMemo(() => {
+    seedSendingTextCache(shownSession, projection, sending);
+  }, [shownSession, projection, sending]);
   const arrived =
     sending !== undefined &&
     projection?.session_id === shownSession &&
     shownIn(projection, sending);
   useEffect(() => {
+    if (sending && hasNewerTurns && jumpToLatest) {
+      jumpToLatest();
+    }
+  }, [sending, hasNewerTurns, jumpToLatest]);
+  useEffect(() => {
     if (arrived && sending?.accepted && shownSession) endSending(shownSession);
   }, [arrived, sending, shownSession]);
-  const last = projection?.turns.at(-1);
+  const last = latestTurn ?? projection?.turns.at(-1);
+  const candidates = useMemo(() => continuationHeads(projection?.turns ?? []), [projection?.turns]);
   const step = last?.assistant_messages.at(-1);
   // A message appended to the running task appears at its end too.
   const appended = (projection?.inbox?.messages ?? []).filter(
@@ -94,8 +166,12 @@ export function Conversation({
   ).length;
   const contentVersion = `${last?.turn.turn_task_id}:${last?.user_messages.length}:${last?.turn.revision}:${step?.model_step_id}:${step?.stream_sequence}:${step?.partial}:${appended}:${sending && !arrived ? 'sending' : ''}`;
   // Resolve all visible calls, including earlier pages of a long task.
-  const visibleCallIds = (projection?.turns ?? []).flatMap((item) =>
-    item.assistant_messages.flatMap((message) => message.tool_call_ids),
+  const visibleCallIds = useMemo(
+    () =>
+      (projection?.turns ?? []).flatMap((item) =>
+        item.assistant_messages.flatMap((message) => message.tool_call_ids),
+      ),
+    [projection?.turns],
   );
   const toolDirectory = useToolCallDirectory(
     projection?.session_id,
@@ -105,32 +181,61 @@ export function Conversation({
     !projection?.active,
   );
   const toolCalls = toolDirectory.calls;
+  const toolReadsValue = useMemo(
+    () => ({ unreadable: toolDirectory.unreadable, missing: toolDirectory.missing }),
+    [toolDirectory.unreadable, toolDirectory.missing],
+  );
   const completed = useMemo(() => latestToolCompletion(toolCalls), [toolCalls]);
   useEffect(() => {
     if (completed) onToolCompleted?.(completed);
   }, [completed, onToolCompleted]);
-  const { stopFollowing, hasNew, away, follow } = useConversationScroll(
+  const flightPending = Boolean(sending?.flight && !isFlightPlayed(sending.flight.id) && !still());
+  const { isFollowing, syncScrollMetrics, stopFollowing, stopForEdit, hasNew, away, follow } =
+    useConversationScroll(
+      viewportRef,
+      projection?.session_id ?? '',
+      projection?.runtime_instance_id,
+      contentVersion,
+      flightPending,
+      hasNewerTurns,
+      jumpToLatest,
+      viewportElement,
+    );
+  const flight = useMessageFlight({
+    sessionId: shownSession,
+    sending,
+    projection,
+    messagesRef,
+    flightHost,
+    onFollow: follow,
+    isFollowing,
+  });
+  const { anchored, clearLiveAnchor } = useHistoryAnchor({
     viewportRef,
-    projection?.session_id ?? '',
-    projection?.runtime_instance_id,
-    contentVersion,
+    viewportElement,
+    messagesRef,
+    turns: projection?.turns,
+    isFollowing,
+    stopFollowing,
+    syncScrollMetrics,
+  });
+  const stopForFold = useCallback(() => {
+    stopForEdit();
+    clearLiveAnchor();
+  }, [stopForEdit, clearLiveAnchor]);
+  const onLoadOlder = useMemo(() => anchored(loadOlder), [anchored, loadOlder]);
+  const onLoadNewer = useMemo(
+    () => (loadNewer ? anchored(loadNewer) : undefined),
+    [anchored, loadNewer],
   );
-  // Older content is inserted above what the reader is looking at, so the page
-  // is read and the scroll position is corrected before the browser paints it:
-  // the text on screen never jumps while history is filled in.
-  const anchored = (load: () => Promise<boolean | undefined>) => async () => {
-    const viewport = viewportRef.current;
-    const oldHeight = viewport?.scrollHeight ?? 0;
-    stopFollowing();
-    const moved = await load();
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => resolve());
-    });
-    if (viewport && viewport.scrollHeight !== oldHeight) {
-      viewport.scrollTop += viewport.scrollHeight - oldHeight;
-    }
-    return moved;
-  };
+  const onLoadTurnOlder = useCallback(
+    (turnId: string) => anchored((beforeCommit) => loadTurnOlder(turnId, beforeCommit), { turnId }),
+    [anchored, loadTurnOlder],
+  );
+  const onBranchTurn = useCallback((turnId: string) => setBranchTurn(turnId), []);
+  const canBranch = !readOnly && Boolean(onBranched);
+  const effectiveTotalTurns = totalTurnsCount ?? projection?.turns.length ?? 0;
+  const recentStart = Math.max(0, effectiveTotalTurns - NEWEST_TURNS);
   return (
     <div
       className="agent-conversation"
@@ -151,38 +256,78 @@ export function Conversation({
         <HistorySentinel
           cursor={projection.next_before_turn_task_id}
           label="更早的消息"
-          onLoad={anchored(loadOlder)}
+          onLoad={onLoadOlder}
           root={viewportRef}
         />
       ) : null}
-      <ToolRecordReads.Provider value={toolDirectory}>
-        {projection?.turns.map((item, index) => (
-          <Fragment key={item.turn.turn_task_id}>
-            <Turn
-              item={item}
-              onBranch={onBranched ? () => setBranchTurn(item.turn.turn_task_id) : undefined}
-              toolCalls={toolCalls}
-              viewportRef={viewportRef}
-              anchored={anchored}
-              awaitingContext={
-                projection.active?.run.state.state === 'awaiting_context_remediation' &&
-                projection.active.run.agent_run_id === item.turn.agent_run_id
-              }
-              idle={!projection.active}
-              last={index === projection.turns.length - 1}
-              inbox={readOnly ? undefined : projection.inbox}
-              onChanged={onChanged}
-              loadTurnOlder={loadTurnOlder}
-              readOnly={readOnly}
-            />
-            {/* The line between what a branch carried and its own turns. */}
-            {item.imported && !projection.turns[index + 1]?.imported && projection.branch_origin ? (
-              <BranchOrigin origin={projection.branch_origin} onOpenSource={onOpenSession} />
-            ) : null}
-          </Fragment>
-        ))}
-      </ToolRecordReads.Provider>
-      {sending && !arrived ? <SendingMessage sending={sending} /> : null}
+      {projection?.branch_origin?.before_user_event_id &&
+      projection.branch_origin.turn_number === 1 &&
+      !projection.next_before_turn_task_id ? (
+        <BranchOrigin origin={projection.branch_origin} onOpenSource={onOpenSession} />
+      ) : null}
+      <MessageActionsRef.Provider value={actionRef}>
+        <MessageEdits
+          key={shownSession}
+          session={projection?.session_id ?? ''}
+          stopFollowing={stopForFold}
+          onBranched={
+            readOnly || !!projection?.branch_copying || shownSession !== projection?.session_id
+              ? undefined
+              : onBranched
+          }
+        >
+          <ToolRecordReads.Provider value={toolReadsValue}>
+            {projection?.turns.map((item, index) => (
+              <Fragment key={item.turn.turn_task_id}>
+                <Turn
+                  item={item}
+                  canBranch={canBranch}
+                  onBranchTurn={onBranchTurn}
+                  toolCalls={toolCalls}
+                  viewportRef={viewportRef}
+                  onLoadTurnOlder={onLoadTurnOlder}
+                  awaitingContext={
+                    projection.active?.run.state.state === 'awaiting_context_remediation' &&
+                    projection.active.run.agent_run_id === item.turn.agent_run_id
+                  }
+                  idle={!projection.active}
+                  earlier={windowStart + index !== effectiveTotalTurns - 1}
+                  recent={windowStart + index >= recentStart}
+                  dynamicallyLoadedSteps={dynamicallyLoadedSteps}
+                  dynamicallyLoadedUsers={dynamicallyLoadedUsers}
+                  candidate={candidates.has(item.turn.turn_task_id)}
+                  inbox={readOnly ? undefined : projection.inbox}
+                  onChanged={onChanged}
+                  onWatchTurnMemory={onWatchTurnMemory}
+                  readOnly={readOnly}
+                  hiddenUserMessage={flight.hiddenTurnId === item.turn.turn_task_id}
+                  hiddenAdditionId={flight.hiddenAdditionId}
+                  onStopFollowing={stopForFold}
+                />
+                {/* The line between what a branch carried and its own turns. */}
+                {item.imported &&
+                !projection.turns[index + 1]?.imported &&
+                projection.branch_origin ? (
+                  <BranchOrigin origin={projection.branch_origin} onOpenSource={onOpenSession} />
+                ) : null}
+              </Fragment>
+            ))}
+          </ToolRecordReads.Provider>
+        </MessageEdits>
+      </MessageActionsRef.Provider>
+      {hasNewerTurns && newerCursor && onLoadNewer ? (
+        <HistorySentinel
+          cursor={newerCursor}
+          direction="newer"
+          label="更新的消息"
+          onLoad={onLoadNewer}
+          root={viewportRef}
+        />
+      ) : null}
+      {sending && !arrived ? (
+        <SendingMessage sending={sending} hidden={flight.sendingHidden} />
+      ) : null}
+      {flight.flightLayer}
       {branchTurn && projection && onBranched ? (
         <BranchDialog
           sessionId={projection.session_id}
@@ -221,42 +366,143 @@ export function Conversation({
       </div>
     </div>
   );
-}
+});
 
-function Turn({
-  item,
-  onBranch,
-  toolCalls,
-  viewportRef,
-  anchored,
-  awaitingContext,
-  idle,
-  last,
-  inbox,
-  onChanged,
-  loadTurnOlder,
-  readOnly,
-}: {
+interface TurnProps {
   item: AgentTurnView;
-  onBranch?: (() => void) | undefined;
+  canBranch: boolean;
+  onBranchTurn: (turnId: string) => void;
   toolCalls: ReadonlyMap<string, AgentToolActivityEntry>;
   viewportRef: RefObject<HTMLDivElement | null>;
-  anchored: (load: () => Promise<boolean | undefined>) => () => Promise<boolean | undefined>;
+  onLoadTurnOlder: (turnId: string) => () => Promise<boolean | undefined>;
   awaitingContext: boolean;
   idle: boolean;
-  last: boolean;
+  earlier: boolean;
+  recent: boolean;
+  dynamicallyLoadedSteps: ReadonlySet<string>;
+  dynamicallyLoadedUsers: ReadonlySet<string>;
+  candidate: boolean;
   inbox?: AgentInboxProjection | undefined;
   onChanged: () => void;
-  loadTurnOlder: (id: string) => Promise<boolean | undefined>;
+  onWatchTurnMemory?: ((turnTaskId: string) => void) | undefined;
   readOnly: boolean;
-}) {
+  hiddenUserMessage?: boolean | undefined;
+  hiddenAdditionId?: string | undefined;
+  onStopFollowing?: (() => void) | undefined;
+}
+
+function pendingAdditionsForTurn(inbox: AgentInboxProjection | undefined, turnTaskId: string) {
+  if (!inbox) return [];
+  return inbox.messages.filter(
+    (message) =>
+      message.destination.lane === 'addition' && message.destination.turn_task_id === turnTaskId,
+  );
+}
+
+function turnPropsEqual(prev: TurnProps, next: TurnProps): boolean {
+  if (
+    prev.item !== next.item ||
+    prev.canBranch !== next.canBranch ||
+    prev.onBranchTurn !== next.onBranchTurn ||
+    prev.viewportRef !== next.viewportRef ||
+    prev.onLoadTurnOlder !== next.onLoadTurnOlder ||
+    prev.awaitingContext !== next.awaitingContext ||
+    prev.idle !== next.idle ||
+    prev.earlier !== next.earlier ||
+    prev.recent !== next.recent ||
+    prev.dynamicallyLoadedSteps !== next.dynamicallyLoadedSteps ||
+    prev.dynamicallyLoadedUsers !== next.dynamicallyLoadedUsers ||
+    prev.candidate !== next.candidate ||
+    prev.onChanged !== next.onChanged ||
+    prev.onWatchTurnMemory !== next.onWatchTurnMemory ||
+    prev.readOnly !== next.readOnly ||
+    prev.hiddenUserMessage !== next.hiddenUserMessage ||
+    prev.hiddenAdditionId !== next.hiddenAdditionId ||
+    prev.onStopFollowing !== next.onStopFollowing
+  ) {
+    return false;
+  }
+  const turnId = next.item.turn.turn_task_id;
+  if (prev.inbox !== next.inbox) {
+    const prevAdditions = pendingAdditionsForTurn(prev.inbox, turnId);
+    const nextAdditions = pendingAdditionsForTurn(next.inbox, turnId);
+    if (prevAdditions.length !== nextAdditions.length) return false;
+    if (prevAdditions.length > 0) {
+      if (
+        prev.inbox?.session_id !== next.inbox?.session_id ||
+        prev.inbox?.revision !== next.inbox?.revision
+      ) {
+        return false;
+      }
+      for (let i = 0; i < prevAdditions.length; i += 1) {
+        if (prevAdditions[i] !== nextAdditions[i]) return false;
+      }
+    }
+  }
+  if (prev.toolCalls !== next.toolCalls) {
+    for (const message of next.item.assistant_messages) {
+      for (const callId of message.tool_call_ids) {
+        if (prev.toolCalls.get(callId) !== next.toolCalls.get(callId)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+const Turn = memo(function TurnInner({
+  item,
+  canBranch,
+  onBranchTurn,
+  toolCalls,
+  viewportRef,
+  onLoadTurnOlder,
+  awaitingContext,
+  idle,
+  earlier,
+  recent,
+  dynamicallyLoadedSteps,
+  dynamicallyLoadedUsers,
+  candidate,
+  inbox,
+  onChanged,
+  onWatchTurnMemory,
+  readOnly,
+  hiddenUserMessage = false,
+  hiddenAdditionId,
+  onStopFollowing,
+}: TurnProps) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [footerNoticeHost, setFooterNoticeHost] = useState<HTMLDivElement | null>(null);
   const debug = useUiSettings().settings.show_debug_information;
   const sending = useRef(false);
   const [needsReview, setNeedsReview] = useState(() =>
     uncertainRelated.has(item.turn.turn_task_id),
   );
+  const [processShown, setProcessShown] = useTurnChoice<boolean | undefined>(
+    `${item.turn.turn_task_id}:shown`,
+    undefined,
+    {
+      sessionId: item.turn.session_id,
+      turnTaskId: item.turn.turn_task_id,
+      persistToDisk: recent,
+      field: { kind: 'processShown' },
+    },
+  );
+  const onLoadThisTurnOlder = useMemo(
+    () => onLoadTurnOlder(item.turn.turn_task_id),
+    [onLoadTurnOlder, item.turn.turn_task_id],
+  );
+  const onBranch = useMemo(
+    () => (canBranch ? () => onBranchTurn(item.turn.turn_task_id) : undefined),
+    [canBranch, onBranchTurn, item.turn.turn_task_id],
+  );
+  const shouldMountTurnSentinel =
+    item.next_messages !== null &&
+    item.next_messages !== undefined &&
+    (item.next_messages.before_user_event_id != null ||
+      !terminalTurn(item.turn.state.state) ||
+      processShown === true);
   const uncertain = () => {
     uncertainRelated.add(item.turn.turn_task_id);
     setNeedsReview(true);
@@ -294,6 +540,7 @@ function Turn({
     }
   };
   const rootMessage = item.user_messages.find((m) => m.event_id === item.turn.root_user_event_id);
+  const mayContinue = !readOnly && candidate && idle && !inbox?.messages.length;
   // A natural completion answers with its own ModelStep response; the projection
   // names that step, so the text is rendered from one place only — never by
   // comparing report strings, which never matched a model-rewritten answer.
@@ -319,18 +566,30 @@ function Turn({
               item.completion?.total_bytes ??
               new TextEncoder().encode(item.turn.state.final_report).length,
           };
+  const changes =
+    !readOnly && !item.imported && !mayContinue && terminalTurn(item.turn.state.state) ? (
+      <CompletedChanges item={item} onChanged={onChanged} standalone={!answer} />
+    ) : null;
   return (
     <section className="agent-turn" data-turn-id={item.turn.turn_task_id}>
-      {item.next_messages ? (
+      {shouldMountTurnSentinel && item.next_messages ? (
         <HistorySentinel
           cursor={`${item.next_messages.before_user_event_id ?? ''}:${item.next_messages.before_model_step_id ?? ''}`}
           label="此任务的更早消息"
-          onLoad={anchored(() => loadTurnOlder(item.turn.turn_task_id))}
+          onLoad={onLoadThisTurnOlder}
           root={viewportRef}
         />
       ) : null}
-      {item.auto_continued ? <AutoContinuedNote view={item.auto_continued} /> : null}
-      {item.peer_input ? (
+      {item.auto_continued ? (
+        <AutoContinuedNote view={item.auto_continued} />
+      ) : item.source?.kind === 'recover' ? (
+        <p className="agent-auto-continued" role="note">
+          {item.peer_input
+            ? `继续处理来自 ${item.peer_input.source_session_title ?? '关联会话'} 的任务`
+            : '从上次中断处继续'}
+        </p>
+      ) : null}
+      {item.peer_input && item.source?.kind !== 'recover' ? (
         <article
           aria-label="协作消息"
           className="agent-peer-message"
@@ -342,37 +601,24 @@ function Turn({
         </article>
       ) : null}
       {rootMessage ? (
-        <article className="agent-user-message">
-          {rootMessage.total_bytes > 0 ||
-          (!rootMessage.attachments?.length && !rootMessage.references?.length) ? (
-            <MessageText
-              sessionId={item.turn.session_id}
-              source={{ kind: 'user', event_id: rootMessage.event_id }}
-              preview={rootMessage.text}
-              totalBytes={rootMessage.total_bytes}
-              sealedRevision={rootMessage.sealed_revision}
-              role="user"
-            />
-          ) : null}
-          <MessageAttachments
-            sessionId={item.turn.session_id}
-            attachments={rootMessage.attachments ?? []}
-          />
-          <MessageReferencesLine references={rootMessage.references} />
-          <ChosenSkillsLine skills={rootMessage.skills} />
-          <MessageSenderLine sender={rootMessage.sender} />
-          <UserCopy
-            sessionId={item.turn.session_id}
-            eventId={rootMessage.event_id}
-            totalBytes={rootMessage.total_bytes}
-          />
-        </article>
+        <UserMessage
+          item={item}
+          rootMessage={rootMessage}
+          flightHidden={hiddenUserMessage}
+          recent={recent && !dynamicallyLoadedUsers.has(rootMessage.event_id)}
+        />
       ) : null}
       <TurnProcess
         item={item}
         calls={toolCalls}
         awaitingContext={awaitingContext}
         finalStepId={finalSource?.kind === 'assistant_step' ? finalSource.model_step_id : undefined}
+        shown={processShown}
+        onToggleShown={() => setProcessShown(!processShown)}
+        recent={recent}
+        dynamicallyLoadedSteps={dynamicallyLoadedSteps}
+        dynamicallyLoadedUsers={dynamicallyLoadedUsers}
+        onStopFollowing={onStopFollowing}
       />
       {inbox ? (
         <PendingAdditions
@@ -380,6 +626,7 @@ function Turn({
           turnTaskId={item.turn.turn_task_id}
           onChanged={onChanged}
           adoptedIds={new Set(item.user_messages.map((message) => message.event_id))}
+          hiddenAdditionId={hiddenAdditionId}
         />
       ) : null}
       {item.plan ? (
@@ -421,10 +668,12 @@ function Turn({
           </div>
         )
       ) : null}
-      {item.diagnostic || 'reason' in item.turn.state ? (
-        <p role="alert">
+      {item.diagnostic || 'reason' in item.turn.state || item.turn.state.state === 'cancelled' ? (
+        <p role={item.turn.state.state === 'cancelled' ? 'status' : 'alert'}>
           {turnFailureMessage(
-            item.diagnostic ?? ('reason' in item.turn.state ? item.turn.state.reason : ''),
+            item.diagnostic ??
+              ('reason' in item.turn.state ? item.turn.state.reason : 'agent.cancelled'),
+            mayContinue,
           )}
           {(() => {
             const identity = debug ? agentDiagnosticIdentity(item.diagnostic) : undefined;
@@ -432,9 +681,6 @@ function Turn({
               <small className="agent-diagnostic-identity">{identity}</small>
             ) : null;
           })()}
-          {!readOnly && continuable(item, last, idle) ? (
-            <ContinueButton item={item} onChanged={onChanged} />
-          ) : null}
         </p>
       ) : null}
       <HookTurnSummary item={item} />
@@ -459,12 +705,63 @@ function Turn({
         // The answer's actions sit
         // just under the line that ends the turn; what the turn took sits at its right.
         <footer className="agent-turn-footer">
-          {answer ? (
-            <ReplyActions sessionId={item.turn.session_id} {...answer} onBranch={onBranch} />
-          ) : null}
-          {terminalTurn(item.turn.state.state) ? <TurnSummary item={item} /> : null}
+          <div className="agent-turn-footer-row">
+            {mayContinue ? (
+              <ContinueButton
+                key={item.turn.revision}
+                item={item}
+                onChanged={onChanged}
+                earlier={earlier}
+                noticeHost={footerNoticeHost}
+              />
+            ) : null}
+            {answer ? (
+              <ReplyActions
+                sessionId={item.turn.session_id}
+                {...answer}
+                onBranch={onBranch}
+                noticeHost={footerNoticeHost}
+              >
+                {changes}
+              </ReplyActions>
+            ) : (
+              changes
+            )}
+            <TurnMemorySummary
+              memoryOrganization={item.memory_organization}
+              onRetry={
+                !readOnly && item.imported !== true && item.turn.state.state === 'completed'
+                  ? async () => {
+                      const result = await window.aura.v1.memory.invoke(
+                        'memory.maintenance.retry',
+                        {
+                          session_id: item.turn.session_id,
+                          turn_task_id: item.turn.turn_task_id,
+                        },
+                      );
+                      if (!result.ok) {
+                        return {
+                          completed: false,
+                          message: userMessage(result.error, '未能重新开始记忆整理，请稍后再试。'),
+                        };
+                      }
+                      if (result.value.completed) {
+                        onWatchTurnMemory?.(item.turn.turn_task_id);
+                      }
+                      onChanged();
+                      return {
+                        completed: result.value.completed,
+                        message: result.value.message,
+                      };
+                    }
+                  : undefined
+              }
+            />
+            {terminalTurn(item.turn.state.state) ? <TurnSummary item={item} /> : null}
+          </div>
+          <div className="agent-turn-footer-notices" ref={setFooterNoticeHost} />
         </footer>
       ) : null}
     </section>
   );
-}
+}, turnPropsEqual);

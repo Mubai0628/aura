@@ -6,6 +6,7 @@ import { browserCommandNotification } from './core-channel.js';
 import { command, S } from './executor-fakes.js';
 import { installBrowserHost } from './index.js';
 
+vi.mock('./continuity.js', () => import('./continuity-fake.js'));
 vi.mock('electron', async () => {
   const { Contents, Tools } = await import('./executor-fakes.js');
   return {

@@ -15,6 +15,7 @@ use std::{
 #[serde(deny_unknown_fields)]
 pub(super) struct Recording {
     pub schema_version: u32,
+    pub input_version: String,
     pub split: Split,
     pub corpus_sha256: String,
     pub identity: MemoryTestEmbeddingIdentity,
@@ -37,12 +38,17 @@ impl Replay {
     ) -> StudyResult<Self> {
         let Recording {
             schema_version,
+            input_version,
             split: recorded_split,
             corpus_sha256: recorded_corpus,
             identity,
             vectors,
         } = serde_json::from_slice(bytes)?;
-        if schema_version != 1 || split != recorded_split || corpus_sha256 != recorded_corpus {
+        if schema_version != 1
+            || split != recorded_split
+            || corpus_sha256 != recorded_corpus
+            || input_version != super::INPUT_VERSION
+        {
             return Err("recording belongs to a different corpus or evaluation split".into());
         }
         if expected_identity.is_some_and(|expected| expected != &identity) {

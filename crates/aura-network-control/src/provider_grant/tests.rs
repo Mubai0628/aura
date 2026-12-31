@@ -226,3 +226,81 @@ fn purpose_context_and_redirect_mismatches_fail_closed() {
         Err(ProviderGrantContractError::RedirectPolicy)
     );
 }
+
+#[test]
+fn memory_import_manifest_enforces_purpose_method_and_data_class() {
+    let endpoint_id: EndpointId = fixed("end_01ARZ3NDEKTSV4RRFFQ69G5FB2");
+    let profile_id = fixed("mdl_01ARZ3NDEKTSV4RRFFQ69G5FB4");
+    let import_identity = UserConfigurationOperationIdentity::from_authenticated_settings_command(
+        fixed("civ_01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+        fixed("cor_01ARZ3NDEKTSV4RRFFQ69G5FAW"),
+        AuthenticatedConfigurationChannelIdentity {
+            core_runtime_instance_id: fixed("run_01ARZ3NDEKTSV4RRFFQ69G5FAX"),
+            authenticated_main_runtime_instance_id: fixed("run_01ARZ3NDEKTSV4RRFFQ69G5FAY"),
+            authenticated_channel_id: fixed("chn_01ARZ3NDEKTSV4RRFFQ69G5FAZ"),
+        },
+        ConfigurationOperationKind::MemoryImport,
+        endpoint_id,
+        Revision::new(7),
+        "2026-08-31T00:00:00Z".parse::<UtcTimestamp>().expect("timestamp"),
+    );
+    let context = TransportOperationContext::MemoryImport {
+        model_profile_id: profile_id,
+        correlation_id: import_identity.correlation_id(),
+    };
+    let mut m = ConfigurationOperationRequestManifestV1 {
+        schema_version: CONFIGURATION_MANIFEST_SCHEMA_VERSION,
+        command_invocation_id: import_identity.command_invocation_id(),
+        correlation_id: import_identity.correlation_id(),
+        user_configuration_operation_identity_binding_hash: import_identity
+            .binding_hash()
+            .expect("binding hash"),
+        purpose: ConfigurationRequestPurpose::MemoryImport { model_profile_id: profile_id },
+        transport_attempt_id: fixed("tat_01ARZ3NDEKTSV4RRFFQ69G5FB0"),
+        endpoint_id,
+        models_config_revision: import_identity.config_revision(),
+        endpoint_security_fingerprint: ContentHash::blake3(b"endpoint security"),
+        target: ConfigurationRequestTargetV1 {
+            method: "POST".to_owned(),
+            origin: NormalizedOrigin {
+                scheme: "https".to_owned(),
+                host: "api.example.test".to_owned(),
+                port: 443,
+            },
+            path_and_query: "/v1/chat/completions".to_owned(),
+        },
+        non_secret_headers_hash: ContentHash::sha256(b"headers"),
+        request_body_hash: ContentHash::sha256(b"{}"),
+        request_body_length: 2,
+        credential_binding: None,
+        max_request_bytes: ConfigurationTransportPolicyV1::MEMORY_IMPORT.max_request_body_bytes,
+        max_response_bytes: ConfigurationTransportPolicyV1::MEMORY_IMPORT.max_response_wire_bytes,
+        max_decompressed_response_bytes: ConfigurationTransportPolicyV1::MEMORY_IMPORT
+            .max_response_decompressed_bytes,
+        redirect_policy: RedirectPolicy::Deny,
+        response_media_policy: ConfigurationResponseMediaPolicyV1 {
+            accepted_media_types: BTreeSet::from(["application/json".to_owned()]),
+            require_content_type: true,
+        },
+        data_class: ConfigurationRequestDataClass::SelectedMemoryText,
+    };
+    m.validate(&import_identity, &context).expect("valid memory import manifest");
+
+    m.data_class = ConfigurationRequestDataClass::ProtocolMetadata;
+    assert_eq!(
+        m.validate(&import_identity, &context),
+        Err(ProviderGrantContractError::PurposeContext)
+    );
+    m.data_class = ConfigurationRequestDataClass::SelectedMemoryText;
+    m.target.method = "GET".to_owned();
+    assert_eq!(
+        m.validate(&import_identity, &context),
+        Err(ProviderGrantContractError::PurposeContext)
+    );
+    m.target.method = "POST".to_owned();
+    m.redirect_policy = RedirectPolicy::SameOrigin { max_hops: 1 };
+    assert_eq!(
+        m.validate(&import_identity, &context),
+        Err(ProviderGrantContractError::RedirectPolicy)
+    );
+}

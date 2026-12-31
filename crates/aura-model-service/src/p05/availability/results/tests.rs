@@ -65,6 +65,7 @@ fn endpoint_and_profile() -> (ModelEndpointConfig, ModelProfileConfig) {
             runtime_effective_window_tokens: 32_000,
             summary_length_mode: None,
             historical_snapshot_max_tokens: 1_024,
+            compaction_threshold_percent: None,
         },
         request_defaults: ModelRequestDefaults {
             max_output_tokens: None,

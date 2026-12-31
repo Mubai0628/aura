@@ -35,17 +35,99 @@
   grid-template-columns: minmax(0, 1fr) 28px;
   align-items: center;
   border-radius: var(--radius-md);
+  overflow: clip;
+  isolation: isolate;
 }
-/* A conversation's title and its 更多 button are one row: the hover shade and the open
-   conversation's lifted white tile cover both, never the title alone. */
-.session-nav-item:hover {
-  background: var(--surface-selected);
+.session-nav-item > * {
+  position: relative;
+  z-index: 1;
+}
+/* Subtle status surface tints and diagonal light sheen for active/notified conversations. */
+.session-nav-item[data-status='running'] {
+  background: rgba(76, 138, 95, 0.045);
+}
+.session-nav-item[data-status='waiting'] {
+  background: rgba(198, 133, 42, 0.06);
+}
+.session-nav-item[data-status='notice-completed'] {
+  background: rgba(61, 127, 163, 0.045);
+}
+.session-nav-item[data-status='notice-failed'] {
+  background: rgba(176, 72, 72, 0.045);
 }
 .session-nav-item:has([aria-current='page']) {
   background: var(--surface);
   box-shadow:
     inset 0 0 0 1px var(--line-strong),
     2px 2px 0 var(--pixel-shadow);
+}
+.session-nav-item[data-status='running']::after,
+.session-nav-item[data-status='waiting']::after,
+.workspace-row[data-workspace-status='running']::after,
+.workspace-row[data-workspace-status='waiting']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(-115%, 0, 0);
+}
+.session-nav-item[data-status='running']::after,
+.workspace-row[data-workspace-status='running']::after {
+  background: linear-gradient(
+    112deg,
+    transparent 18%,
+    rgba(76, 138, 95, 0.12) 48%,
+    rgba(116, 181, 135, 0.07) 56%,
+    transparent 78%
+  );
+  animation: sidebar-diagonal-sheen 2.8s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+.session-nav-item[data-status='waiting']::after,
+.workspace-row[data-workspace-status='waiting']::after {
+  background: linear-gradient(
+    112deg,
+    transparent 18%,
+    rgba(198, 133, 42, 0.15) 48%,
+    rgba(229, 173, 92, 0.08) 56%,
+    transparent 78%
+  );
+  animation: sidebar-diagonal-sheen 2.4s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+.workspace-row[data-workspace-status='running'],
+.workspace-row[data-workspace-status='waiting'] {
+  position: relative;
+  overflow: clip;
+  isolation: isolate;
+}
+.workspace-row[data-workspace-status='running'] > *,
+.workspace-row[data-workspace-status='waiting'] > * {
+  position: relative;
+  z-index: 1;
+}
+.workspace-row[data-workspace-status='running'] {
+  background: rgba(76, 138, 95, 0.045);
+}
+.workspace-row[data-workspace-status='waiting'] {
+  background: rgba(198, 133, 42, 0.055);
+}
+@keyframes sidebar-diagonal-sheen {
+  0% {
+    transform: translate3d(-115%, 0, 0);
+  }
+  60%,
+  100% {
+    transform: translate3d(115%, 0, 0);
+  }
+}
+/* A conversation's title and its 更多 button are one row: the hover shade and the open
+   conversation's lifted white tile cover both, never the title alone. */
+.session-nav-item:hover {
+  background: var(--surface-selected);
+}
+.session-nav-item:has([aria-current='page']):hover {
+  background: var(--surface);
 }
 .session-nav-item .session-row,
 .session-nav-item .session-row:hover,
@@ -136,7 +218,11 @@
    while the title and the sea go and the composer settles where the conversation has it. */
 .new-session-sending {
   z-index: 2;
-  overflow: hidden;
+  /* Keep vertical scrollability active so `scrollbar-gutter: stable both-edges` matches
+     WorkspaceView and long paragraphs never re-wrap wider->narrower on handoff. */
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-color: transparent transparent;
   background: none;
   pointer-events: none;
 }
@@ -149,9 +235,10 @@
   inset: 0;
   z-index: -1;
   background: var(--surface-muted);
+  border-radius: inherit;
   content: '';
   transform-origin: 100% 50%;
-  animation: first-message-bubble 480ms 200ms cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
+  animation: first-message-bubble 320ms 120ms cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
 }
 @keyframes first-message-bubble {
   from {
@@ -178,13 +265,34 @@
   transform: scale(1.05);
 }
 .new-session-composer {
-  transition: transform 680ms cubic-bezier(0.5, 0.05, 0.15, 1);
+  transition: transform 520ms cubic-bezier(0.44, 0.06, 0.18, 1);
 }
 /* The conversation's dock stands 14px above the window's edge. */
 .new-session-body[data-sent] .new-session-composer {
   transform: translateY(calc(var(--new-session-low) - 14px));
 }
+html.aura-app-entering .new-session-welcome {
+  animation: aura-welcome-enter 360ms 120ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+html.aura-app-entering .new-session-composer {
+  animation: aura-composer-enter 380ms 190ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes aura-welcome-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+}
+@keyframes aura-composer-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  html.aura-app-entering :is(.new-session-welcome, .new-session-composer) {
+    animation: none;
+  }
   .new-session-body :is(.new-session-welcome, .new-session-composer, .ocean-backdrop) {
     transition: none;
   }
@@ -488,7 +596,11 @@ dialog.modal-backdrop::backdrop {
   .composer-select {
     transition: none;
   }
-  .sidebar-popover {
+  .sidebar-popover,
+  .session-nav-item[data-status='running']::after,
+  .session-nav-item[data-status='waiting']::after,
+  .workspace-row[data-workspace-status='running']::after,
+  .workspace-row[data-workspace-status='waiting']::after {
     animation: none;
   }
 }

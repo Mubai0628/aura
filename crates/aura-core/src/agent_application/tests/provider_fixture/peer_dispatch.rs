@@ -16,6 +16,7 @@ pub(in crate::agent_application::tests::provider_fixture) fn receiver_after_effe
     body: &Value,
 ) -> bool {
     is_receiver(body)
+        && !body.to_string().contains("resume_from_confirmed_progress")
         && body["messages"].as_array().into_iter().flatten().any(|m| m["role"] == "tool")
 }
 
@@ -126,7 +127,11 @@ pub(super) fn reply(
             _ => {}
         }
     }
-    if disconnect && is_receiver(body) && tools.next().is_none() {
+    if disconnect
+        && is_receiver(body)
+        && !body.to_string().contains("resume_from_confirmed_progress")
+        && tools.next().is_none()
+    {
         return invoke(
             "fs.write",
             json!({"path":"peer-effect.txt","text":"one real receiver write","expected":{"expected_kind":"absent"}}),

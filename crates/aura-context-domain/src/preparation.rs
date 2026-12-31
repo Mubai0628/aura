@@ -107,6 +107,7 @@ pub struct ContextPreparationRequest {
     pub model_step_id: ModelStepId,
     pub model_profile_id: ModelProfileId,
     pub runtime_effective_window_tokens: u64,
+    pub compaction_threshold_percent: Option<u8>,
     pub output_request: ModelOutputRequest,
     pub history_cutoff: SessionSequence,
 }

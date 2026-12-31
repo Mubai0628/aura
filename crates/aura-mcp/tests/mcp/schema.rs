@@ -40,7 +40,18 @@ fn draft_07_spellings_become_aura_dialect_and_property_names_are_kept() {
 
 #[test]
 fn only_object_roots_are_usable() {
+    assert_eq!(input_schema(&json!({})), Ok(json!({"type": "object"})));
+    assert_eq!(
+        input_schema(&json!({"properties": {"n": {"type": "number"}}})),
+        Ok(json!({"type": "object", "properties": {"n": {"type": "number"}}}))
+    );
     assert!(input_schema(&json!({"type": "array"})).is_err());
-    assert!(input_schema(&json!({"properties": {}})).is_err());
+    assert!(input_schema(&json!({"type": "string"})).is_err());
     assert!(input_schema(&json!(true)).is_err());
+    let mut deep = json!({"type": "string"});
+    for _ in 0..80 {
+        deep = json!({"type": "object", "properties": {"nested": deep}});
+    }
+    let err = input_schema(&deep).expect_err("deep nesting rejected");
+    assert!(err.contains("嵌套层级"), "{err}");
 }

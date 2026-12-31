@@ -1,5 +1,7 @@
 mod embedding;
+mod memory_import;
 pub use embedding::build_embedding_request_plan;
+pub use memory_import::build_memory_import_request_plan;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -439,11 +441,19 @@ pub fn historical_tool_call_wire_bindings(
 pub fn provider_tool_name_bindings(
     request: &LogicalModelRequest,
 ) -> Result<Vec<ProviderToolNameBinding>, ModelAdapterError> {
+    let pairs: Vec<(&str, aura_domain_common::ToolId)> = request
+        .tool_schema_set
+        .tools
+        .iter()
+        .map(|snapshot| (snapshot.canonical_name.as_str(), snapshot.tool_id))
+        .collect();
+    let wire_names = aura_model_domain::assign_provider_wire_tool_names(&pairs);
     let bindings = request
         .tool_schema_set
         .tools
         .iter()
-        .map(|snapshot| {
+        .zip(wire_names)
+        .map(|(snapshot, wire_name)| {
             let (_, wrapped_hash) =
                 aura_model_domain::provider_arguments_envelope_schema_v3(&snapshot.input_schema)
                     .map_err(|error| {
@@ -452,10 +462,11 @@ pub fn provider_tool_name_bindings(
                             format!("provider tool schema envelope is invalid: {error}"),
                         )
                     })?;
-            Ok(ProviderToolNameBinding::from_snapshot(
+            Ok(ProviderToolNameBinding::from_snapshot_with_wire_name(
                 &request.tool_schema_set.registry_snapshot_ref,
                 snapshot,
                 wrapped_hash,
+                wire_name,
             ))
         })
         .collect::<Result<Vec<_>, ModelAdapterError>>()?;

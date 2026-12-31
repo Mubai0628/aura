@@ -1,5 +1,7 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
+#[path = "p03_fs_tools/agent_listing.rs"]
+mod agent_listing;
 #[path = "p03_fs_tools/compensation_window.rs"]
 mod compensation_window;
 #[path = "p03_fs_tools/copy_and_move_receipts.rs"]
@@ -143,82 +145,6 @@ impl Harness {
         )
         .expect("fs service with selected large-file policy")
     }
-}
-
-#[test]
-fn agent_directory_pages_preserve_unicode_and_reject_wrong_scope_or_cursor() {
-    use aura_workspace_domain::AgentFileListInput;
-    let harness = Harness::new(|root| {
-        std::fs::create_dir(root.join("空目录")).expect("empty directory");
-        for index in 0..125 {
-            std::fs::write(root.join(format!("文件-{index:03}.txt")), "sample").expect("file");
-        }
-    });
-    let input = AgentFileListInput { path: harness.agent_path("."), limit: 50, cursor: None };
-    let mut names = std::collections::BTreeSet::new();
-    let mut cursor = None;
-    loop {
-        let page = harness
-            .fs
-            .list_for_agent(
-                harness.workspace_id,
-                harness.session_a,
-                AgentFileListInput { cursor: cursor.clone(), ..input.clone() },
-            )
-            .expect("page");
-        assert!(page.entries.len() <= 50);
-        for entry in page.entries {
-            assert!(names.insert(entry.path));
-        }
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            assert!(!page.truncated);
-            break;
-        }
-    }
-    assert_eq!(names.len(), 126);
-    assert!(names.contains(&harness.path("文件-124.txt")));
-    let empty = harness
-        .fs
-        .list_for_agent(
-            harness.workspace_id,
-            harness.session_a,
-            AgentFileListInput { path: harness.agent_path("空目录"), ..input.clone() },
-        )
-        .expect("empty");
-    assert!(empty.entries.is_empty() && !empty.truncated && empty.next_cursor.is_none());
-    assert!(
-        harness.fs.list_for_agent(harness.workspace_id, SessionId::new(), input.clone()).is_err()
-    );
-    for limit in [0, 101] {
-        assert!(matches!(
-            harness.fs.list_for_agent(
-                harness.workspace_id,
-                harness.session_a,
-                AgentFileListInput { limit, ..input.clone() }
-            ),
-            Err(FsToolError::InvalidRequest(_))
-        ));
-    }
-    let first = harness
-        .fs
-        .list_for_agent(harness.workspace_id, harness.session_a, input.clone())
-        .expect("first");
-    let cursor = first.next_cursor.expect("cursor");
-    assert!(
-        harness
-            .fs
-            .list_for_agent(
-                harness.workspace_id,
-                harness.session_a,
-                AgentFileListInput {
-                    path: harness.agent_path("空目录"),
-                    cursor: Some(cursor),
-                    ..input
-                }
-            )
-            .is_err()
-    );
 }
 
 #[test]

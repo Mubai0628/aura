@@ -10,6 +10,10 @@ pub mod external_faults;
 mod held_rename;
 mod inspect;
 mod mutation;
+pub use mutation::checkpoint::{
+    CheckpointInput, CheckpointTarget, CommitCheckpoint, PrepareCheckpoint,
+    begin_recycle_checkpoint, with_checkpoint,
+};
 mod publication_receipt;
 /// Named, default-off interference points inside the staging area's own operations.
 ///

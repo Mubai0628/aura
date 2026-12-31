@@ -1,5 +1,5 @@
 import { usePendingSetting } from '../ui/setting-drafts';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   PersonalInstructionsIssue,
   PersonalInstructionsView,
@@ -10,6 +10,11 @@ import { ToolIcon } from '../tool-icon';
 import { PageAlert, SettingsPage } from '../ui/SettingsPage';
 import { Stone } from '../ui/Stone';
 import { Ask } from '../ui/Wipe';
+import {
+  getCachedPersonalInstructions,
+  sameInstructions,
+  setCachedPersonalInstructions,
+} from './instructions-cache';
 import './personal-instructions.css';
 
 const words = (issue: PersonalInstructionsIssue) => {
@@ -27,16 +32,27 @@ type Invoke = MemoryApiV1['invoke'];
 
 /** 设置 → 个人指令: the user's AGENTS.md, edited in place. */
 export function PersonalInstructionsSettings({ coreReady }: { coreReady: boolean }) {
-  const [view, setView] = useState<PersonalInstructionsView>();
-  const [draft, setDraft] = useState('');
+  const [view, setView] = useState<PersonalInstructionsView | undefined>(() =>
+    getCachedPersonalInstructions(window.aura?.v1.memory),
+  );
+  const [draft, setDraft] = useState(() => view?.content ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [conflict, setConflict] = useState<'choose' | 'keep'>();
   const [asking, setAsking] = useState<'reload' | 'restore'>();
   const locked = useRef(false);
+  const viewRef = useRef<PersonalInstructionsView | undefined>(view);
+  const dirtyRef = useRef(false);
   const changed = view !== undefined && draft !== (view.content ?? '');
+  useLayoutEffect(() => {
+    viewRef.current = view;
+    dirtyRef.current = changed;
+  }, [changed, view]);
   const accept = useCallback((next: PersonalInstructionsView) => {
+    setCachedPersonalInstructions(window.aura?.v1.memory, next);
+    viewRef.current = next;
+    dirtyRef.current = false;
     setView(next);
     setDraft(next.content ?? '');
     setConflict(undefined);
@@ -44,13 +60,19 @@ export function PersonalInstructionsSettings({ coreReady }: { coreReady: boolean
   }, []);
 
   useEffect(() => {
-    if (!coreReady || !window.aura?.v1.memory) return;
+    const api = window.aura?.v1.memory;
+    if (!coreReady || !api) return;
     let current = true;
-    void window.aura.v1.memory.invoke('memory.instructions.get', {}).then(
+    void api.invoke('memory.instructions.get', {}).then(
       (result) => {
         if (!current) return;
-        if (result.ok) accept(result.value);
-        else setError(result.error.message);
+        if (result.ok) {
+          setCachedPersonalInstructions(api, result.value);
+          if (dirtyRef.current) return;
+          if (!sameInstructions(viewRef.current, result.value)) accept(result.value);
+        } else {
+          setError(result.error.message);
+        }
       },
       () => {
         if (current) setError('个人指令读取失败，请重新载入。');
@@ -203,7 +225,12 @@ export function PersonalInstructionsSettings({ coreReady }: { coreReady: boolean
         disabled={unavailable || !view?.can_edit}
         spellCheck={false}
         value={draft}
-        onChange={(event) => setDraft(event.currentTarget.value)}
+        onChange={(event) => {
+          const nextDraft = event.currentTarget.value;
+          dirtyRef.current =
+            viewRef.current !== undefined && nextDraft !== (viewRef.current.content ?? '');
+          setDraft(nextDraft);
+        }}
         onKeyDown={(event) => {
           if (!event.ctrlKey || event.key.toLowerCase() !== 's') return;
           event.preventDefault();

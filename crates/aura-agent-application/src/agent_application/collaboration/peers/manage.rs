@@ -121,7 +121,7 @@ fn cancel(
     if controls::cancel_queued(tx, delivery)? {
         return Ok(None);
     }
-    let Some(run) = delivery.target_run else {
+    let Some(run) = peer_input::current_run(tx, delivery)? else {
         return Ok(None);
     };
     let view = delivery_view(tx, delivery, false)?;
@@ -130,7 +130,7 @@ fn cancel(
     if view.state != PeerDeliveryState::Started {
         return Ok(None);
     }
-    store::request_cancel(tx, run, at)?;
+    store::request_peer_stop(tx, run, at, false)?;
     Ok(Some(AgentRunRequest { session_id: delivery.target, agent_run_id: run }))
 }
 
@@ -279,9 +279,7 @@ impl AgentApplication {
         let app = Arc::clone(self);
         let response = self
             .store
-            .run_critical(StoreStep::operation("peers.mailbox"), StoreAccess::Read, move || {
-                let journal = app.execution.journal.lock()?;
-                let db = journal.database.connection();
+            .read_snapshot(StoreStep::operation("peers.mailbox"), move |db| {
                 Ok(mailbox(db, input, |d| {
                     app.peer_delivery_view(
                         db,

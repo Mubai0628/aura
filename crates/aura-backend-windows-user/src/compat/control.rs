@@ -5,6 +5,20 @@ use aura_execution_contract::*;
 use std::time::Duration;
 
 impl CompatExecutionBackend {
+    pub fn has_live_processes(&self) -> anyhow::Result<bool> {
+        if !self.active.lock().map_err(|_| anyhow::anyhow!("compat.active_lock"))?.is_empty() {
+            return Ok(true);
+        }
+        for session in self.terminals.sessions()? {
+            for summary in self.terminals.list(session)? {
+                if self.terminals.get(session, &summary.id)?.end()?.is_none() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub fn managed_operations(
         &self,
         session: SessionId,

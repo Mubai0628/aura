@@ -142,4 +142,23 @@ describe('notifications about conversations', () => {
     await h.notifier.poll();
     expect(h.shown).toEqual([]);
   });
+
+  it('clears waiting state when a conversation stops waiting', async () => {
+    const cleared: string[] = [];
+    let next: AgentSessionsActivity = { sessions: [running(A, T1)] };
+    const notifier = new SessionNotifier({
+      read: async () => next,
+      preferences: () => DEFAULT_NOTIFICATION_PREFERENCES,
+      inFront: () => false,
+      notify: () => undefined,
+      onWaitingCleared: (sessionId) => cleared.push(sessionId),
+    });
+    await notifier.poll();
+    next = { sessions: [{ ...running(A, T1), state: 'waiting', waiting_for: 'question' }] };
+    await notifier.poll();
+    expect(cleared).toEqual([]);
+    next = { sessions: [running(A, T1)] };
+    await notifier.poll();
+    expect(cleared).toEqual([A]);
+  });
 });

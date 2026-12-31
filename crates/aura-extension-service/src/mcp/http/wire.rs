@@ -182,6 +182,21 @@ impl HttpSession {
         let mut parser = SseParser::new(MAX_MESSAGE_BYTES);
         loop {
             let Some(chunk) = response.body.next_chunk().await.map_err(classify)? else {
+                if let Some(event) =
+                    parser.finish().map_err(|error| Failure::Lost(error.to_string()))?
+                    && SseEvent::is_message(&event)
+                {
+                    match parse_messages(event.data.as_bytes()) {
+                        Ok(messages) => {
+                            for message in messages {
+                                if let Some(answer) = self.route(message, id, credential).await {
+                                    return Ok(Some(answer));
+                                }
+                            }
+                        }
+                        Err(error) => self.note(&format!("[无法解析的事件] {error}")),
+                    }
+                }
                 return match id {
                     None => Ok(None),
                     Some(_) => Err(Failure::Lost("回应在给出结果之前结束".into())),

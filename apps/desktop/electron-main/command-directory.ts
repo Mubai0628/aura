@@ -5,6 +5,7 @@ import type {
   AgentMainParams,
   AgentMainResult,
 } from '../shared/generated/routes.js';
+import type { SubmissionJournal } from './submission-journal.js';
 import type { CoreSupervisor } from './core-supervisor.js';
 import { isDirectory, ordinaryPath, selectFolder } from './folder-dialog.js';
 import { selectHookDirectory } from './hook-directory.js';
@@ -86,6 +87,7 @@ export function agentRouteHandler(
   /** Closes Aura for the launcher to start again; `false` when no launcher started it. */
   restart?: () => boolean,
   uiSettings?: (snapshot: AgentMainResult['ui.settings.get']) => Promise<void>,
+  submissions?: SubmissionJournal,
 ) {
   type Served = (
     event: IpcMainInvokeEvent,
@@ -162,6 +164,37 @@ export function agentRouteHandler(
     command: AgentMainCommand,
     params: AgentMainParams[AgentMainCommand],
   ): Promise<unknown> => {
+    if (
+      submissions &&
+      (command === 'agent.submission.resolve' ||
+        command === 'agent.submit' ||
+        command === 'agent.start')
+    ) {
+      const inspect = async (session_id: string, command_invocation_id: string) => {
+        const result = await supervisor.requestWithBudget(
+          'agent.submission.receipt',
+          { session_id, command_invocation_id },
+          15_000,
+        );
+        if (
+          typeof result !== 'object' ||
+          result === null ||
+          !('accepted' in result) ||
+          typeof result.accepted !== 'boolean'
+        )
+          throw new Error('agent.submission_unknown');
+        return result.accepted;
+      };
+      const send: Parameters<SubmissionJournal['submit']>[2] = (method, input, id) =>
+        supervisor.requestAgent(method, input, undefined, undefined, id);
+      return command === 'agent.submission.resolve'
+        ? submissions.resolve(params as AgentMainParams['agent.submission.resolve'], inspect, send)
+        : submissions.submit(
+            command as 'agent.start' | 'agent.submit',
+            params as AgentMainParams['agent.start' | 'agent.submit'],
+            send,
+          );
+    }
     const serve = served[command];
     return serve ? serve(event, params) : supervisor.requestAgent(command, params);
   };

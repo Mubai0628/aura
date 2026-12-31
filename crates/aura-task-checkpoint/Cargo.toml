@@ -1,0 +1,31 @@
+[package]
+name = "aura-task-checkpoint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+aura-agent-domain = { path = "../aura-agent-domain" }
+aura-domain-common = { path = "../aura-domain-common" }
+aura-fs-tools = { path = "../aura-fs-tools" }
+aura-git-service = { path = "../aura-git-service" }
+aura-secret-scanner = { path = "../aura-secret-scanner" }
+aura-windows-platform = { path = "../aura-windows-platform" }
+aura-workspace = { path = "../aura-workspace" }
+aura-workspace-domain = { path = "../aura-workspace-domain" }
+diffy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+blake3.workspace = true
+rusqlite.workspace = true
+zstd.workspace = true
+getrandom.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+aura-persistence = { path = "../aura-persistence" }
+tempfile.workspace = true
+
+[lints]
+workspace = true

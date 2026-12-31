@@ -43,6 +43,7 @@ pub trait ModelNetworkExecutor: Send + Sync {
         request_plan: &ProviderRequestPlan,
         attempt_id: TransportAttemptId,
         client_request_id: NetworkRequestId,
+        fresh_connection: bool,
     ) -> impl Future<Output = Result<TransportHttpResponse<Self::Body>, ModelTransportError>> + Send;
 }
 
@@ -53,6 +54,7 @@ pub trait ModelRequestAuthorizer: Send + Sync {
         request_plan: &ProviderRequestPlan,
         attempt_id: TransportAttemptId,
         client_request_id: NetworkRequestId,
+        fresh_connection: bool,
     ) -> impl Future<Output = Result<ProviderTransportGatewayRequest, ModelTransportError>> + Send;
 }
 
@@ -80,11 +82,18 @@ where
         request_plan: &ProviderRequestPlan,
         attempt_id: TransportAttemptId,
         client_request_id: NetworkRequestId,
+        fresh_connection: bool,
     ) -> Result<TransportHttpResponse<Self::Body>, ModelTransportError> {
         validate_provider_request_plan(snapshot, request_plan)?;
         let request = self
             .authorizer
-            .authorize_model_request(snapshot, request_plan, attempt_id, client_request_id)
+            .authorize_model_request(
+                snapshot,
+                request_plan,
+                attempt_id,
+                client_request_id,
+                fresh_connection,
+            )
             .await?;
         validate_gateway_binding(snapshot, request_plan, client_request_id, &request)?;
         let GatewayStreamResponse { status, headers, body, .. } =

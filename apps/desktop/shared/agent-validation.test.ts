@@ -366,6 +366,7 @@ describe('generated Agent boundary and fixed desktop bridge', () => {
       'listMcpServers',
       'listPlugins',
       'listSkills',
+      'listTaskBriefs',
       'managePeerMailbox',
       // A sent picture copied or saved by the user.
       'messagePicture',
@@ -384,6 +385,7 @@ describe('generated Agent boundary and fixed desktop bridge', () => {
       'pluginPanels',
       // Plugins' notices and status entries, as Main shows them (its own validated channel).
       'pluginUi',
+      'previewAgentChanges',
       'previewAgentProfile',
       'previewHook',
       'previewMcpServer',
@@ -418,9 +420,12 @@ describe('generated Agent boundary and fixed desktop bridge', () => {
       'removeHook',
       'removeMcpServer',
       'removeSkill',
+      'reopenTaskBrief',
       'requestAgentCompaction',
       'resolveAgentApproval',
       'resolveAgentContextWindow',
+      'resolveAgentSubmission',
+      'restoreAgentChanges',
       'restoreMcpPluginDefault',
       // Takes back what a sub-agent's commands could do without asking.
       'revokeAgentTeamAllowance',
@@ -451,6 +456,7 @@ describe('generated Agent boundary and fixed desktop bridge', () => {
       'startAgent',
       // `/compact` while nothing runs.
       'startAgentCompaction',
+      'startNewTaskBoundary',
       'startRelatedAgentTurn',
       'startWorkspaceInit',
       // The 多 Agent page's 停止.

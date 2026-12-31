@@ -27,6 +27,7 @@ import {
 } from './camera';
 import { Moves, type Drop } from './moves';
 import type { Looking } from './page-state';
+import type { CanvasInput } from './graph-display';
 import { hitLink, hitNode, position, type ViewState } from './render';
 import { neighbourInDirection, type Scene } from './scene';
 import { Stage, type Look, type Point } from './stage';
@@ -49,6 +50,7 @@ export interface CanvasHandle {
 }
 
 export interface MemoryCanvasProps {
+  readonly onInput?: (kind: CanvasInput) => void;
   readonly handle?: Ref<CanvasHandle> | undefined;
   /** Whether the memories light up one after another as the canvas opens. */
   readonly entrance: boolean;
@@ -151,6 +153,13 @@ export function MemoryCanvas(props: MemoryCanvasProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const latest = useRef(props);
 
+  useEffect(
+    () => () => {
+      if (gesture.current) latest.current.onInput?.('release');
+    },
+    [],
+  );
+
   /** A memory that was only pressed, or whose drag was broken off, goes on to its place. */
   const letGo = ({ key, hand }: Extract<Gesture, { kind: 'drag' }>) => {
     const { scene } = latest.current;
@@ -175,6 +184,7 @@ export function MemoryCanvas(props: MemoryCanvasProps) {
       const current = gesture.current;
       if (current && 'key' in current && !props.scene.index.has(current.key)) {
         gesture.current = undefined;
+        props.onInput?.('release');
         if (current.kind === 'drag') letGo(current);
       }
     }
@@ -359,6 +369,7 @@ export function MemoryCanvas(props: MemoryCanvasProps) {
     if (!element) return;
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
+      latest.current.onInput?.('wheel');
       const box = element.getBoundingClientRect();
       const anchor = { x: event.clientX - box.left, y: event.clientY - box.top };
       const { heading } = stage;
@@ -405,6 +416,7 @@ export function MemoryCanvas(props: MemoryCanvasProps) {
       current.onLinkSource(undefined);
       return;
     }
+    current.onInput?.('press');
     if (target && event.altKey) {
       gesture.current = { kind: 'link', key: target.key, pointerId: event.pointerId };
     } else if (target && node !== undefined) {
@@ -482,6 +494,7 @@ export function MemoryCanvas(props: MemoryCanvasProps) {
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) return;
     gesture.current = undefined;
+    latest.current.onInput?.('release');
     const at = local(event);
     const live = latest.current;
     if (current.kind === 'link') {
@@ -526,6 +539,7 @@ export function MemoryCanvas(props: MemoryCanvasProps) {
     const current = gesture.current;
     if (current && current.pointerId !== event.pointerId) return;
     gesture.current = undefined;
+    if (current) latest.current.onInput?.('release');
     if (current?.kind === 'drag') letGo(current);
     fitIfDue();
     pointer.current = undefined;

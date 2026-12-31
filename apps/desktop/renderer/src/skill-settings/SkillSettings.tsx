@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SkillRegistryView, SkillView, WorkspaceId } from '@aura/contracts/generated';
 import type { ResultEnvelope } from '../../../shared/aura-api';
 import { userMessage } from '../agent-session/user-message';
@@ -31,6 +31,7 @@ export function SkillSettings({
   const [loadError, setLoadError] = useState<string>();
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState<string>();
+  const busyRef = useRef(false);
   const [notice, setNotice] = useState<Notice>();
   const [roots, setRoots] = useState(false);
   const [opened, setOpened] = useState<string>();
@@ -56,7 +57,8 @@ export function SkillSettings({
   }, [coreReady, reload, workspace]);
 
   async function run(label: string, work: () => Promise<Notice | undefined>) {
-    if (busy) return;
+    if (busyRef.current || busy) return;
+    busyRef.current = true;
     setBusy(label);
     setNotice(undefined);
     try {
@@ -67,6 +69,7 @@ export function SkillSettings({
       setNotice({ alert: true, text: userMessage(reason, '操作结果未确认，请刷新后核对。') });
       setReload((value) => value + 1);
     } finally {
+      busyRef.current = false;
       setBusy(undefined);
     }
   }

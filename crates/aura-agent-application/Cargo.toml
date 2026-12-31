@@ -23,6 +23,7 @@ memory-test-profile = [
 test-hooks = ["aura-core-base/test-hooks", "aura-agent-collaboration/test-hooks"]
 
 [dependencies]
+aura-task-checkpoint = { path = "../aura-task-checkpoint" }
 aura-personal-instructions = { path = "../aura-personal-instructions" }
 anyhow.workspace = true
 aura-activity-domain = { path = "../aura-activity-domain" }
@@ -72,6 +73,8 @@ aura-workspace = { path = "../aura-workspace" }
 aura-workspace-domain = { path = "../aura-workspace-domain" }
 base64.workspace = true
 blake3.workspace = true
+jpeg-decoder.workspace = true
+png.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

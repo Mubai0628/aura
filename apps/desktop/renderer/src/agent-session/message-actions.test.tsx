@@ -138,7 +138,7 @@ test('the answer’s 复制 sits under the turn’s line, the last thing in it; 
   );
 });
 
-test('the user’s message is copied whole through Main, from beside it', async () => {
+test('the user’s message is copied whole through Main, from below it', async () => {
   show();
   const message = document.querySelector('.agent-user-message') as HTMLElement;
   const actions = message.querySelector(':scope > .agent-user-actions') as HTMLElement;

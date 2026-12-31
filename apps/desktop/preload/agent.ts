@@ -91,6 +91,12 @@ export function agentBridge(
       invoke('agent.context.window.resolve', request),
     requestAgentCompaction: (request: AgentMainParams['agent.compaction.request']) =>
       invoke('agent.compaction.request', request),
+    listTaskBriefs: (request: AgentMainParams['agent.task_brief.list']) =>
+      invoke('agent.task_brief.list', request),
+    startNewTaskBoundary: (request: AgentMainParams['agent.task_brief.boundary']) =>
+      invoke('agent.task_brief.boundary', request),
+    reopenTaskBrief: (request: AgentMainParams['agent.task_brief.reopen']) =>
+      invoke('agent.task_brief.reopen', request),
     listCommands: (request: AgentMainParams['agent.commands.catalog']) =>
       invoke('agent.commands.catalog', request),
     setCommandEnabled: (request: AgentMainParams['agent.commands.set_enabled']) =>
@@ -221,6 +227,12 @@ export function agentBridge(
       invoke('agent.session.branch', request),
     readAgentMessageText: (request: AgentMainParams['agent.message.text']) =>
       invoke('agent.message.text', request),
+    previewAgentChanges: (request: AgentMainParams['agent.changes.preview']) =>
+      invoke('agent.changes.preview', request),
+    restoreAgentChanges: (request: AgentMainParams['agent.changes.restore']) =>
+      invoke('agent.changes.restore', request),
+    resolveAgentSubmission: (request: AgentMainParams['agent.submission.resolve']) =>
+      invoke('agent.submission.resolve', request),
     readAgentInbox: (request: AgentMainParams['agent.inbox']) => invoke('agent.inbox', request),
     submitAgentMessage: (request: AgentMainParams['agent.submit']) =>
       invoke('agent.submit', request),

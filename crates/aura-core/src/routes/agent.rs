@@ -52,6 +52,18 @@ pub(crate) async fn dispatch(
                 serde_json::from_value(request.params.clone())?;
             return Ok(serde_json::to_value(services.agent()?.attachment_text(input).await?)?);
         }
+        if request.method.starts_with("agent.changes.")
+            || request.method.starts_with("storage.checkpoints.")
+            || request.method == "agent.submission.receipt"
+        {
+            if aura_ipc::routes::side_effecting(&request.method) {
+                anyhow::ensure!(request.command_invocation_id.is_some(), NO_INVOCATION);
+            }
+            return services
+                .agent()?
+                .file_recovery_request(&request.method, request.params.clone())
+                .await;
+        }
         if request.method == "agent.attachments.locate" {
             let input: aura_agent_domain::AttachmentLocateRequest =
                 serde_json::from_value(request.params.clone())?;
@@ -292,41 +304,28 @@ pub(crate) async fn dispatch(
                 agent.context_remediation(serde_json::from_value(request.params.clone())?).await?,
             )?);
         }
+        let inv = || request.command_invocation_id.ok_or_else(|| anyhow::anyhow!(NO_INVOCATION));
         if request.method == "agent.context.recheck" {
-            return Ok(serde_json::to_value(
-                agent
-                    .recheck_context(
-                        request
-                            .command_invocation_id
-                            .ok_or_else(|| anyhow::anyhow!(NO_INVOCATION))?,
-                        serde_json::from_value(request.params.clone())?,
-                    )
-                    .await?,
-            )?);
+            let value = agent
+                .recheck_context(inv()?, serde_json::from_value(request.params.clone())?)
+                .await?;
+            return Ok(serde_json::to_value(value)?);
+        }
+        let (m, i, p) = (&request.method, request.command_invocation_id, &request.params);
+        if let Some(v) = agent.task_brief_route(m, i, p).await? {
+            return Ok(v);
         }
         if request.method == "agent.compaction.request" {
-            return Ok(serde_json::to_value(
-                agent
-                    .request_compaction(
-                        request
-                            .command_invocation_id
-                            .ok_or_else(|| anyhow::anyhow!(NO_INVOCATION))?,
-                        serde_json::from_value(request.params.clone())?,
-                    )
-                    .await?,
-            )?);
+            let value = agent
+                .request_compaction(inv()?, serde_json::from_value(request.params.clone())?)
+                .await?;
+            return Ok(serde_json::to_value(value)?);
         }
         if request.method == "agent.context.window.resolve" {
-            return Ok(serde_json::to_value(
-                agent
-                    .resolve_context_window(
-                        request
-                            .command_invocation_id
-                            .ok_or_else(|| anyhow::anyhow!(NO_INVOCATION))?,
-                        serde_json::from_value(request.params.clone())?,
-                    )
-                    .await?,
-            )?);
+            let value = agent
+                .resolve_context_window(inv()?, serde_json::from_value(request.params.clone())?)
+                .await?;
+            return Ok(serde_json::to_value(value)?);
         }
         if request.method == "agent.message.text" {
             return Ok(serde_json::to_value(
@@ -402,12 +401,7 @@ pub(crate) async fn dispatch(
         let value = match request.method.as_str() {
             "agent.continue" => {
                 agent
-                    .continue_turn(
-                        request
-                            .command_invocation_id
-                            .ok_or_else(|| anyhow::anyhow!(NO_INVOCATION))?,
-                        serde_json::from_value(request.params.clone())?,
-                    )
+                    .continue_turn(invocation()?, serde_json::from_value(request.params.clone())?)
                     .await?
             }
             "agent.related.start" => {

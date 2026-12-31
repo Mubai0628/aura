@@ -9,7 +9,14 @@ import { at } from './memory-page.test-support';
 import { palette as readPalette } from './palette';
 import { PixelBuffer } from './raster';
 import { block, drawScene, hitLink, hitNode, type ViewState } from './render';
-import { buildScene, linkShown, neighbourInDirection, type Scene } from './scene';
+import {
+  buildScene,
+  byTitle,
+  titleCursor,
+  linkShown,
+  neighbourInDirection,
+  type Scene,
+} from './scene';
 
 const id = (n: number): GraphNodeId => ({
   kind: 'global',
@@ -103,6 +110,42 @@ function covers(label: Label, scene: Scene, view: ViewState, i: number): boolean
 }
 
 describe('scene', () => {
+  it('walks the filtered list in numeric title order, wrapping and restarting on a new result set', () => {
+    const values = [
+      node(1, { title: '笔记 20' }),
+      node(2, { title: '笔记 3' }),
+      node(3, { title: '笔记 12' }),
+    ];
+    const scene = buildScene({ ...graph(), nodes: new Map(values.map((n) => [nodeKey(n.id), n])) });
+    const all = values.map((n) => scene.index.get(nodeKey(n.id))!);
+    const [twenty, three, twelve] = all;
+    expect(byTitle(scene, all)).toEqual([three, twelve, twenty]);
+    const next = titleCursor(scene, new Set(all));
+    expect([next(), next(three), next(twelve), next(twenty)]).toEqual([
+      three,
+      twelve,
+      twenty,
+      three,
+    ]);
+    const narrowed = titleCursor(scene, new Set([twenty!, twelve!]));
+    expect(narrowed(three)).toBe(twelve);
+    expect(narrowed(twelve)).toBe(twenty);
+    expect(titleCursor(scene, undefined)()).toBeUndefined();
+  });
+  it('keeps topology and updates hit locations for a layout-only transaction', () => {
+    const state = graph();
+    const before = buildScene(state);
+    const positions = new Map(state.positions);
+    positions.set(nodeKey(id(1)), at(2000, -2000, '1'));
+    const next = buildScene({ ...state, positions, version: 2 });
+    expect(next.links).toBe(before.links);
+    expect(next.adjacency).toBe(before.adjacency);
+    expect(next.nodes[1]).toBe(before.nodes[1]);
+    expect(next.grid.query(1999, -2001, 2001, -1999).has(0)).toBe(true);
+    expect(next.grid.query(-1, -1, 1, 1).has(0)).toBe(false);
+    expect(before.nodes[0]?.x).toBe(0);
+  });
+
   it('shows automatic lines tier by tier and explicit lines at every zoom', () => {
     const scene = buildScene(graph());
     const [strong, weak, manual] = scene.links;

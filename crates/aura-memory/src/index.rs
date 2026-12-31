@@ -1,7 +1,8 @@
+mod initial;
 use crate::{MemoryHistory, MemoryResult, MemoryScope, Vault};
 use crate::{audit::AuditLog, canvas::tag_sources::TagSources, vault::VaultState};
 use aura_domain_common::{UtcTimestamp, WorkspacePath};
-use aura_fs_tools::vault::{VaultFileStamp, VaultFileSystem, VaultRead};
+use aura_fs_tools::vault::{VaultFileError, VaultFileStamp, VaultFileSystem, VaultRead};
 use aura_persistence_v2::memory::{IndexedFile, IndexedFileStamp, IndexedRevision, MemoryIndex};
 use std::collections::BTreeMap;
 
@@ -99,10 +100,14 @@ impl Vault {
     }
 }
 
+// Bound the time a scan can prevent a user from renaming a directory.
+// Share verified ancestors inside each slice, never the file data or the file handle.
+const INDEX_READ_SLICE: usize = 64;
+
 fn rebuild_files(state: &mut VaultState, scope: MemoryScope) -> MemoryResult<()> {
     let paths = state.fs.list_markdown(MAX_USER_NOTES)?;
     let old = state.index.files()?.into_iter().collect::<BTreeMap<_, _>>();
-    let files = paths.iter().map(|path| index_file(&state.fs, path, scope)).collect::<Vec<_>>();
+    let files = initial::read_files(&state.fs, &paths, scope)?;
     let present = files.iter().map(|f| f.path.as_str()).collect::<std::collections::BTreeSet<_>>();
     let removed = old.keys().filter(|p| !present.contains(p.as_str())).cloned().collect::<Vec<_>>();
     let mut records = state.audit.all()?;
@@ -124,12 +129,16 @@ fn reconcile_files(
 ) -> MemoryResult<()> {
     let mut indexed = state.index.indexed_revisions()?;
     let mut delta = FileDelta::default();
-    for (path, stamp) in state.fs.list_markdown_stamps(MAX_USER_NOTES)? {
-        let prior = indexed.remove(path.as_str());
-        if prior.as_ref().zip(stamp).is_some_and(|(prior, stamp)| unchanged(prior, stamp)) {
-            continue;
+    let entries = state.fs.list_markdown_stamps(MAX_USER_NOTES)?;
+    for group in entries.chunks(INDEX_READ_SLICE) {
+        let mut batch = state.fs.read_batch();
+        for (path, stamp) in group {
+            let prior = indexed.remove(path.as_str());
+            if prior.as_ref().zip(*stamp).is_some_and(|(prior, stamp)| unchanged(prior, stamp)) {
+                continue;
+            }
+            delta.record(index_file(batch.read(path), path, scope), prior);
         }
-        delta.record(index_file(&state.fs, &path, scope), prior);
     }
     for (path, prior) in indexed {
         delta.remove(path, prior);
@@ -165,7 +174,7 @@ fn refresh_paths(
                     delta.remove(path.as_str().to_owned(), prior);
                 }
             }
-            _ => delta.record(index_file(fs, path, scope), prior),
+            _ => delta.record(index_file(fs.read(path), path, scope), prior),
         }
     }
     delta.apply(index, audit, tags)
@@ -235,8 +244,12 @@ impl FileDelta {
     }
 }
 
-fn index_file(fs: &VaultFileSystem, path: &WorkspacePath, scope: MemoryScope) -> IndexedFile {
-    let read = match fs.read(path) {
+fn index_file(
+    result: Result<VaultRead, VaultFileError>,
+    path: &WorkspacePath,
+    scope: MemoryScope,
+) -> IndexedFile {
+    let read = match result {
         Ok(r) => r,
         Err(_) => {
             return IndexedFile {

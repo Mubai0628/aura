@@ -23,9 +23,17 @@ export function readOpenSession(): OpenSession | undefined {
   }
 }
 
+let pending: OpenSession | undefined;
+export function flushOpenSession(): void {
+  if (pending === undefined) return;
+  localStorage.setItem(OPEN_SESSION_KEY, JSON.stringify(pending));
+  pending = undefined;
+}
+
 export function rememberOpenSession(open: OpenSession): void {
+  pending = open;
   try {
-    localStorage.setItem(OPEN_SESSION_KEY, JSON.stringify(open));
+    flushOpenSession();
   } catch {
     /* Not kept: the next start opens the first conversation. */
   }

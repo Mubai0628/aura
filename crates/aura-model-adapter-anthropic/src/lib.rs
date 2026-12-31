@@ -59,13 +59,15 @@ impl ModelProtocolCompiler for AnthropicMessagesAdapter {
         if native_cache {
             history::mark_cacheable_tail(&mut history);
         }
-        // The task state follows the history in the last user turn. A message after the step's
-        // request - a compaction's question or a retry's note - is a text block of its own after
-        // it, and what followed a question when the model called tools comes next, so all before
-        // them is the step's request as it was sent. No `tool_choice` is sent: changing it drops
-        // Anthropic's cache of the messages.
+        // The single latest task state follows the history as a standalone text block at the end
+        // of the messages array, placed after any history cache breakpoint so prefix caching stays
+        // intact when task state updates. A message after the step's request - a compaction's
+        // question or a retry's note - is a text block of its own after it, and what followed a
+        // question when the model called tools comes next, so all before them is the step's
+        // request as it was sent. No `tool_choice` is sent: changing it drops Anthropic's cache of
+        // the messages.
         let mut turn = Vec::new();
-        if !layout.checkpoint {
+        if !layout.current.is_empty() {
             turn.push(json!({"type":"text","text":layout.current}));
         }
         if let Some(question) = &input.request.closing_question {
@@ -88,12 +90,6 @@ impl ModelProtocolCompiler for AnthropicMessagesAdapter {
                 "text": layout.stable,
             }]),
         );
-        if layout.checkpoint {
-            body["system"]
-                .as_array_mut()
-                .expect("system content blocks")
-                .push(json!({"type":"text","text":layout.current}));
-        }
         if native_cache {
             body["system"][0]["cache_control"] = json!({"type":"ephemeral"});
         }

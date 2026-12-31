@@ -1,10 +1,13 @@
 //! Persistence adapter from a durable collaboration outbox row to an ordinary session run.
+mod continuation;
 use super::{facts, inbox, lineage, mode, model_context, session, turns};
 use aura_agent_collaboration::dispatch::{self, Delivery};
 use aura_agent_domain::*;
 use aura_domain_common::*;
 use aura_persistence_core::{PersistenceCoreError as Error, StoreResult};
 use aura_projection_contract::AgentPeerInputView;
+pub(super) use continuation::verify as verify_continuation;
+pub use continuation::{current_run, for_run};
 use rusqlite::{Connection, Transaction};
 
 pub fn idle(db: &Connection, target: SessionId) -> StoreResult<bool> {
@@ -18,7 +21,7 @@ pub fn late_receipts(db: &Connection, turn: &TurnTask) -> StoreResult<Vec<EventI
         "WITH previous AS (
             SELECT t.rowid AS seq FROM turn_tasks t
             WHERE t.session_id=?1 AND t.id<>?2
-              AND NOT EXISTS (SELECT 1 FROM agent_collaboration_deliveries x WHERE x.target_turn_id=t.id)
+              AND NOT EXISTS (SELECT 1 FROM agent_collaboration_deliveries x WHERE x.id=json_extract(t.payload,'$.root_user_event_id') AND x.target_session_id=t.session_id)
             ORDER BY t.rowid DESC LIMIT 1
         ), recent AS (
             SELECT call_id, source_turn_id, root_event_id FROM agent_collaboration_dispatches
@@ -28,7 +31,9 @@ pub fn late_receipts(db: &Connection, turn: &TurnTask) -> StoreResult<Vec<EventI
         JOIN agent_collaboration_runs r USING(root_event_id)
         JOIN agent_collaboration_deliveries d USING(call_id)
         JOIN turn_tasks s ON s.id=c.source_turn_id AND s.session_id=?1
-        JOIN turn_tasks t ON t.id=d.target_turn_id AND t.session_id=d.target_session_id
+        JOIN turn_tasks t ON t.id=coalesce(
+            (SELECT json_extract(payload,'$') FROM events WHERE owner=d.id AND kind='agent.peer_head' ORDER BY sequence DESC LIMIT 1),
+            d.target_turn_id) AND t.session_id=d.target_session_id
         JOIN turn_tasks p ON p.rowid=(SELECT seq FROM previous)
         WHERE r.workspace_id=?3 AND t.state='completed' AND s.id<>?2
           AND julianday(json_extract(t.payload,'$.updated_at')) >=
@@ -99,12 +104,23 @@ pub fn start(
         // The idle check only permits a proved automatic pause on an empty queue.
         inbox::resume(tx, target, at)?;
     }
+    create_run(tx, delivery, bundle, at, None)
+}
+
+pub(super) fn create_run(
+    tx: &Transaction<'_>,
+    delivery: &Delivery,
+    bundle: PromptBundleSnapshotId,
+    at: UtcTimestamp,
+    predecessor: Option<&TurnTask>,
+) -> StoreResult<TurnTask> {
+    let target = delivery.target;
     let frozen = model_context::bundle(tx, bundle, target)?;
     let previous = session::load(tx, target)?;
     let turn = TurnTask {
         turn_task_id: frozen.turn_task_id,
         session_id: target,
-        workspace_id: scope.workspace_id,
+        workspace_id: delivery.origin.workspace_id,
         root_user_event_id: delivery.id,
         lineage_id: TaskLineageId::new(),
         lineage_resolution_required: false,
@@ -126,38 +142,43 @@ pub fn start(
         created_at: at,
         updated_at: at,
     };
-    dispatch::claim(tx, delivery, turn.turn_task_id, run.agent_run_id)?;
-    facts::append(
-        tx,
-        delivery.id,
-        &format!("agent-peer:{target}"),
-        "agent.peer_input",
-        &delivery.sender,
-        at,
-    )?;
+    if predecessor.is_some() {
+        continuation::bind(tx, delivery, &turn, at)?;
+    } else {
+        dispatch::claim(tx, delivery, turn.turn_task_id, run.agent_run_id)?;
+        facts::append(
+            tx,
+            delivery.id,
+            &format!("agent-peer:{target}"),
+            "agent.peer_input",
+            &delivery.sender,
+            at,
+        )?;
+    }
     turns::insert_for_input(tx, &turn, &run)?;
-    lineage::insert_for_input(
-        tx,
-        &TaskLineage {
-            lineage_id: turn.lineage_id,
-            session_id: target,
-            root_user_event_id: delivery.id,
-            state: TaskLineageState::Active,
-            revision: Revision::INITIAL,
-            completion_policy: CompletionPolicy::BestEffortBalanced,
-            completion_gate: CompletionGate::Unreviewed,
-            derived_from_lineage_id: None,
-            created_by_turn_task_id: turn.turn_task_id,
-            last_active_turn_task_id: turn.turn_task_id,
-            sources: Vec::new(),
-            relations: Vec::new(),
-            source_recheck: SourceRecheckFacts::default(),
-            created_at: at,
-            updated_at: at,
-            completed_at: None,
-        },
-    )?;
+    let current = TaskLineage {
+        lineage_id: turn.lineage_id,
+        session_id: target,
+        root_user_event_id: delivery.id,
+        state: TaskLineageState::Active,
+        revision: Revision::INITIAL,
+        completion_policy: CompletionPolicy::BestEffortBalanced,
+        completion_gate: CompletionGate::Unreviewed,
+        derived_from_lineage_id: predecessor.map(|turn| turn.lineage_id),
+        created_by_turn_task_id: turn.turn_task_id,
+        last_active_turn_task_id: turn.turn_task_id,
+        sources: Vec::new(),
+        relations: Vec::new(),
+        source_recheck: SourceRecheckFacts::default(),
+        created_at: at,
+        updated_at: at,
+        completed_at: None,
+    };
+    lineage::insert_for_input(tx, &current)?;
     let mut next = previous.clone();
+    if predecessor.is_some() {
+        lineage::retire_same_root_ancestors(tx, &mut next, &current, at)?;
+    }
     next.active_turn = Some(turn.turn_task_id);
     next.active_lineage = Some(turn.lineage_id);
     next.open_lineages.push(turn.lineage_id);
@@ -167,7 +188,7 @@ pub fn start(
 }
 
 pub fn delivery(db: &Connection, turn: &TurnTask) -> StoreResult<Option<Delivery>> {
-    let row = dispatch::for_run(db, turn.agent_run_id)?;
+    let row = for_run(db, turn.agent_run_id)?;
     if row.as_ref().is_some_and(|d| {
         d.id != turn.root_user_event_id
             || d.target != turn.session_id
@@ -190,6 +211,11 @@ pub(super) fn desktop_input(
     let text = dispatch::review::revised_text(db, delivery.id)?.unwrap_or(delivery.input.task);
     Ok(Some(AgentPeerInputView {
         delivery_id: delivery.id,
+        recipient_stopped: if matches!(turn.state, TurnTaskState::Cancelled) {
+            Some(continuation::recipient_stopped(db, turn.agent_run_id)?)
+        } else {
+            None
+        },
         source_session_id,
         source_session_title,
         text,

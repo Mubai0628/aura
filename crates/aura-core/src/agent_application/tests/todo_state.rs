@@ -24,12 +24,23 @@ const STALE_REVISION: Scenario = Scenario::Sequence {
     )],
 };
 
-/// The task state that appears before ordinary conversation history.
+/// The task state carried at the tail of the conversation.
 fn task_state(request: &Value) -> String {
     let messages = request["messages"].as_array().expect("messages");
     assert!(messages[0]["role"] == "system" || messages[0]["role"] == "developer");
-    let instructions = messages[0]["content"].as_str().expect("leading instructions");
-    let (_, rest) = instructions.split_once("<Current-Task-State>").expect("checkpoint state");
+    assert!(
+        !messages[0]["content"]
+            .as_str()
+            .expect("leading instructions")
+            .contains("<Current-Task-State>")
+    );
+    let tail = messages.last().expect("tail task state");
+    assert_eq!(tail["role"], "user");
+    let (_, rest) = tail["content"]
+        .as_str()
+        .expect("tail task state text")
+        .split_once("<Current-Task-State>")
+        .expect("checkpoint state");
     rest.split_once("</Current-Task-State>").expect("closed checkpoint state").0.to_owned()
 }
 
@@ -46,7 +57,10 @@ async fn the_task_state_stays_the_same_while_the_conversation_shows_the_todo() {
     for pair in requests.windows(2) {
         let before = pair[0]["messages"].as_array().expect("messages");
         let after = pair[1]["messages"].as_array().expect("messages");
-        assert!(after.starts_with(before), "a tool receipt changed an adopted message prefix");
+        assert!(
+            after.starts_with(&before[..before.len() - 1]),
+            "a tool receipt changed an adopted message prefix"
+        );
     }
     let states = requests.iter().map(task_state).collect::<Vec<_>>();
     assert!(

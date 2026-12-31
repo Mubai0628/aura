@@ -12,6 +12,24 @@ test('binding refusals explain the next action in product copy', () => {
   expect(userMessage('models.binding.endpoint_missing')).toContain('连接');
 });
 
+test.each([
+  ['agent.submission_busy', '正在核对'],
+  ['agent.submission_pending', '上条消息'],
+  ['agent.submission_protection_unavailable', '草稿'],
+  ['agent.submission_too_large', '附件'],
+  ['agent.submission_reselect', '重新选择'],
+  ['agent.submission_stale', '刷新'],
+  ['agent.submission_unreadable', '原账号'],
+  ['agent.submission_corrupt', '未重发'],
+  ['agent.submission_unknown', '核对'],
+  ['checkpoint.read_only', '只读'],
+])('pending send and restore failures give a safe recovery path for %s', (code, expected) => {
+  const copy = userMessage({ code, message: 'private exception' });
+  expect(copy).toContain(expected);
+  expect(copy).not.toContain(code);
+  expect(copy).not.toContain('private');
+});
+
 test('unknown technical text still falls back instead of reaching the user', () => {
   expect(userMessage('models.configuration.failed')).toBe('操作未完成，请刷新状态后重试。');
 });
@@ -99,6 +117,12 @@ test('an unexpected step failure and a failed compaction say the task paused and
   );
   expect(looped).toContain('同一段');
   expect(looped).toContain('继续');
+  const leaked = userMessage(
+    'agent.provider_failed: model_leaked_tool_markup (StreamInterrupted, HTTP None)',
+    fallback,
+  );
+  expect(leaked).toContain('内部标记');
+  expect(leaked).toContain('继续');
 });
 
 // Two tasks stopped with only "任务暂时中断"; Core had stored why.
@@ -113,6 +137,13 @@ test('a model service that could not be reached says so and what to do next', ()
   expect(userMessage(late, fallback)).toContain('First Event Timeout');
   const failed = 'agent.provider_failed: model_transport_failed (Transport, HTTP None)';
   expect(userMessage(failed, fallback)).toContain('连接模型服务失败');
+  const uploadLimited = 'agent.provider_failed: network.upload_rate_limited (RateLimit, HTTP None)';
+  expect(userMessage(uploadLimited, fallback)).toContain('每分钟上传上限');
+  expect(userMessage(uploadLimited, fallback)).not.toContain('网络或代理');
+  const localLimited = 'agent.provider_failed: network.local_rate_limited (RateLimit, HTTP None)';
+  expect(userMessage(localLimited, fallback)).toContain('本地保护限流');
+  const tooLarge = 'agent.provider_failed: transport.request_too_large (Transport, HTTP None)';
+  expect(userMessage(tooLarge, fallback)).toContain('单次发送上限');
 });
 
 // Every failure Core stored for them says what happened and what to do next.
@@ -232,4 +263,17 @@ test('a stop Core did not answer in time says the turn may still be stopping', (
   expect(
     stopFailureMessage({ code: 'ipc.request_timeout', message: 'Core request timed out' }),
   ).toMatch(/^服务没有及时回复，这一轮可能仍在停止中。/u);
+});
+
+test('HTTP 429 server_error RateLimit reports overload/rate-limit copy while 503 reports server error', () => {
+  const rateLimitCopy = userMessage(
+    'agent.provider_failed: server_error (RateLimit, HTTP Some(429))',
+  );
+  expect(rateLimitCopy).toContain('HTTP 429');
+  expect(rateLimitCopy).toContain('过载或限流');
+  expect(rateLimitCopy).toContain('继续');
+
+  const serverCopy = userMessage('agent.provider_failed: server_error (Transport, HTTP Some(503))');
+  expect(serverCopy).toContain('服务端出错');
+  expect(serverCopy).not.toContain('HTTP 429');
 });

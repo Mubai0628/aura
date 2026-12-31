@@ -7,16 +7,6 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct MemorySearchInput {
-    pub scope: MemoryScope,
-    pub query: String,
-    pub category: Option<String>,
-    pub limit: Option<u32>,
-    #[serde(default)]
-    pub include_inactive: bool,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct MemoryReadInput {
     pub target: MemorySelector,
 }

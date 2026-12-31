@@ -9,11 +9,23 @@ pub struct VaultRoots {
     pub cache: PathBuf,
 }
 impl VaultRoots {
+    const PROJECT_DIRECTORY: &'static str = ".memories";
+
     pub fn new(global: PathBuf, cache: PathBuf) -> Self {
         Self { global, cache }
     }
     pub fn project(workspace: &Path) -> PathBuf {
-        workspace.join(".memories")
+        workspace.join(Self::PROJECT_DIRECTORY)
+    }
+
+    /// Classify canonical workspace-relative names when selecting context.
+    /// Access to a file still requires the regular file and Vault checks.
+    #[must_use]
+    pub fn is_project_entry(path: &aura_domain_common::WorkspacePath) -> bool {
+        path.as_str()
+            .split('/')
+            .next()
+            .is_some_and(|first| first.eq_ignore_ascii_case(Self::PROJECT_DIRECTORY))
     }
 }
 

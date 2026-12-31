@@ -49,3 +49,29 @@ fn thinking_from_another_field_is_not_sent_back() {
         assert_eq!(sent_back(named(Some(field))), None, "{field}");
     }
 }
+
+#[test]
+fn scalar_thinking_recorded_from_opencode_chat_is_sent_back_as_reasoning_content() {
+    let canonical = aura_contract_schema::canonical_fixture().unwrap();
+    let mut snapshot = canonical.models.execution_snapshot.clone().unwrap();
+    snapshot.api_format = ModelApiFormat::OpenAiChatCompletions;
+    snapshot.base_url = "https://opencode.ai/inference/go/openai/v1".to_owned();
+    snapshot.resolved_request_url =
+        "https://opencode.ai/inference/go/openai/v1/chat/completions".to_owned();
+    let mut output = canonical.models.output.clone().unwrap();
+    output.provider_continuation = None;
+    output.reasoning_blocks = vec![ReasoningContentBlock {
+        block_id: ModelContentBlockId::new(),
+        text: "Inspecting workspace state.".to_owned(),
+        summary: None,
+        provider_reference: named(Some("reasoning")),
+    }];
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let history =
+        model_context::provider_history(&db, output.model_step_id, &snapshot, &output).unwrap();
+    let sent = history.and_then(|history| match history.data {
+        ProviderHistoryData::Chat { reasoning_content, .. } => reasoning_content,
+        _ => None,
+    });
+    assert_eq!(sent.as_deref(), Some("Inspecting workspace state."));
+}

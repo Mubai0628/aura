@@ -19,6 +19,8 @@ export interface ActivitySummaryProps {
   todo?: ReactNode;
   workspaceId: string;
   sessionId: string;
+  /** Only a visible card needs repository and recent-action reads. */
+  shown?: boolean;
   running: boolean;
   /** Waits for the user — an approval, an answer, a secure input — as its sidebar row shows. */
   waiting?: boolean | undefined;
@@ -75,6 +77,7 @@ export function ActivitySummary({
   todo,
   workspaceId,
   sessionId,
+  shown = true,
   running,
   waiting = false,
   lastEndedAt,
@@ -82,8 +85,9 @@ export function ActivitySummary({
   onOpenReview,
 }: ActivitySummaryProps) {
   const now = useHalfMinute();
-  const changes = useChangeSummary(workspaceId, sessionId, refreshKey);
-  const actions = useRecentActions(sessionId, refreshKey);
+  const activeSession = shown ? sessionId : undefined;
+  const changes = useChangeSummary(workspaceId, activeSession, refreshKey);
+  const actions = useRecentActions(activeSession, refreshKey);
   const ended = ago(lastEndedAt, now);
   return (
     <>

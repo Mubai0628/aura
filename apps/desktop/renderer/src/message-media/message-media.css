@@ -68,9 +68,6 @@
   background: none;
   cursor: zoom-in;
 }
-.markdown-body .message-image-open[aria-pressed='true'] {
-  cursor: zoom-out;
-}
 .markdown-body .message-image-open:focus-visible {
   outline-offset: -2px;
 }
@@ -95,6 +92,14 @@
   border: 1px solid var(--line);
   opacity: 0.54;
   transition: opacity 150ms ease-out;
+}
+.markdown-body .message-demo .message-demo-actions {
+  right: var(--code-action-inset);
+}
+.markdown-body
+  .message-preview:has(> .message-demo-source):not([data-actions-near])
+  .message-demo-actions {
+  opacity: 0.38;
 }
 .markdown-body .message-preview[data-actions-near] .message-demo-actions {
   opacity: 1;
@@ -162,7 +167,7 @@
   display: block;
   box-sizing: border-box;
   height: 100%;
-  padding: 12px 98px 12px 12px;
+  padding: 12px;
   background: var(--surface-muted);
   color: var(--ink);
   font: 14px/1.65 var(--font-mono, monospace);

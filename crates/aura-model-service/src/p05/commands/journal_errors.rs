@@ -16,6 +16,39 @@ pub(in crate::p05) fn journal_error(
 ) -> IpcErrorEnvelope {
     #[cfg(any(test, feature = "test-hooks"))]
     eprintln!("P05 model config command failed: {error:?}");
+    if let ModelConfigJournalError::ModelConfig(ModelConfigError::OutputLimitExceedsWindowShare {
+        limit_tokens,
+        ..
+    }) = error
+    {
+        return IpcErrorEnvelope {
+            code: ErrorCode::new("models.profile.output_limit_exceeds_window_share")
+                .expect("static ErrorCode is valid"),
+            category: ErrorCategory::Validation,
+            message: format!(
+                "最大输出不能超过上下文窗口的 80%（当前窗口上限 {limit_tokens} token）。"
+            ),
+            retryable: false,
+            correlation_id,
+            terminal: IpcRequestTerminal::Failed,
+            details: endpoint_field_details("max_output_tokens"),
+        };
+    }
+    if let ModelConfigJournalError::ModelConfig(ModelConfigError::InvalidCompactionThreshold {
+        ..
+    }) = error
+    {
+        return IpcErrorEnvelope {
+            code: ErrorCode::new("models.profile.invalid_compaction_threshold")
+                .expect("static ErrorCode is valid"),
+            category: ErrorCategory::Validation,
+            message: "压缩阈值须在 25% 到 95% 之间。".to_owned(),
+            retryable: false,
+            correlation_id,
+            terminal: IpcRequestTerminal::Failed,
+            details: endpoint_field_details("compaction_threshold_percent"),
+        };
+    }
     let (code, category, message, retryable, details) = match error {
         ModelConfigJournalError::ModelConfig(ModelConfigError::Validation(
             ModelConfigValidationError::MissingChatOutputTokenField { .. },
@@ -120,6 +153,18 @@ pub(in crate::p05) fn journal_error(
             "models.provider.not_found",
             ErrorCategory::NotFound,
             "这个服务商已不存在，请刷新模型设置。",
+            false,
+            BTreeMap::new(),
+        ),
+        ModelConfigJournalError::ModelConfig(
+            ModelConfigError::InvalidProviderUploadLimit { .. }
+            | ModelConfigError::Validation(ModelConfigValidationError::InvalidProviderUploadLimit {
+                ..
+            }),
+        ) => (
+            "models.provider.invalid_upload_limit",
+            ErrorCategory::Validation,
+            "每分钟上传上限必须是 16 到 4096 之间的整数（单位 MiB）。",
             false,
             BTreeMap::new(),
         ),

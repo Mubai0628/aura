@@ -4,9 +4,9 @@ import type {
   AgentTurnOutcome,
 } from '@aura/contracts/generated';
 
-import type { NotificationPreferences } from '../../shared/notifications.js';
+import type { NotificationPreferences, SessionNoticeKind } from '../../shared/notifications.js';
 
-export type SessionNoticeKind = 'approval' | 'question' | 'input' | 'completed' | 'failed';
+export type { SessionNoticeKind };
 
 export interface SessionNotice {
   sessionId: string;
@@ -45,6 +45,8 @@ export interface SessionNotifierDeps {
   preferences(): NotificationPreferences;
   inFront(sessionId: string): boolean;
   notify(notice: SessionNotice): void;
+  /** Called when a previously waiting conversation stops waiting (approved, answered, resumed, or ended). */
+  onWaitingCleared?(sessionId: string): void;
 }
 
 /**
@@ -85,6 +87,9 @@ export class SessionNotifier {
       waiting.set(session.session_id, kind);
       if (!this.#first && this.#waiting.get(session.session_id) !== kind)
         this.#say({ sessionId: session.session_id, kind });
+    }
+    for (const sessionId of this.#waiting.keys()) {
+      if (!waiting.has(sessionId)) this.#deps.onWaitingCleared?.(sessionId);
     }
     for (const turn of this.#underWay.keys()) if (!underWay.has(turn)) this.#left.add(turn);
     this.#underWay = underWay;

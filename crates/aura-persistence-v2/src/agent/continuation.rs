@@ -22,6 +22,9 @@ pub fn next(db: &Connection, id: AgentRunId) -> StoreResult<AgentContinuation> {
     }
     let steps = model_context::steps(db, id)?;
     let step = steps.last().ok_or(Error::Conflict)?;
+    if step.ordinal == run.next_model_ordinal && step.state == ModelStepState::Preparing {
+        return Ok(step.continuation.clone());
+    }
     if step.ordinal.checked_add(1) != Some(run.next_model_ordinal) {
         return Err(Error::Conflict);
     }
@@ -30,9 +33,8 @@ pub fn next(db: &Connection, id: AgentRunId) -> StoreResult<AgentContinuation> {
             Ok(AgentContinuation::CompletionReminder { previous_model_step_id: step.model_step_id })
         }
         ModelStepState::Completed { tool_batch_id: Some(batch), .. } => {
-            let group = crate::context::history(db, turn.session_id)?
-                .into_iter()
-                .find(|g| {
+            let group = crate::context::history_by_tool_batch(db, turn.session_id, batch)?
+                .filter(|g| {
                     g.agent_run_id == id
                         && g.model_step_id == step.model_step_id
                         && g.tool_batch_id == batch

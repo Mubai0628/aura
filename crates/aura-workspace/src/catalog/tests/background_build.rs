@@ -266,7 +266,7 @@ fn a_lookup_reads_the_folders_the_index_did_not_enter_from_disk() {
         "the root's children are indexed"
     );
 
-    let short = catalog.read_unindexed_within(&f.resolver(), &top, true, 7).expect("read");
+    let short = catalog.read_unindexed_within(&f.resolver(), &top, true, 7, None).expect("read");
     assert!(short.entries.len() <= 7, "{}", short.entries.len());
     assert!(!short.unfinished.is_empty(), "the folders past the budget are named");
 }

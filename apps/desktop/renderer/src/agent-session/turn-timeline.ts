@@ -72,7 +72,7 @@ export function turnTimeline(
     }
     const message = event.message;
     const id = message.model_step_id;
-    if (message.context_compacted || message.context_cleared) {
+    if (message.context_compacted || message.context_cleared || message.context_compaction_failed) {
       close();
       blocks.push({ kind: 'compacted', key: `${id}:compacted`, message });
     }

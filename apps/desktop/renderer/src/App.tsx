@@ -11,7 +11,7 @@ import {
   getComposerDraft,
   removeComposerDraft,
   updateComposerDraft,
-  useComposerDrafts,
+  useNavigationDrafts,
 } from './agent-session/composer-drafts';
 import { moveKeptDrafts } from './agent-session/kept-draft';
 import { flushPendingTitles } from './agent-session/session-titles';
@@ -42,10 +42,26 @@ import { useSubagentGrants } from './agent-team/subagent-grants';
 import { WorkspaceShellSplitPane } from './WorkspaceShellSplitPane';
 import { useWorkspaceSessions } from './workspace-session-store';
 import { answerWorkspaceLifecycle } from './session-lifecycle/workspace-lifecycle';
+import { listenForInstaller } from './installer/answer';
 import { busyPresentation } from './core-busy';
 import { readOpenSession, rememberOpenSession } from './open-session';
 import { frontOf, useDesktopNotifications } from './notification-settings/useDesktopNotifications';
+import { useUnseenSessionDetails } from './unseen-sessions';
 import { listedWorkspaces, worktreeParents } from './worktree-links';
+import { useWindowShortcuts } from './shortcuts/useShortcut';
+import { ensureAgentSessionReady, hasCachedAgentSession } from './agent-session/useAgentSession';
+import { ensureModelSettingsReady, hasCachedModelSettings } from './model-settings-store';
+import { canRunViewTransition, runViewTransition } from './motion/view-transition';
+
+const SESSION_NOTICE_PREFIX = 'session-notice:';
+
+function parseSessionNoticeKey(dedupeKey: string): { sessionId: string; kind: string } | undefined {
+  if (!dedupeKey.startsWith(SESSION_NOTICE_PREFIX)) return undefined;
+  const rest = dedupeKey.slice(SESSION_NOTICE_PREFIX.length);
+  const split = rest.lastIndexOf(':');
+  if (split <= 0 || split === rest.length - 1) return undefined;
+  return { sessionId: rest.slice(0, split), kind: rest.slice(split + 1) };
+}
 
 const CORE_PRESENTATION: Record<CoreLifecycleState, CoreStatusPresentation> = {
   app_crash_escalated: { label: '启动器正在接管恢复', tone: 'danger' },
@@ -86,7 +102,7 @@ const HEALTH_UNREAD =
 const STORE_CHECK_FAILED = 'core.store_check_failed';
 
 export function App() {
-  const drafts = useComposerDrafts();
+  const drafts = useNavigationDrafts();
   const health = useCoreHealth();
   const workspaceSessions = useWorkspaceSessions();
   const projection = health.projection;
@@ -99,6 +115,7 @@ export function App() {
   }, [projection?.runtime_instance_id, coreState]);
   // Archiving or removing a Workspace asks this window for unsaved editor buffers.
   useEffect(() => answerWorkspaceLifecycle(), []);
+  useEffect(listenForInstaller, []);
   // The startup screen loops while Core starts and steps aside once it is ready or cannot start.
   const startupPhase: StartupPhase =
     health.error !== undefined
@@ -182,6 +199,7 @@ export function App() {
   const navigation = projectedNavigation;
   const [screen, setScreen] = useState<AppScreen>('workspace');
   const settingsLeave = useRef<((move: () => void) => void) | null>(null);
+  const selectionSeqRef = useRef(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('models');
   const [workspaceLayout, setWorkspaceLayout] = useState(readWorkspaceLayoutPreferences);
   const workspaceLayoutRef = useRef(workspaceLayout);
@@ -196,6 +214,7 @@ export function App() {
     items: notifications,
     publish: publishNotification,
     withdraw: withdrawNotifications,
+    withdrawWhere: withdrawMatchingNotifications,
   } = useNotificationCenter();
   usePluginNotices(publishNotification);
   const mainErrorNotice = useMainErrorNotice();
@@ -312,19 +331,57 @@ export function App() {
             tone: 'danger' as const,
           };
 
+  const switchToWorkspaceTarget = (workspaceId: string, nextSessionId: string) => {
+    const seq = ++selectionSeqRef.current;
+    const kind = screen === 'settings' ? 'screen-radial' : 'session-wave';
+    const commit = () => {
+      discardEmptyConversations();
+      setSelectedWorkspaceId(workspaceId);
+      setSelectedSessionId(nextSessionId);
+      setScreen('workspace');
+    };
+    if (
+      kind === 'session-wave' &&
+      canRunViewTransition() &&
+      nextSessionId !== '' &&
+      !nextSessionId.startsWith('draft_') &&
+      !hasCachedAgentSession(nextSessionId)
+    ) {
+      void ensureAgentSessionReady(nextSessionId, 140).then(() => {
+        if (selectionSeqRef.current !== seq) return;
+        runViewTransition('session-wave', commit);
+      });
+      return;
+    }
+    runViewTransition(
+      kind,
+      commit,
+      kind === 'screen-radial' ? { fallbackSelector: '.settings-back-button' } : undefined,
+    );
+  };
+
   const selectWorkspace = (workspaceId: string) => {
-    discardEmptyConversations();
     const workspace = navigation.find((item) => item.id === workspaceId);
-    setSelectedWorkspaceId(workspaceId);
-    setSelectedSessionId(workspace?.sessions[0]?.id ?? '');
-    setScreen('workspace');
+    const nextSessionId = workspace?.sessions[0]?.id ?? '';
+    if (
+      screen === 'workspace' &&
+      selectedWorkspace?.id === workspaceId &&
+      (selectedSession?.id ?? '') === nextSessionId
+    ) {
+      return;
+    }
+    switchToWorkspaceTarget(workspaceId, nextSessionId);
   };
 
   const selectSession = (workspaceId: string, sessionId: string) => {
-    discardEmptyConversations();
-    setSelectedWorkspaceId(workspaceId);
-    setSelectedSessionId(sessionId);
-    setScreen('workspace');
+    if (
+      screen === 'workspace' &&
+      selectedWorkspace?.id === workspaceId &&
+      selectedSession?.id === sessionId
+    ) {
+      return;
+    }
+    switchToWorkspaceTarget(workspaceId, sessionId);
   };
 
   /** A branch just made opens at once, before the sidebar lists it; the conversation a
@@ -338,23 +395,97 @@ export function App() {
     return true;
   };
 
-  const openSettings = (section: SettingsSection) => {
-    discardEmptyConversations();
-    setSettingsSection(section);
-    setScreen('settings');
+  const openSettings = (section: SettingsSection, trigger?: HTMLElement | null) => {
+    const seq = ++selectionSeqRef.current;
+    if (screen === 'settings') {
+      if (section === settingsSection) return;
+      setSettingsSection(section);
+      return;
+    }
+    const commit = () => {
+      discardEmptyConversations();
+      setSettingsSection(section);
+      setScreen('settings');
+    };
+    if (section === 'models' && canRunViewTransition() && !hasCachedModelSettings()) {
+      void ensureModelSettingsReady(140).then(() => {
+        if (selectionSeqRef.current !== seq) return;
+        runViewTransition('screen-radial', commit, { trigger, fallbackSelector: '.settings-link' });
+      });
+      return;
+    }
+    runViewTransition('screen-radial', commit, { trigger, fallbackSelector: '.settings-link' });
   };
 
-  useDesktopNotifications(
-    frontOf({ screen, section: settingsSection, session: activeSession?.session_id ?? null }),
-    (target) => {
-      const navigate = (move: () => void) =>
-        settingsLeave.current ? settingsLeave.current(move) : move();
-      if (target.kind === 'updates') return navigate(() => openSettings('about'));
-      const session = actualSessions.find((each) => each.session_id === target.sessionId);
-      if (session !== undefined)
-        navigate(() => selectSession(session.workspace_id, session.session_id));
-    },
-  );
+  const closeSettings = (trigger?: HTMLElement | null) => {
+    selectionSeqRef.current += 1;
+    if (screen !== 'settings') return;
+    runViewTransition('screen-radial', () => setScreen('workspace'), {
+      trigger,
+      fallbackSelector: '.settings-back-button',
+    });
+  };
+
+  const startNewSession = (workspaceId: string) => {
+    selectionSeqRef.current += 1;
+    const kind = screen === 'settings' ? 'screen-radial' : 'session-wave';
+    runViewTransition(
+      kind,
+      () => {
+        discardEmptyConversations();
+        setSelectedWorkspaceId(workspaceId);
+        setSelectedSessionId(createLocalConversation(workspaceId));
+        setScreen('workspace');
+      },
+      kind === 'screen-radial' ? { fallbackSelector: '.settings-back-button' } : undefined,
+    );
+  };
+
+  const frontSession = frontOf({
+    screen,
+    section: settingsSection,
+    session: activeSession?.session_id ?? null,
+  });
+  const openNotificationTarget = (
+    target: { kind: 'session'; sessionId: string } | { kind: 'updates' },
+  ) => {
+    const navigate = (move: () => void) =>
+      settingsLeave.current ? settingsLeave.current(move) : move();
+    if (target.kind === 'updates') return navigate(() => openSettings('about'));
+    const session = actualSessions.find((each) => each.session_id === target.sessionId);
+    if (session !== undefined)
+      navigate(() => selectSession(session.workspace_id, session.session_id));
+  };
+  const unseenSessionDetails = useUnseenSessionDetails();
+  const prevUnseenDetailsRef = useRef(unseenSessionDetails);
+  useEffect(() => {
+    if (prevUnseenDetailsRef.current === unseenSessionDetails) return;
+    prevUnseenDetailsRef.current = unseenSessionDetails;
+    withdrawMatchingNotifications((item) => {
+      const parsed = parseSessionNoticeKey(item.dedupeKey);
+      if (parsed === undefined) return false;
+      return unseenSessionDetails.get(parsed.sessionId) !== parsed.kind;
+    });
+  }, [unseenSessionDetails, withdrawMatchingNotifications]);
+  useEffect(() => {
+    if (frontSession) withdrawNotifications(`${SESSION_NOTICE_PREFIX}${frontSession}:`);
+  }, [frontSession, withdrawNotifications]);
+  useDesktopNotifications(frontSession, openNotificationTarget, (notice) => {
+    const tone =
+      notice.kind === 'failed' ? 'danger' : notice.kind === 'completed' ? 'info' : 'warning';
+    withdrawNotifications(`${SESSION_NOTICE_PREFIX}${notice.sessionId}:`);
+    publishNotification({
+      dedupeKey: `${SESSION_NOTICE_PREFIX}${notice.sessionId}:${notice.kind}`,
+      title: notice.title,
+      message: notice.body,
+      tone,
+      action: {
+        label: '查看',
+        run: () => openNotificationTarget({ kind: 'session', sessionId: notice.sessionId }),
+      },
+      ...(notice.kind === 'completed' ? { autoDismissMs: 6_000 } : {}),
+    });
+  });
 
   const updateWorkspaceLayout = (
     changes: Partial<WorkspaceLayoutPreferences>,
@@ -375,6 +506,35 @@ export function App() {
   const ownRightPanel = selectedSession
     ? workspaceLayout.rightPanelBySession?.[selectedSession.id]
     : undefined;
+  useWindowShortcuts({
+    toggleSettings: () => {
+      if (screen === 'settings') {
+        const trigger = document.querySelector<HTMLElement>('.settings-back-button');
+        const close = () => closeSettings(trigger);
+        if (settingsLeave.current) settingsLeave.current(close);
+        else close();
+      } else {
+        openSettings(settingsSection, document.querySelector<HTMLElement>('.settings-link'));
+      }
+    },
+    newSession: () => {
+      if (!selectedWorkspace) return;
+      const create = () => startNewSession(selectedWorkspace.id);
+      if (screen === 'settings' && settingsLeave.current) settingsLeave.current(create);
+      else create();
+    },
+    toggleLeftSidebar: () => {
+      if (screen !== 'workspace') return;
+      updateWorkspaceLayout({ leftPanelOpen: !workspaceLayoutRef.current.leftPanelOpen }, true);
+    },
+    toggleRightSidebar: () => {
+      if (screen !== 'workspace' || !selectedSession || !activeSession) return;
+      const currentOpen =
+        workspaceLayoutRef.current.rightPanelBySession?.[selectedSession.id] ??
+        workspaceLayoutRef.current.rightPanelOpen;
+      setSessionRightPanel(selectedSession.id, !currentOpen);
+    },
+  });
 
   return (
     <div className="app-shell" data-core-state={health.loading ? undefined : coreState}>
@@ -398,13 +558,8 @@ export function App() {
               activeScreen={screen}
               demoMode={false}
               onNotify={publishNotification}
-              onOpenSettings={() => openSettings(settingsSection)}
-              onNewSession={(workspaceId) => {
-                discardEmptyConversations();
-                setSelectedWorkspaceId(workspaceId);
-                setSelectedSessionId(createLocalConversation(workspaceId));
-                setScreen('workspace');
-              }}
+              onOpenSettings={(trigger) => openSettings(settingsSection, trigger)}
+              onNewSession={startNewSession}
               onSelectSession={selectSession}
               onSelectWorkspace={selectWorkspace}
               selectedSessionId={selectedSession?.id ?? ''}
@@ -505,14 +660,7 @@ export function App() {
               runtimeNotice={runtimeNotice}
               onCreated={selectWorkspace}
               onNewSession={
-                selectedWorkspace
-                  ? () => {
-                      discardEmptyConversations();
-                      setSelectedWorkspaceId(selectedWorkspace.id);
-                      setSelectedSessionId(createLocalConversation(selectedWorkspace.id));
-                      setScreen('workspace');
-                    }
-                  : undefined
+                selectedWorkspace ? () => startNewSession(selectedWorkspace.id) : undefined
               }
             />
           )}
@@ -523,7 +671,7 @@ export function App() {
           coreReady={!health.loading && coreState === 'ready'}
           coreStatus={corePresentation}
           onChangeSection={setSettingsSection}
-          onClose={() => setScreen('workspace')}
+          onClose={closeSettings}
           onNotify={publishNotification}
           onWithdrawNotice={withdrawNotifications}
           section={settingsSection}

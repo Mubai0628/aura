@@ -4,24 +4,23 @@ use std::{
     time::Duration,
 };
 
-use aura_domain_common::jcs::CanonicalHashV1;
 use aura_domain_common::{
     ArtifactId, ContentHash, ContextProjectionSnapshotId, CorrelationId, EndpointId,
     ModelExecutionSnapshotId, ModelProfileId, ModelStepId, NetworkGrantId, NetworkRequestId,
-    PromptBundleSnapshotId, ProviderId, Revision, SessionId, TransportAttemptId, UtcTimestamp,
-    WorkspaceId,
+    PromptBundleSnapshotId, ProviderId, Revision, SessionId, ToolId, ToolRegistrySnapshotId,
+    TransportAttemptId, UtcTimestamp, WorkspaceId, jcs::CanonicalHashV1,
 };
-use aura_domain_common::{ToolId, ToolRegistrySnapshotId};
 use aura_model_adapter_anthropic::AnthropicMessagesAdapter;
 use aura_model_adapter_openai_chat::OpenAiChatCompletionsAdapter;
 use aura_model_adapter_openai_responses::OpenAiResponsesAdapter;
 use aura_model_domain::{
-    EndpointAuthScheme, ModelAdapterIdentity, ModelApiFormat, ModelEndpointTimeouts,
-    ModelExecutionSnapshot, ModelFailureCategory, ModelRequestPriority, ModelStreamEventEnvelope,
-    NormalizedModelOutput, NormalizedStopReason, PersistedModelFailure, ProviderContinuationState,
-    ProviderRequestEvidence, ProviderRequestHeaderClass, ProviderRequestHeaderMetadata,
-    ProviderRequestTargetMetadata, ProviderToolNameBinding, ResolvedModelRequestOptions,
-    TransportAttemptKind, TransportAttemptRecord, TransportOperationContext,
+    ChatInstructionRole, ChatOutputTokenField, EndpointAuthScheme, ModelAdapterIdentity,
+    ModelApiFormat, ModelEndpointTimeouts, ModelExecutionSnapshot, ModelFailureCategory,
+    ModelRequestPriority, ModelStreamEventEnvelope, NormalizedModelOutput, NormalizedStopReason,
+    PersistedModelFailure, ProviderContinuationState, ProviderRequestEvidence,
+    ProviderRequestHeaderClass, ProviderRequestHeaderMetadata, ProviderRequestTargetMetadata,
+    ProviderToolNameBinding, ResolvedModelRequestOptions, TransportAttemptKind,
+    TransportAttemptRecord, TransportOperationContext,
 };
 use aura_model_fixtures::{
     CapturedFixtureRequest, FixtureResponse, FixtureResponseChunk, FixtureServer,
@@ -201,6 +200,7 @@ impl ModelRequestAuthorizer for LoopbackAuthorizer {
         request_plan: &ProviderRequestPlan,
         attempt_id: TransportAttemptId,
         client_request_id: NetworkRequestId,
+        _fresh_connection: bool,
     ) -> Result<ProviderTransportGatewayRequest, ModelTransportError> {
         let grant_id = NetworkGrantId::new();
         let byte_limits = NetworkByteLimits {
@@ -278,28 +278,28 @@ impl ModelRequestAuthorizer for LoopbackAuthorizer {
                 model_egress_manifest_hash: ContentHash::sha256(b"fixture model egress manifest"),
             },
         };
-        let core_grant = CoreRequestGrant {
-            logical_request_id: client_request_id,
-            caller: NetworkCallerKind::ModelTransport,
-            destination_policy: NetworkDestinationPolicy {
-                protocol: NetworkProtocolClass::Http,
-                host: self.origin.host.clone(),
-                port: self.origin.port,
-                allowed_destination_classes: vec![NetworkDestinationClass::Loopback],
-            },
-            methods: vec!["POST".to_owned()],
-            redirect_policy: RedirectPolicy::Deny,
-            data_classes: vec![NetworkDataClass::PublicQuery],
-            byte_limits: byte_limits.clone(),
-            expires_at: UtcTimestamp::from_value(
-                UtcTimestamp::now().value()
-                    + time::Duration::seconds(CORE_REQUEST_GRANT_TTL_SECONDS),
-            ),
-            purpose,
-        };
         Ok(ProviderTransportGatewayRequest {
             authority: ProviderTransportRequestAuthority::AgentModel(identity),
-            grant: core_grant,
+            grant: CoreRequestGrant {
+                logical_request_id: client_request_id,
+                caller: NetworkCallerKind::ModelTransport,
+                destination_policy: NetworkDestinationPolicy {
+                    protocol: NetworkProtocolClass::Http,
+                    host: self.origin.host.clone(),
+                    port: self.origin.port,
+                    allowed_destination_classes: vec![NetworkDestinationClass::Loopback],
+                },
+                methods: vec!["POST".to_owned()],
+                redirect_policy: RedirectPolicy::Deny,
+                data_classes: vec![NetworkDataClass::PublicQuery],
+                byte_limits: byte_limits.clone(),
+                expires_at: UtcTimestamp::from_value(
+                    UtcTimestamp::now().value()
+                        + time::Duration::seconds(CORE_REQUEST_GRANT_TTL_SECONDS),
+                ),
+                purpose,
+            },
+            rate_limit_override: None,
             immutable_request: ProviderTransportImmutableRequest {
                 request_id: client_request_id,
                 method: request_plan.method.clone(),
@@ -310,13 +310,14 @@ impl ModelRequestAuthorizer for LoopbackAuthorizer {
                 byte_limits,
                 connect_timeout_ms: 2_000,
                 timeout_ms: Some(2_000),
+                fresh_connection: false,
             },
         })
     }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum FixtureRequestShape {
+pub(super) enum FixtureRequestShape {
     Static,
     ToolCalls,
     OptionalStreamOptions,
@@ -486,9 +487,9 @@ fn fixture_registry_ref() -> ToolRegistrySnapshotRef {
     }
 }
 
-struct FixtureRun {
-    terminal: TransportRunTerminal,
-    requests: Vec<CapturedFixtureRequest>,
+pub(super) struct FixtureRun {
+    pub(super) terminal: TransportRunTerminal,
+    pub(super) requests: Vec<CapturedFixtureRequest>,
     store: FixtureStore,
     events: Vec<ModelStreamEventEnvelope>,
 }
@@ -518,7 +519,7 @@ async fn execute_fixture(
     run
 }
 
-async fn execute_fixture_with_shape(
+pub(super) async fn execute_fixture_with_shape(
     responses: Vec<FixtureResponse>,
     expected_requests: usize,
     api_format: ModelApiFormat,
@@ -551,6 +552,7 @@ async fn execute_fixture_with_shape(
     );
     let resolved_request_url = format!("{}{path}", server.origin());
     let endpoint_fingerprint = ContentHash::blake3(resolved_request_url.as_bytes());
+    let is_chat = api_format == ModelApiFormat::OpenAiChatCompletions;
     let snapshot = ModelExecutionSnapshot {
         id: ModelExecutionSnapshotId::new(),
         model_step_id: ModelStepId::new(),
@@ -562,10 +564,8 @@ async fn execute_fixture_with_shape(
         model_name: "fixture-model".to_owned(),
         readable_ref: "Fixture Provider / Fixture Endpoint / fixture-model".to_owned(),
         api_format,
-        chat_output_token_field: matches!(api_format, ModelApiFormat::OpenAiChatCompletions)
-            .then_some(aura_model_domain::ChatOutputTokenField::MaxTokens),
-        chat_instruction_role: matches!(api_format, ModelApiFormat::OpenAiChatCompletions)
-            .then_some(aura_model_domain::ChatInstructionRole::System),
+        chat_output_token_field: is_chat.then_some(ChatOutputTokenField::MaxTokens),
+        chat_instruction_role: is_chat.then_some(ChatInstructionRole::System),
         auth_scheme: EndpointAuthScheme::None,
         base_url: server.origin(),
         resolved_request_url: resolved_request_url.clone(),
@@ -576,6 +576,7 @@ async fn execute_fixture_with_shape(
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions::output_only(512),
         historical_tool_call_wire_bindings: Vec::new(),
         credential_id: None,
@@ -584,6 +585,7 @@ async fn execute_fixture_with_shape(
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: endpoint_fingerprint.clone(),
+        upload_limit_bytes_per_minute: 128 * 1024 * 1024,
         created_at: UtcTimestamp::now(),
     };
     let request_factory = FixtureRequestFactory {
@@ -610,6 +612,7 @@ async fn execute_fixture_with_shape(
             initial_compatibility_overrides: BTreeSet::new(),
             cancellation: &ModelCancellationToken::default(),
             events: &events,
+            retry_observer: None,
         })
         .await
         .expect("fixture transport execution");
@@ -1008,46 +1011,4 @@ data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_part
             panic!("disconnect after a valid event must not be cancelled")
         }
     }
-}
-
-#[tokio::test]
-async fn unsupported_optional_parameter_is_not_removed_retried_or_learned() {
-    let run = execute_fixture_with_shape(
-        vec![ModelProviderScenario::UnsupportedOptionalParameter.response()],
-        1,
-        ModelApiFormat::OpenAiChatCompletions,
-        "/v1/chat/completions",
-        &OpenAiChatCompletionsAdapter,
-        FixtureRequestShape::OptionalStreamOptions,
-    )
-    .await;
-
-    let attempts = match &run.terminal {
-        TransportRunTerminal::Failed { failure, attempts, .. } => {
-            assert_eq!(failure.failure.category, ModelFailureCategory::UnsupportedParameter);
-            assert_eq!(failure.failure.code, "unsupported_parameter");
-            attempts
-        }
-        TransportRunTerminal::Completed { .. } => {
-            panic!("unsupported optional parameter must not be silently removed")
-        }
-        TransportRunTerminal::Cancelled { .. } => {
-            panic!("unsupported optional parameter unexpectedly cancelled")
-        }
-    };
-    assert_eq!(attempts.len(), 1);
-    assert_eq!(attempts[0].attempt_kind, TransportAttemptKind::Initial);
-    assert!(attempts[0].request_evidence.compatibility_removals.is_empty());
-
-    let first_body =
-        serde_json::from_slice::<serde_json::Value>(&run.requests[0].body).expect("first body");
-    assert_eq!(
-        first_body,
-        serde_json::json!({
-            "model": "fixture-model",
-            "stream": true,
-            "stream_options": {"include_usage": true}
-        })
-    );
-    assert!(attempts[0].request_evidence.canonical_body_artifact_id.is_none());
 }

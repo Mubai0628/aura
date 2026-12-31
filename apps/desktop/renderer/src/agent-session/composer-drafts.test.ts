@@ -1,3 +1,4 @@
+import { renderHook, act } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import {
   createLocalConversation,
@@ -5,6 +6,7 @@ import {
   getComposerDraft,
   resetComposerDraftsForTests,
   updateComposerDraft,
+  useNavigationDrafts,
 } from './composer-drafts';
 import { firstMessageTitle, flushPendingTitles, rememberFirstTitle } from './session-titles';
 beforeEach(() => {
@@ -78,4 +80,88 @@ test('a title accepted while another rename is pending is flushed in the same ba
     expected_title: '',
     title: '第二条消息',
   });
+});
+
+test('useNavigationDrafts ignores text/submittedEdit updates and notifies on workspace draft structure changes', () => {
+  let renders = 0;
+  const { result, unmount } = renderHook(() => {
+    renders += 1;
+    return useNavigationDrafts();
+  });
+  try {
+    expect(renders).toBe(1);
+    expect(result.current).toEqual([]);
+
+    // Existing server session draft (no workspaceId): text & submittedEdit must NOT re-render.
+    act(() => {
+      updateComposerDraft('ses_existing', { text: 'hello' });
+      updateComposerDraft('ses_existing', { submittedEdit: 'edit_1' });
+      updateComposerDraft('ses_existing', { text: 'hello world' });
+    });
+    expect(renders).toBe(1);
+
+    // Adding a local conversation draft (with workspaceId) MUST notify.
+    let localId = '';
+    act(() => {
+      localId = createLocalConversation('ws_1');
+    });
+    expect(renders).toBe(2);
+    expect(result.current.map((d) => d.id)).toEqual([localId]);
+
+    // Typing inside the local draft does NOT change nav keys -> no re-render.
+    act(() => {
+      updateComposerDraft(localId, { text: 'typing in new session' });
+    });
+    expect(renders).toBe(2);
+
+    // Binding serverSessionId or changing NewSessionView draft controls MUST notify.
+    act(() => {
+      updateComposerDraft(localId, { serverSessionId: 'ses_new' });
+    });
+    expect(renders).toBe(3);
+    expect(result.current[0]?.serverSessionId).toBe('ses_new');
+
+    act(() => {
+      updateComposerDraft(localId, { modelId: 'mod_1' });
+    });
+    expect(renders).toBe(4);
+    expect(result.current[0]?.modelId).toBe('mod_1');
+
+    act(() => {
+      updateComposerDraft(localId, { permissionMode: 'full_access' });
+    });
+    expect(renders).toBe(5);
+    expect(result.current[0]?.permissionMode).toBe('full_access');
+
+    act(() => {
+      updateComposerDraft(localId, { allowSubagents: true });
+    });
+    expect(renders).toBe(6);
+    expect(result.current[0]?.allowSubagents).toBe(true);
+
+    // Removing the local draft MUST notify.
+    act(() => {
+      updateComposerDraft(localId, { text: '' });
+      discardEmptyConversations();
+      // Remove explicitly since serverSessionId marks it touched.
+    });
+    expect(renders).toBe(6);
+
+    // blankDraft without workspaceId: modelId MUST notify, text MUST NOT notify.
+    act(() => {
+      updateComposerDraft('draft_empty_ws', { text: 'hello blank' });
+    });
+    const afterBlankText = renders;
+    expect(afterBlankText).toBe(7); // initial draft_empty_ws row enters navKey
+    act(() => {
+      updateComposerDraft('draft_empty_ws', { text: 'hello blank again' });
+    });
+    expect(renders).toBe(afterBlankText);
+    act(() => {
+      updateComposerDraft('draft_empty_ws', { modelId: 'mod_blank' });
+    });
+    expect(renders).toBe(afterBlankText + 1);
+  } finally {
+    unmount();
+  }
 });

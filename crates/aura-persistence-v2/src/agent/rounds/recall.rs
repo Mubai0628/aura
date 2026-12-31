@@ -62,9 +62,22 @@ pub fn recall_user_sources(
     let rounds = super::context_index::recent(db, session, MAX_ROUNDS, None, 4096)?;
     let latest = QueryTerms::new(latest_input.unwrap_or_default()).with_synonyms();
     let mut found = Vec::new();
+    // A new output name can displace the user's terms from the bounded
+    // contextual query. Match the original words first in that case. The
+    // contextual fallback still finds task files in this same database pass.
+    let clipped = !query.includes_words_of(&latest);
     let mut consider =
-        |terms: &QueryTerms, entry, at, text: &str, version: Option<&ContentHash>| {
-            if let Some(hit) = terms.passage("", text, 420) {
+        |recent_opening: bool, entry, at, text: &str, version: Option<&ContentHash>| {
+            let direct = if recent_opening || clipped {
+                latest.passage("", text, 420).map(|hit| (&latest, hit))
+            } else {
+                None
+            };
+            let evidence = match direct {
+                None if !recent_opening => query.passage("", text, 420).map(|hit| (&query, hit)),
+                other => other,
+            };
+            if let Some((terms, hit)) = evidence {
                 found.push((
                     hit.score,
                     RecallHistoryHit {
@@ -85,7 +98,7 @@ pub fn recall_user_sources(
         let round = &head.round;
         // Opening messages can be searched even after the detailed scan has reached its budget.
         consider(
-            if age < query_rounds { &latest } else { &query },
+            age < query_rounds,
             format!("T{}.1", round.number),
             round.sent_at,
             &round.first_message,
@@ -98,7 +111,7 @@ pub fn recall_user_sources(
         {
             for entry in entries::of(&rows) {
                 if entry.number > 1 && entry.kind == HistoryEntryKind::UserMessage {
-                    consider(&query, entry.id(round.number), entry.at, &entry.text, None);
+                    consider(false, entry.id(round.number), entry.at, &entry.text, None);
                 }
             }
         }

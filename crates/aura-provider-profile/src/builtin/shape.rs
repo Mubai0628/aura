@@ -142,15 +142,14 @@ fn plain(
 }
 
 /// OpenAI's prompt cache sends the requests that share a key to the same cache, so the steps of
-/// one conversation, each the one before with more appended, find what the one before left. It
-/// kept a turn's steps only as far as the instructions while a few hundred tokens or more followed
-/// the conversation, and as far as the last step once nothing did; the task's state changes rarely
-/// within a turn, so it goes first.
+/// one conversation, each the one before with more appended, find what the one before left.
+/// All protocols keep the single latest task state at the conversation tail so prefix history
+/// stays cache-warm across task-state updates.
 pub(super) fn openai_prompt_cache() -> RequestRules {
     RequestRules {
         routing_key: Some(RoutingKey::PromptPrefixField { name: "prompt_cache_key".to_owned() }),
         aura_user_agent: false,
-        state_before_conversation: true,
+        state_before_conversation: false,
         cache_breakpoints: false,
         store_off: false,
         encrypted_reasoning: false,

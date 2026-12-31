@@ -1,16 +1,13 @@
 //! Taking and settling the command claims of the requests on a connection. The ledger the
 //! claims are taken from is `aura_core_base::command_claims`.
-use std::collections::BTreeMap;
-
 use anyhow::Result;
-use aura_domain_common::{CommandInvocationId, CorrelationId, ErrorCategory, ErrorCode};
 use aura_ipc::{AsyncPriorityQueue, JsonRpcRequest, JsonRpcResponse, QueuePriority};
-use aura_runtime_contract::{IpcErrorEnvelope, IpcRequestTerminal};
 
 #[cfg(test)]
 pub(crate) use aura_core_base::command_claims::MAX_COMMAND_OUTCOMES;
 pub(crate) use aura_core_base::command_claims::{
     CommandClaim, CommandFlights, CommandInvocationRefusal, CommandOutcomeLedger,
+    command_invocation_refusal, dispatch_error, missing_id_error, paused_error,
 };
 
 use crate::{RuntimeState, try_send_json};
@@ -76,15 +73,7 @@ pub(crate) async fn reserve_command_invocation(
         return Ok(CommandReservation::Granted(None));
     }
     let Some(command_invocation_id) = request.command_invocation_id else {
-        let error = IpcErrorEnvelope {
-            code: ErrorCode::new("ipc.command_invocation_id_required")?,
-            category: ErrorCategory::Validation,
-            message: "这次请求缺少操作编号，Aura Core 没有执行它；请重试。".to_owned(),
-            retryable: false,
-            correlation_id: request.id,
-            terminal: IpcRequestTerminal::Failed,
-            details: BTreeMap::new(),
-        };
+        let error = missing_id_error(request.id)?;
         // Non-blocking like every other reader-side answer: a full partition
         // must end the connection, not park the reader.
         try_send_json(queue, QueuePriority::P0, &JsonRpcResponse::failure(request.id, error))?;
@@ -122,97 +111,4 @@ pub(crate) async fn reserve_command_invocation(
 pub(crate) fn needs_command_claim(method_name: &str) -> bool {
     aura_ipc::routes::records_command_outcome(method_name)
         && !p07_commands::ToolMutationControlServiceV1::handles_main_command(method_name)
-}
-
-/// The refusal for a CommandInvocationId that cannot be used again.
-///
-/// Only two codes exist for this, and their meanings are frozen: an id that is
-/// still executing is ipc.command_invocation_in_flight (Conflict), and an id
-/// whose attempt is over is ipc.command_invocation_already_completed
-/// (Conflict). The message distinguishes a recorded outcome from one that is
-/// unknown, so the caller knows whether to query a result or treat the effect as
-/// undetermined — without inventing a third code.
-pub(crate) fn command_invocation_refusal(
-    request_id: CorrelationId,
-    command_invocation_id: CommandInvocationId,
-    refusal: CommandInvocationRefusal,
-) -> Result<IpcErrorEnvelope> {
-    let mut details = BTreeMap::new();
-    details
-        .insert("command_invocation_id".to_owned(), serde_json::to_value(command_invocation_id)?);
-    let (code, message) = match refusal {
-        CommandInvocationRefusal::InFlight => {
-            ("ipc.command_invocation_in_flight", "这项操作正在执行，不会再开始一次；请等它的结果。")
-        }
-        CommandInvocationRefusal::Settled => (
-            "ipc.command_invocation_already_completed",
-            "这项操作已经完成过，不会重复执行；请刷新查看结果。",
-        ),
-        CommandInvocationRefusal::Unknown => (
-            "ipc.command_invocation_already_completed",
-            "这项操作已经尝试过，但结果没有记录下来，是否生效未知；请先刷新核对当前状态，\
-             不要另起一次同样的操作。",
-        ),
-    };
-    Ok(IpcErrorEnvelope {
-        code: ErrorCode::new(code)?,
-        category: ErrorCategory::Conflict,
-        message: message.to_owned(),
-        retryable: false,
-        correlation_id: request_id,
-        terminal: IpcRequestTerminal::Failed,
-        details,
-    })
-}
-
-/// The refusal for a request that reached the handler carrying no valid claim.
-///
-/// This is an internal invariant, not a client-facing state: every execution path
-/// takes its claim through [`reserve_command_invocation`], so a request without
-/// one did not come through the runtime's own dispatch.
-pub(crate) fn missing_claim_error(request_id: CorrelationId) -> Result<IpcErrorEnvelope> {
-    Ok(IpcErrorEnvelope {
-        code: ErrorCode::new("internal.unexpected")?,
-        category: ErrorCategory::Internal,
-        message: "This command reached its handler without the claim that authorises it; it was \
-                  not executed."
-            .to_owned(),
-        retryable: false,
-        correlation_id: request_id,
-        terminal: IpcRequestTerminal::Failed,
-        details: BTreeMap::new(),
-    })
-}
-
-/// Why the handler refused a command, if it did.
-pub(crate) enum ClaimVerdict {
-    /// The request owns the live claim: it may execute.
-    Owned,
-    /// The id is executing for another request, or already finished.
-    Refused(CommandInvocationRefusal),
-    /// No valid claim was presented and nothing is in flight for the id.
-    Missing,
-}
-
-/// Decide whether `request` may execute, given the credential it arrived with.
-///
-/// `Some(claim)` must be the live claim for exactly this request and id; every
-/// other case falls back to the ledger's own answer, so a borrowed, stale,
-/// invented or absent credential can never authorise an execution.
-#[must_use]
-pub(crate) fn claim_verdict(
-    ledger: &CommandOutcomeLedger,
-    request_id: CorrelationId,
-    command_invocation_id: CommandInvocationId,
-    presented: Option<&CommandClaim>,
-) -> ClaimVerdict {
-    if presented
-        .is_some_and(|claim| claim.covers(request_id, command_invocation_id) && ledger.owns(claim))
-    {
-        return ClaimVerdict::Owned;
-    }
-    match ledger.refusal_for(command_invocation_id) {
-        Some(refusal) => ClaimVerdict::Refused(refusal),
-        None => ClaimVerdict::Missing,
-    }
 }

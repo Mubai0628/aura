@@ -90,6 +90,7 @@ fn one(value: Value) -> Result<Message, JsonRpcError> {
 
 /// One message, or the messages of a batch (older servers may still send one).
 pub fn parse_messages(bytes: &[u8]) -> Result<Vec<Message>, JsonRpcError> {
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     let value: Value =
         serde_json::from_slice(bytes).map_err(|error| JsonRpcError::Json(error.to_string()))?;
     match value {

@@ -88,6 +88,37 @@ fn oversized_or_non_json_output_is_a_failure() {
 }
 
 #[test]
+fn bom_and_edge_cases_for_block_and_model_parameters_are_validated() {
+    let bom = "\u{feff}{\"decision\":\"block\",\"reason\":\"禁止写入敏感文件\"}";
+    assert_eq!(
+        parse_result(HookEvent::ToolBeforeCall, bom.as_bytes()),
+        Ok(HookDecision::Block { reason: "禁止写入敏感文件".into() })
+    );
+    assert!(parse(HookEvent::ToolBeforeCall, json!({"decision":"block","reason":"   "})).is_err());
+    assert!(
+        parse(
+            HookEvent::ModelBeforeCall,
+            json!({"decision":"transform","parameters":{"top_p":1.5}})
+        )
+        .is_err()
+    );
+    assert!(
+        parse(
+            HookEvent::ModelBeforeCall,
+            json!({"decision":"transform","parameters":{"max_output_tokens":0}})
+        )
+        .is_err()
+    );
+    assert!(
+        parse(
+            HookEvent::ModelBeforeCall,
+            json!({"decision":"transform","parameters":{"temperature":0.5,"max_output_tokens":512}})
+        )
+        .is_ok()
+    );
+}
+
+#[test]
 fn only_pre_events_stop_the_action_that_follows() {
     let blocking = HookEvent::ALL.into_iter().filter(|e| e.blocks_action()).collect::<Vec<_>>();
     assert_eq!(

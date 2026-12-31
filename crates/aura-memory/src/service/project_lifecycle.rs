@@ -49,8 +49,10 @@ impl MemoryService {
                 memory.upgrade().is_some_and(|memory| memory.resume_one_project())
             });
             let memory = Arc::downgrade(self);
-            engine.set_canvas_worker(move || {
-                memory.upgrade().is_some_and(|memory| memory.advance_canvas().unwrap_or(false))
+            engine.set_canvas_worker(move |budget| {
+                memory
+                    .upgrade()
+                    .is_some_and(|memory| memory.advance_canvas_batch(budget).unwrap_or(false))
             });
         }
     }

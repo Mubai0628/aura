@@ -90,6 +90,10 @@ impl PackageServices {
     pub fn shutdown(&self) {
         self.owner.shutdown();
     }
+
+    pub fn has_active_run(&self) -> Result<bool> {
+        self.owner.active_count().map(|count| count != 0)
+    }
 }
 
 /// A fixed-length random identity for one preparation. It names a held object and

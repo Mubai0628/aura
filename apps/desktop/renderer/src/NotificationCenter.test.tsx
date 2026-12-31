@@ -15,7 +15,7 @@ function NotificationHarness({
   action?: NotificationAction;
   tone?: NotificationTone;
 }) {
-  const { dismiss, items, publish, withdraw } = useNotificationCenter();
+  const { dismiss, items, publish, withdraw, withdrawWhere } = useNotificationCenter();
 
   return (
     <>
@@ -35,6 +35,23 @@ function NotificationHarness({
       </button>
       <button onClick={() => withdraw('test-')} type="button">
         状态恢复
+      </button>
+      <button onClick={() => withdrawWhere((item) => item.tone === 'warning')} type="button">
+        撤回警告
+      </button>
+      <button
+        onClick={() => {
+          withdraw('test-');
+          publish({
+            dedupeKey: 'test-notice',
+            message: '替换后的消息正文',
+            title: '替换消息',
+            tone: 'info',
+          });
+        }}
+        type="button"
+      >
+        同步替换
       </button>
       <NotificationViewport items={items} onDismiss={dismiss} />
     </>
@@ -85,7 +102,17 @@ describe('NotificationCenter', () => {
     fireEvent.click(screen.getByRole('button', { name: '发布消息' }));
     act(() => vi.advanceTimersByTime(60_000));
     const notice = screen.getByRole('status');
-    fireEvent.click(within(notice).getByRole('button', { name: '重试' }));
+    const actionButton = within(notice).getByRole('button', { name: '重试' });
+    const closeButton = within(notice).getByRole('button', { name: '关闭消息' });
+    const controls = notice.querySelector('.notification-controls');
+    const copy = notice.querySelector('.notification-copy');
+    expect(controls).toBeTruthy();
+    expect(controls?.contains(actionButton)).toBe(true);
+    expect(controls?.contains(closeButton)).toBe(true);
+    expect(copy?.contains(actionButton)).toBe(false);
+    expect(copy?.querySelector('strong')?.textContent).toBe('测试消息');
+    expect(copy?.querySelector('p')?.textContent).toBe('测试消息正文');
+    fireEvent.click(actionButton);
 
     expect(run).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('status')).toBeNull();
@@ -115,5 +142,29 @@ describe('NotificationCenter', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '发布消息' }));
     expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  test('withdrawWhere removes only matching notices and clears their dedupe keys', () => {
+    render(<NotificationHarness tone="warning" />);
+
+    fireEvent.click(screen.getByRole('button', { name: '发布消息' }));
+    expect(screen.getByRole('status').textContent).toContain('测试消息正文');
+
+    fireEvent.click(screen.getByRole('button', { name: '撤回警告' }));
+    expect(screen.queryByRole('status')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '发布消息' }));
+    expect(screen.getByRole('status').textContent).toContain('测试消息正文');
+  });
+
+  test('allows synchronous withdraw followed by publish with the same dedupeKey', () => {
+    render(<NotificationHarness tone="warning" />);
+
+    fireEvent.click(screen.getByRole('button', { name: '发布消息' }));
+    expect(screen.getByRole('status').textContent).toContain('测试消息正文');
+
+    fireEvent.click(screen.getByRole('button', { name: '同步替换' }));
+    expect(screen.getByRole('status').textContent).toContain('替换后的消息正文');
+    expect(screen.queryByText('测试消息正文')).toBeNull();
   });
 });

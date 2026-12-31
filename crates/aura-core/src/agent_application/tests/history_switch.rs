@@ -158,7 +158,7 @@ async fn switching_image_support_preserves_text_and_reprojects_the_image_on_retu
             "historical_snapshot_max_tokens":1024
         })).await;
     }
-    let image = "iVBORw0KGgoAAAAN";
+    let image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     let started: AgentRunProjection = serde_json::from_value(crate::r03_tests::success(
         &runtime, "agent.start", json!({
             "session_id":session,"model_profile_id":first,"text":"IMAGE-TEXT-FACT",

@@ -4,9 +4,10 @@ use std::{
 };
 
 use aura_context_domain::{
-    CONTEXT_BUDGET_POLICY_V1, ContextBudgetError, ContextBudgetSnapshot, ContextItemEstimate,
-    PROVIDER_MEASURED_ESTIMATOR_ID, TokenEstimateExactness, TokenEstimatorIdentity,
-    UTF8_BYTE_UPPER_BOUND_ESTIMATOR_ID, request_input_budget_v1, utf8_byte_upper_bound,
+    CHARACTER_CLASS_ESTIMATOR_ID, CONTEXT_BUDGET_POLICY_V1, ContextBudgetError,
+    ContextBudgetSnapshot, ContextItemEstimate, PROVIDER_MEASURED_ESTIMATOR_ID,
+    TokenEstimateExactness, TokenEstimatorIdentity, UTF8_BYTE_UPPER_BOUND_ESTIMATOR_ID,
+    request_input_budget_for_threshold, request_input_budget_v1, utf8_byte_upper_bound,
 };
 
 use crate::MeasuredRequest;
@@ -190,6 +191,30 @@ impl ContextEstimatorRegistry {
         native_attachments: &[NativeAttachmentBudgetItem],
         measured: Option<&MeasuredRequest>,
     ) -> Result<ContextBudgetSnapshot, ContextBudgetError> {
+        self.estimate_budget_with_threshold(
+            model,
+            runtime_effective_window_tokens,
+            effective_max_output_tokens,
+            None,
+            text_items,
+            native_attachments,
+            measured,
+        )
+    }
+
+    /// Estimates the request budget; when `compaction_threshold_percent` is provided, the input
+    /// budget is set directly to that percentage of the effective window (defaulting to 85%).
+    #[allow(clippy::too_many_arguments)]
+    pub fn estimate_budget_with_threshold(
+        &self,
+        model: &ModelEstimatorKey,
+        runtime_effective_window_tokens: u64,
+        effective_max_output_tokens: u64,
+        compaction_threshold_percent: Option<u8>,
+        text_items: &[CanonicalTextBudgetItem],
+        native_attachments: &[NativeAttachmentBudgetItem],
+        measured: Option<&MeasuredRequest>,
+    ) -> Result<ContextBudgetSnapshot, ContextBudgetError> {
         validate_ordinals(text_items, native_attachments)?;
         let exact = self.exact_text.get(model);
         let mut item_estimates = Vec::with_capacity(text_items.len() + native_attachments.len());
@@ -287,8 +312,13 @@ impl ContextEstimatorRegistry {
         }
         item_estimates.sort_by_key(|item| item.ordinal);
 
-        let (safety_reserve_tokens, request_input_budget_tokens) =
-            request_input_budget_v1(runtime_effective_window_tokens, effective_max_output_tokens)?;
+        let (safety_reserve_tokens, request_input_budget_tokens) = if let Some(threshold_percent) =
+            compaction_threshold_percent
+        {
+            request_input_budget_for_threshold(runtime_effective_window_tokens, threshold_percent)?
+        } else {
+            request_input_budget_v1(runtime_effective_window_tokens, effective_max_output_tokens)?
+        };
         Ok(ContextBudgetSnapshot {
             policy: CONTEXT_BUDGET_POLICY_V1.to_owned(),
             runtime_effective_window_tokens,
@@ -322,6 +352,44 @@ fn validate_ordinals(
 
 fn canonical_media_type(value: &str) -> String {
     value.trim().to_ascii_lowercase()
+}
+
+/// Returns `(tokens, bytes)` for text items in `budget`, excluding binary attachments and opaque
+/// provider-history blocks whose byte lengths do not reflect text tokenization density.
+///
+/// Falls back to `(1, 1)` when no text estimates are present or when text tokens already meet or
+/// exceed text bytes.
+#[must_use]
+pub fn text_token_rate(
+    budget: &ContextBudgetSnapshot,
+    attachments: &[ModelAttachmentSnapshot],
+) -> (u64, u64) {
+    let mut tokens = 0_u64;
+    let mut bytes = 0_u64;
+    for item in &budget.item_estimates {
+        let id = item.estimator.estimator_id.as_str();
+        if id == IMAGE_UPPER_BOUND_ESTIMATOR_ID || id == NATIVE_REASONING_ESTIMATOR_ID {
+            continue;
+        }
+        let is_builtin_text = matches!(
+            id,
+            REFERENCE_BPE_ESTIMATOR_ID
+                | PROVIDER_MEASURED_ESTIMATOR_ID
+                | CHARACTER_CLASS_ESTIMATOR_ID
+                | UTF8_BYTE_UPPER_BOUND_ESTIMATOR_ID
+        );
+        if !is_builtin_text
+            && attachments.iter().any(|attachment| {
+                attachment.content_hash == item.content_hash
+                    && attachment.byte_length == item.byte_length
+            })
+        {
+            continue;
+        }
+        tokens = tokens.saturating_add(item.estimated_tokens);
+        bytes = bytes.saturating_add(item.byte_length);
+    }
+    if tokens == 0 || bytes == 0 || tokens >= bytes { (1, 1) } else { (tokens, bytes) }
 }
 
 #[cfg(test)]
@@ -486,5 +554,80 @@ mod tests {
             registry.build_budget(&model, 32_768, 1_024, &[], &[attachment(1)]).expect("budget");
         assert_eq!(budget.estimated_input_tokens, 97);
         assert_eq!(budget.item_estimates[0].estimator.estimator_id, "fixture_media_exact");
+    }
+
+    #[test]
+    fn text_token_rate_excludes_binary_attachments_and_opaque_reasoning() {
+        let mut registry = ContextEstimatorRegistry::default();
+        let model = ModelEstimatorKey {
+            provider_id: aura_domain_common::ProviderId::new(),
+            provider_model_name: "vision-model".to_owned(),
+        };
+        registry
+            .register_native_media(
+                MediaEstimatorKey { model: model.clone(), media_type: "image/webp".to_owned() },
+                Arc::new(Native),
+            )
+            .expect("register media estimator");
+        let text = "hello world ".repeat(1_000);
+        let custom_att = ModelAttachmentSnapshot {
+            source_event_id: EventId::new(),
+            artifact_id: ArtifactId::new(),
+            file_reference_id: None,
+            display_name: "photo.webp".to_owned(),
+            media_type: "image/webp".to_owned(),
+            byte_length: 2_000_000,
+            content_hash: ContentHash::sha256(b"custom-webp"),
+        };
+        let default_att = ModelAttachmentSnapshot {
+            source_event_id: EventId::new(),
+            artifact_id: ArtifactId::new(),
+            file_reference_id: None,
+            display_name: "frame.png".to_owned(),
+            media_type: "image/png".to_owned(),
+            byte_length: 5_000_000,
+            content_hash: ContentHash::sha256(b"default-png"),
+        };
+        let budget = registry
+            .estimate_budget(
+                &model,
+                200_000,
+                8_192,
+                &[
+                    CanonicalTextBudgetItem {
+                        ordinal: 1,
+                        content_hash: ContentHash::sha256(text.as_bytes()),
+                        canonical_text: text.clone(),
+                        kind: BudgetTextKind::Text,
+                    },
+                    CanonicalTextBudgetItem {
+                        ordinal: 2,
+                        content_hash: ContentHash::sha256(b"opaque-blob"),
+                        canonical_text: "opaque-blob".to_owned(),
+                        kind: BudgetTextKind::ProviderHistory { tokens: 500 },
+                    },
+                ],
+                &[
+                    NativeAttachmentBudgetItem { ordinal: 3, attachment: custom_att.clone() },
+                    NativeAttachmentBudgetItem { ordinal: 4, attachment: default_att.clone() },
+                ],
+            )
+            .expect("budget");
+        let (rate_tokens, rate_bytes) =
+            text_token_rate(&budget, &[custom_att.clone(), default_att]);
+        assert_eq!(rate_bytes, text.len() as u64);
+        assert_eq!(rate_tokens, reference_text_tokens(&text));
+
+        // Without text estimates, fall back cleanly to 1:1.
+        let image_only = registry
+            .estimate_budget(
+                &model,
+                200_000,
+                8_192,
+                &[],
+                &[NativeAttachmentBudgetItem { ordinal: 1, attachment: custom_att.clone() }],
+            )
+            .expect("image-only budget");
+        assert_eq!(text_token_rate(&image_only, &[custom_att]), (1, 1));
     }
 }

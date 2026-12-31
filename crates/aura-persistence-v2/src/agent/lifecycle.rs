@@ -26,6 +26,18 @@ pub fn start_for(
     bundle: PromptBundleSnapshotId,
     purpose: AgentTaskPurpose,
 ) -> StoreResult<TurnTask> {
+    start_bound(tx, user, mode, goal_budget, bundle, purpose, None)
+}
+
+pub(super) fn start_bound(
+    tx: &Transaction<'_>,
+    user: &OriginalUserMessage,
+    mode: AgentTaskMode,
+    goal_budget: Option<GoalBudget>,
+    bundle: PromptBundleSnapshotId,
+    purpose: AgentTaskPurpose,
+    resumed: Option<&TurnTask>,
+) -> StoreResult<TurnTask> {
     if purpose.is_command() && (mode != AgentTaskMode::Normal || goal_budget.is_some()) {
         return Err(Error::Conflict);
     }
@@ -52,7 +64,9 @@ pub fn start_for(
     )?;
     let frozen: aura_context_domain::PromptBundleSnapshot = serde_json::from_str(&bundle_raw)?;
     frozen.validate_contract_shape().map_err(|_| Error::Conflict)?;
-    let (mode, goal_budget, inherited) = if purpose.is_command() {
+    let (mode, goal_budget, inherited) = if let Some(source) = resumed {
+        super::resumption::bind_mode(tx, source, frozen.turn_task_id, user.at)?
+    } else if purpose.is_command() {
         (AgentTaskMode::Normal, None, None)
     } else {
         super::mode::bind_start(
@@ -77,7 +91,9 @@ pub fn start_for(
             lineage::save(tx, &old, &next)?;
         }
     }
-    session::add_user_message(tx, user)?;
+    if resumed.is_none() {
+        session::add_user_message(tx, user)?;
+    }
     let turn = TurnTask {
         turn_task_id: frozen.turn_task_id,
         session_id: user.session_id,
@@ -107,11 +123,17 @@ pub fn start_for(
     let mut next = previous.clone();
     next.active_turn = Some(turn.turn_task_id);
     next.active_lineage = None;
-    lineage::insert(
-        tx,
-        &TaskLineage::from_root(turn.lineage_id, user, turn.turn_task_id)
-            .map_err(|_| Error::Conflict)?,
-    )?;
+    let mut current = TaskLineage::from_root(turn.lineage_id, user, turn.turn_task_id)
+        .map_err(|_| Error::Conflict)?;
+    if let Some(source) = resumed {
+        super::resumption::derive(tx, source, &mut current)?;
+    } else {
+        lineage::insert(tx, &current)?;
+    }
+    lineage::retire_legacy_superseded_continuations(tx, &mut next, user.at)?;
+    if resumed.is_some() {
+        lineage::retire_same_root_ancestors(tx, &mut next, &current, user.at)?;
+    }
     next.active_lineage = Some(turn.lineage_id);
     next.open_lineages.push(turn.lineage_id);
     next.revision = Revision::new(previous.revision.value().checked_add(1).ok_or(Error::Conflict)?);
@@ -173,12 +195,14 @@ pub fn prepare_step(
             }
         }
         AgentContinuation::ToolBatch { tool_batch_id, history_group_hash } => {
-            let histories = crate::context::history(tx, turn.session_id)?;
-            if !histories.iter().any(|h| {
-                h.agent_run_id == run_id
-                    && h.tool_batch_id == *tool_batch_id
-                    && h.group_ref().is_ok_and(|r| r.group_hash == *history_group_hash)
-            }) {
+            let matches =
+                crate::context::history_by_tool_batch(tx, turn.session_id, *tool_batch_id)?
+                    .is_some_and(|h| {
+                        h.agent_run_id == run_id
+                            && h.tool_batch_id == *tool_batch_id
+                            && h.group_ref().is_ok_and(|r| r.group_hash == *history_group_hash)
+                    });
+            if !matches {
                 return Err(Error::Conflict);
             }
         }
@@ -214,6 +238,22 @@ pub fn prepare_step(
                 return Err(Error::Conflict);
             }
         }
+    }
+    if let Some(existing) = super::model_context::steps(tx, run_id)?
+        .into_iter()
+        .last()
+        .filter(|s| s.ordinal == run.next_model_ordinal)
+    {
+        if existing.state != ModelStepState::Preparing || existing.continuation != continuation {
+            return Err(Error::Conflict);
+        }
+        if turn.state != TurnTaskState::Running {
+            let mut next = turn.clone();
+            next.transition(turn.revision, TurnTaskState::Running, at)
+                .map_err(|_| Error::Conflict)?;
+            turns::save(tx, &turn, &next)?;
+        }
+        return Ok(existing);
     }
     let step = ModelStep {
         model_step_id: ModelStepId::new(),

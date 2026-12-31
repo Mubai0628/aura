@@ -175,3 +175,140 @@ async fn any_step_write_that_outlives_its_wait_is_followed_and_the_turn_goes_on(
         wait(&runtime, &request, |p| matches!(p.turn.state, TurnTaskState::Completed { .. })).await;
     assert!(matches!(ended.turn.state, TurnTaskState::Completed { .. }), "{:?}", ended.turn.state);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_late_prepare_step_write_reuses_preparing_step_without_conflict() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Text).await;
+    let (runtime, session, model) = prepare(&host, &provider).await;
+    let agent = agent(&runtime);
+    runtime.sync.set_budget(Duration::from_millis(1_000));
+    let hold = agent.store().arm_hold("agent.context.prepare_step", 60_000);
+    let start = super::start(&runtime, session, model, AgentTaskMode::Normal).await;
+    let request =
+        AgentRunRequest { session_id: start.turn.session_id, agent_run_id: start.run.agent_run_id };
+    assert!(until(Duration::from_secs(30), || hold.was_reached()).await, "prepare_step was held");
+    assert!(
+        until(Duration::from_secs(15), || agent.store().counters().unknown > 0).await,
+        "caller wait ended before prepare_step committed"
+    );
+    hold.release_all();
+    let ended =
+        wait(&runtime, &request, |p| matches!(p.turn.state, TurnTaskState::Completed { .. })).await;
+    assert!(matches!(ended.turn.state, TurnTaskState::Completed { .. }), "{:?}", ended.turn.state);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_late_context_commit_write_proceeds_to_model_without_unexpected_state() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Text).await;
+    let (runtime, session, model) = prepare(&host, &provider).await;
+    let agent = agent(&runtime);
+    runtime.sync.set_budget(Duration::from_millis(1_000));
+    let hold = agent.store().arm_hold("agent.context.commit", 60_000);
+    let start = super::start(&runtime, session, model, AgentTaskMode::Normal).await;
+    let request =
+        AgentRunRequest { session_id: start.turn.session_id, agent_run_id: start.run.agent_run_id };
+    assert!(until(Duration::from_secs(30), || hold.was_reached()).await, "commit was held");
+    assert!(
+        until(Duration::from_secs(15), || agent.store().counters().unknown > 0).await,
+        "caller wait ended before context commit settled"
+    );
+    hold.release_all();
+    let ended =
+        wait(&runtime, &request, |p| matches!(p.turn.state, TurnTaskState::Completed { .. })).await;
+    assert!(matches!(ended.turn.state, TurnTaskState::Completed { .. }), "{:?}", ended.turn.state);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_late_stream_event_write_is_followed_without_interrupting_streaming() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Text).await;
+    let (runtime, session, model) = prepare(&host, &provider).await;
+    let agent = agent(&runtime);
+    runtime.sync.set_budget(Duration::from_millis(1_000));
+    let hold = agent.store().arm_hold("agent.provider.stream_event", 60_000);
+    let start = super::start(&runtime, session, model, AgentTaskMode::Normal).await;
+    let request =
+        AgentRunRequest { session_id: start.turn.session_id, agent_run_id: start.run.agent_run_id };
+    assert!(until(Duration::from_secs(30), || hold.was_reached()).await, "stream_event was held");
+    assert!(
+        until(Duration::from_secs(15), || agent.store().counters().unknown > 0).await,
+        "caller wait ended before stream_event committed"
+    );
+    hold.release_all();
+    let ended =
+        wait(&runtime, &request, |p| matches!(p.turn.state, TurnTaskState::Completed { .. })).await;
+    assert!(matches!(ended.turn.state, TurnTaskState::Completed { .. }), "{:?}", ended.turn.state);
+    assert!(
+        agent.store().counters().reads_on_reader > 0,
+        "read-only context steps executed on reader pool"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_reader_queries_do_not_block_writer_during_parallel_turns() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Text).await;
+    let (runtime, session_a, model) = prepare(&host, &provider).await;
+    let agent = agent(&runtime);
+    let workspace_id = {
+        let crate::StartupMode::Ready(services) = &runtime.startup_mode else { unreachable!() };
+        services
+            .persistence
+            .workspace_session_projection()
+            .expect("projection")
+            .sessions
+            .into_iter()
+            .find(|s| s.session_id == session_a)
+            .expect("session_a in projection")
+            .workspace_id
+    };
+    let session_b = create_session(&runtime, workspace_id, PermissionMode::ReadOnly).await;
+    crate::r03_tests::success(
+        &runtime,
+        "models.session.set_binding",
+        json!({"expected_revision":"0","session_id":session_b,"model_profile_id":model}),
+    )
+    .await;
+    let reads_before = agent.store().counters().reads_on_reader;
+    let hold = agent.store().arm_hold("agent.provider.stream_event", 60_000);
+    let (start_a, start_b) = tokio::join!(
+        super::start(&runtime, session_a, model, AgentTaskMode::Normal),
+        super::start(&runtime, session_b, model, AgentTaskMode::Normal),
+    );
+    assert!(until(Duration::from_secs(30), || hold.was_reached()).await, "first stream held");
+    // While session_a's stream write is held, status and reader-pool queries stay responsive.
+    let req_a = AgentRunRequest {
+        session_id: start_a.turn.session_id,
+        agent_run_id: start_a.run.agent_run_id,
+    };
+    let req_b = AgentRunRequest {
+        session_id: start_b.turn.session_id,
+        agent_run_id: start_b.run.agent_run_id,
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(5), agent.status(&req_a))
+        .await
+        .expect("status read responsive while write held")
+        .expect("status ok");
+    let _ = tokio::time::timeout(Duration::from_secs(5), agent.status(&req_b))
+        .await
+        .expect("second status read responsive while write held")
+        .expect("status ok");
+    hold.release_all();
+    let (done_a, done_b) = tokio::join!(
+        wait(&runtime, &req_a, |p| matches!(p.turn.state, TurnTaskState::Completed { .. })),
+        wait(&runtime, &req_b, |p| matches!(p.turn.state, TurnTaskState::Completed { .. })),
+    );
+    assert!(
+        matches!(done_a.turn.state, TurnTaskState::Completed { .. }),
+        "{:?}",
+        done_a.turn.state
+    );
+    assert!(
+        matches!(done_b.turn.state, TurnTaskState::Completed { .. }),
+        "{:?}",
+        done_b.turn.state
+    );
+    assert!(agent.store().counters().reads_on_reader > reads_before);
+}

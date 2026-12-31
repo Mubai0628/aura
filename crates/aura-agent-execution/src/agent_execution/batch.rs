@@ -3,7 +3,7 @@
 use super::*;
 use aura_execution_orchestrator::{BatchProgress, DispatchUnit, UnitReadiness};
 use aura_persistence_v2::{agent::history, tool};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use tokio::sync::watch;
 
 pub enum BatchOutcome {
@@ -108,6 +108,16 @@ impl AgentExecution {
             .await?
         };
         let mut progress = BatchProgress::new(admitted.planned.execution_plan.clone(), &committed)?;
+        let committed_ids: BTreeSet<ToolCallId> =
+            committed.iter().map(|result| result.tool_call_id).collect();
+        let mut pending_image_evictors: BTreeSet<ToolCallId> = admitted
+            .calls
+            .iter()
+            .filter(|(call_id, call)| {
+                !committed_ids.contains(call_id) && fs_read_declares_replace_images(call)
+            })
+            .map(|(call_id, _)| *call_id)
+            .collect();
         let mut running = tokio::task::JoinSet::new();
         let (cancel_sender, cancel) = watch::channel(*external_cancel.borrow());
         let bridge = cancel_sender.clone();
@@ -131,29 +141,38 @@ impl AgentExecution {
                     // The watch borrow is copied out first: a `watch::Ref` held across the awaits
                     // below would make this whole run task non-`Send`.
                     let cancelled_now = *cancel.borrow();
+                    let mut ready_units = Vec::new();
                     for ready in progress.ready(cancelled_now) {
                         match ready {
                             UnitReadiness::Rejected { unit, reason } => {
                                 let results = self
                                     .refuse_unit_async(Arc::clone(&admitted), unit.clone(), reason)
                                     .await?;
+                                for call_id in &unit.calls {
+                                    pending_image_evictors.remove(call_id);
+                                }
                                 progress.committed(&unit, &results)?;
                             }
-                            UnitReadiness::Ready(unit) => {
-                                progress.start(&unit)?;
-                                let service = self.clone();
-                                let batch = admitted.clone();
-                                let commands = commands.clone();
-                                let cancelled = cancel.clone();
-                                let worker_unit = unit.clone();
-                                let worker = running.spawn(async move {
-                                    service
-                                        .execute_unit(batch, worker_unit, commands, cancelled)
-                                        .await
-                                });
-                                workers.insert(worker.id(), unit);
-                            }
+                            UnitReadiness::Ready(unit) => ready_units.push(unit),
                         }
+                    }
+                    let launch_units = select_ready_units(
+                        ready_units,
+                        !pending_image_evictors.is_empty(),
+                        !running.is_empty(),
+                        |unit| is_non_evicting_fs_read_unit(unit, &admitted.calls),
+                    );
+                    for unit in launch_units {
+                        progress.start(&unit)?;
+                        let service = self.clone();
+                        let batch = admitted.clone();
+                        let commands = commands.clone();
+                        let cancelled = cancel.clone();
+                        let worker_unit = unit.clone();
+                        let worker = running.spawn(async move {
+                            service.execute_unit(batch, worker_unit, commands, cancelled).await
+                        });
+                        workers.insert(worker.id(), unit);
                     }
                 }
                 if running.is_empty() {
@@ -248,6 +267,9 @@ impl AgentExecution {
                     }
                 }
                 if results.len() == unit.calls.len() {
+                    for call_id in &unit.calls {
+                        pending_image_evictors.remove(call_id);
+                    }
                     let ordered = unit
                         .calls
                         .iter()
@@ -663,6 +685,54 @@ fn refusal_notice(error: &anyhow::Error) -> String {
     )
 }
 
+/// Returns true when a call is `fs.read` with non-empty `replace_images`.
+fn fs_read_declares_replace_images(call: &CallContext) -> bool {
+    if call.operation.content.action_kind != "fs.read" {
+        return false;
+    }
+    serde_json::from_value::<aura_workspace_domain::AgentFileReadInput>(
+        call.operation.content.action.clone(),
+    )
+    .is_ok_and(|input| !input.replace_images.is_empty())
+}
+
+fn is_non_evicting_fs_read_unit(
+    unit: &DispatchUnit,
+    calls: &BTreeMap<ToolCallId, CallContext>,
+) -> bool {
+    !unit.calls.is_empty()
+        && unit.calls.iter().all(|call_id| {
+            calls.get(call_id).is_some_and(|call| {
+                call.operation.content.action_kind == "fs.read"
+                    && !fs_read_declares_replace_images(call)
+            })
+        })
+}
+
+/// Defers non-evicting `fs.read` units while any `fs.read` with `replace_images` in the same
+/// batch has not yet settled. Only confirmed picture reads apply their own evictions, so waiting
+/// avoids both lock-order races and phantom evictions from failed/text/refused calls.
+fn select_ready_units(
+    ready: Vec<DispatchUnit>,
+    has_pending_image_evictors: bool,
+    has_running_workers: bool,
+    is_deferred_fs_read: impl Fn(&DispatchUnit) -> bool,
+) -> Vec<DispatchUnit> {
+    if !has_pending_image_evictors {
+        return ready;
+    }
+    let mut launch = Vec::with_capacity(ready.len());
+    let mut deferred = Vec::new();
+    for unit in ready {
+        if is_deferred_fs_read(&unit) {
+            deferred.push(unit);
+        } else {
+            launch.push(unit);
+        }
+    }
+    if launch.is_empty() && !has_running_workers { deferred } else { launch }
+}
+
 #[cfg(test)]
 mod refusal_tests {
     use super::refusal_notice;
@@ -704,5 +774,41 @@ mod refusal_tests {
             refusal_notice(&error),
             "goal.check_required: 先用 goal.check 判断目标，再结束这一轮。"
         );
+    }
+
+    #[test]
+    fn non_evicting_fs_reads_wait_for_batch_image_evictors_without_stalling() {
+        use super::select_ready_units;
+        use aura_execution_orchestrator::DispatchUnit;
+
+        let plain_read =
+            DispatchUnit { calls: vec![aura_domain_common::ToolCallId::new()], atomic_group: None };
+        let evicting_read =
+            DispatchUnit { calls: vec![aura_domain_common::ToolCallId::new()], atomic_group: None };
+        let plain_id = plain_read.calls[0];
+        let is_plain = |unit: &DispatchUnit| unit.calls == vec![plain_id];
+
+        // While an evicting read is ready, the plain read waits for it to settle.
+        let wave1 = select_ready_units(
+            vec![plain_read.clone(), evicting_read.clone()],
+            true,
+            false,
+            is_plain,
+        );
+        assert_eq!(wave1.len(), 1);
+        assert_eq!(wave1[0].calls, evicting_read.calls);
+
+        // While the evicting read is still running, the plain read remains deferred.
+        let while_running = select_ready_units(vec![plain_read.clone()], true, true, is_plain);
+        assert!(while_running.is_empty());
+
+        // Once the evicting read settles, the plain read launches.
+        let wave2 = select_ready_units(vec![plain_read.clone()], false, false, is_plain);
+        assert_eq!(wave2.len(), 1);
+        assert_eq!(wave2[0].calls, plain_read.calls);
+
+        // Safety fallback: if nothing else is ready or running, never stall.
+        let fallback = select_ready_units(vec![plain_read.clone()], true, false, is_plain);
+        assert_eq!(fallback.len(), 1);
     }
 }

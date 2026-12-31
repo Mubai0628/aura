@@ -60,6 +60,7 @@ export const AURA_ID_PREFIXES_V1 = [
   "stp",
   "str",
   "tat",
+  "tbr",
   "tbt",
   "tcl",
   "tcr",

@@ -2761,6 +2761,8 @@ pub fn canonical_fixture() -> Result<CanonicalContractFixture> {
                 updated_at: model_updated_at,
                 default_endpoint_id: None,
                 backup_endpoint_ids: vec![],
+                upload_limit_mib_per_minute:
+                    aura_model_domain::DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE,
             },
         )]),
         endpoints: BTreeMap::from([(
@@ -2861,6 +2863,7 @@ pub fn canonical_fixture() -> Result<CanonicalContractFixture> {
                     runtime_effective_window_tokens: 128_000,
                     summary_length_mode: None,
                     historical_snapshot_max_tokens: 1_024,
+                    compaction_threshold_percent: None,
                 },
                 request_defaults: ModelRequestDefaults {
                     max_output_tokens: Some(4_096),
@@ -2915,6 +2918,7 @@ pub fn canonical_fixture() -> Result<CanonicalContractFixture> {
         model_config_revision: 3,
         runtime_effective_window_tokens: 128_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions {
             effective_max_output_tokens: 4_096,
             temperature: Some(0.2),
@@ -2931,6 +2935,8 @@ pub fn canonical_fixture() -> Result<CanonicalContractFixture> {
         context_snapshot_id,
         prompt_bundle_snapshot_id,
         endpoint_fingerprint: endpoint_fingerprint.clone(),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: model_updated_at,
     };
     let raw_stream_artifact_id = ArtifactId::from_str(&parse_third_id("art"))?;

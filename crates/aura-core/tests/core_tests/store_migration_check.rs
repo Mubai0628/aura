@@ -43,6 +43,12 @@ fn a_current_execution_store_is_copied_before_replacing_a_version_that_refuses_i
         "a launcher that does not say what it replaces may be replacing any older version"
     );
     assert_eq!(answer(data_root.path(), Some("0.3.2"))[EXECUTION], true);
+    assert_eq!(
+        answer(data_root.path(), Some("0.4.2"))[EXECUTION],
+        true,
+        "an older reader displays the same request for each resumed attempt"
+    );
+    assert_eq!(answer(data_root.path(), Some("0.4.3"))[EXECUTION], false);
     let readable = aura_persistence_v2::RECORDS_READABLE_SINCE;
     assert_eq!(answer(data_root.path(), Some(readable))[EXECUTION], false);
     assert_eq!(answer(data_root.path(), Some("0.1.7"))[LEGACY], false, "there is no legacy store");
@@ -70,6 +76,12 @@ fn a_current_legacy_store_is_copied_before_replacing_a_version_that_refuses_its_
     assert_eq!(answer(data_root.path(), Some("0.1.12"))[LEGACY], true);
     assert_eq!(answer(data_root.path(), None)[LEGACY], true);
     assert_eq!(answer(data_root.path(), Some("0.3.2"))[LEGACY], true);
+    assert_eq!(
+        answer(data_root.path(), Some("0.4.2"))[LEGACY],
+        true,
+        "0.4.2 rejects a model provider with a custom per-minute upload limit"
+    );
+    assert_eq!(answer(data_root.path(), Some("0.4.3"))[LEGACY], false);
     let readable = aura_persistence::RECORDS_READABLE_SINCE;
     assert_eq!(answer(data_root.path(), Some(readable))[LEGACY], false);
 }

@@ -28,7 +28,7 @@ pub use estimator::*;
 pub use history::*;
 pub use long_arguments::*;
 pub use measured::MeasuredRequest;
-pub use native_history::NativeHistoryProjection;
+pub use native_history::{NativeHistoryProjection, native_history_tokens};
 pub use output_reserve::*;
 pub use preparation::*;
 pub use prompt::*;

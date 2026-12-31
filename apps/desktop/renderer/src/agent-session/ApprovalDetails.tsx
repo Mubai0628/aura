@@ -52,6 +52,19 @@ export function ApprovalDetails({
   return (
     <dl aria-label="审批详情" className="approval-facts">
       <Call about={about} view={view} />
+      {about.shell || about.git || about.mcp || about.installed ? (
+        <Fact wide name="回退">
+          {about.shell || about.git ? '命令' : '外部工具'}
+          产生的修改无法用会话检查点回退，请先核对影响范围。
+        </Fact>
+      ) : about.files &&
+        (view.requested_capabilities ?? view.operation.content.capabilities).some(
+          (capability) => !capability.endsWith('_read') && capability.includes('_file_'),
+        ) ? (
+        <Fact wide name="回退">
+          仅能回退 Git 工作树内有完整记录的文本改动。敏感、过大或无法核验的文件不会保留副本。
+        </Fact>
+      ) : null}
       {about.runs === 'restricted' ? (
         <Fact wide name="身份">
           在受限账户中运行，文件范围限定为工作区，网络与凭据按受限策略处理

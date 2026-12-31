@@ -97,10 +97,34 @@
 }
 
 .goal-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   color: var(--quiet);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+.goal-usage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  color: var(--quiet);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-usage-value {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 @keyframes goal-pass {

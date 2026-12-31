@@ -62,6 +62,24 @@ const closeStaleLayers = (element: HTMLDialogElement, titleId: string): void => 
   }
 };
 
+// The top layer is centered in the viewport. Capture the control before showModal
+// transfers focus, so pointer and keyboard openings follow the same trajectory.
+function setOpeningOrigin(panel: HTMLElement, trigger: Element | null) {
+  for (const key of ['--dialog-from-x', '--dialog-from-y', '--dialog-enter'])
+    panel.style.removeProperty(key);
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const rect = trigger
+    ?.closest('button, [role="button"], [aria-haspopup="dialog"]')
+    ?.getBoundingClientRect();
+  if (!rect || !rect.width || !rect.height) return;
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  if (x < 0 || x > window.innerWidth || y < 0 || y > window.innerHeight) return;
+  panel.style.setProperty('--dialog-from-x', x - window.innerWidth / 2 + 'px');
+  panel.style.setProperty('--dialog-from-y', y - window.innerHeight / 2 + 'px');
+  panel.style.setProperty('--dialog-enter', 'dialog-from-control');
+}
+
 const restoreFocus = (
   returnFocusRef: RefObject<HTMLElement | null> | undefined,
   previousFocusRef: RefObject<HTMLElement | null>,
@@ -105,7 +123,10 @@ export function ModalDialog({
     // the caller's state, so a closed dialog can never stay on screen.
     const layerElement = layerRef.current;
     if (!layerElement) return;
-    if (open) closeStaleLayers(layerElement, titleId);
+    if (open) {
+      closeStaleLayers(layerElement, titleId);
+      if (dialogRef.current) setOpeningOrigin(dialogRef.current, document.activeElement);
+    }
     setDialogOpen(layerElement, open);
     return () => {
       // A modal must never outlive its own unmount: closing removes it from the

@@ -206,11 +206,33 @@ async fn a_sub_agent_reports_through_wait_and_is_offered_the_main_agents_tools()
         texts(first, "user").iter().any(|t| t.starts_with("来自主 Agent 的任务单：读代码")),
         "{first}"
     );
-    assert!(texts(first, "system").iter().any(|t| t.contains("You are a sub-agent.")));
+    let sub_tail_state =
+        first["messages"].as_array().expect("messages").last().expect("sub-agent tail task state")
+            ["content"]
+            .as_str()
+            .expect("sub-agent tail text");
+    assert!(
+        sub_tail_state.contains("<Current-Task-State>")
+            && sub_tail_state.contains("You are a sub-agent."),
+        "{sub_tail_state}"
+    );
+    assert!(!texts(first, "system").iter().any(|t| t.contains("You are a sub-agent.")));
+    let tail_state = ours[0]["messages"]
+        .as_array()
+        .expect("messages")
+        .last()
+        .expect("tail task state")["content"]
+        .as_str()
+        .expect("tail text");
+    assert!(!tail_state.contains("You are a sub-agent."), "{tail_state}");
     assert!(!texts(&ours[0], "system").iter().any(|t| t.contains("You are a sub-agent.")));
     let guide = texts(&ours[0], "system").join("\n");
     assert!(guide.contains("Use agents.spawn for a bounded independent part"), "{guide}");
-    assert!(guide.contains("\"temporary_slots_available\":3"), "{guide}");
+    assert!(
+        tail_state.contains("<Current-Task-State>")
+            && tail_state.contains("\"temporary_slots_available\":3"),
+        "{tail_state}"
+    );
     // Its sheet says it starts read-only in the shared workspace; the role it shares with a
     // writing sub-agent says nothing either way.
     assert!(

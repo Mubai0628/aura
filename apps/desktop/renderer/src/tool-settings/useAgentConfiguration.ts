@@ -60,6 +60,7 @@ export function useAgentConfiguration(): ConfigurationOwner {
   // value, because two saves in quick succession would otherwise both read the
   // revision recorded before the first one completed.
   const revision = useRef<string | undefined>(undefined);
+  const busyRef = useRef(false);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -109,6 +110,9 @@ export function useAgentConfiguration(): ConfigurationOwner {
 
   const commit = useCallback(
     async (update: ConfigurationUpdate, expectedRevision?: string) => {
+      if (busyRef.current) {
+        return { error: '正在保存设置，请稍候。' };
+      }
       const expected = revision.current;
       const base = view;
       if (expected === undefined || base === undefined) {
@@ -117,6 +121,7 @@ export function useAgentConfiguration(): ConfigurationOwner {
       if (expectedRevision !== undefined && expectedRevision !== expected) {
         return { error: '配置已更新，请重新读取并预览代理恢复。' };
       }
+      busyRef.current = true;
       setBusy(true);
       try {
         const restore = update.use_recommended_fixed_tool_ids === true;
@@ -158,6 +163,7 @@ export function useAgentConfiguration(): ConfigurationOwner {
         publish(await read());
         return { error: UNCONFIRMED_SAVE };
       } finally {
+        busyRef.current = false;
         if (alive.current) setBusy(false);
       }
     },

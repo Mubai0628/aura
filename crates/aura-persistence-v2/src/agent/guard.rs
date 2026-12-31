@@ -8,6 +8,76 @@ use rusqlite::{Connection, Transaction};
 
 const KIND: &str = "agent.turn_guard";
 
+pub const MAX_CONSECUTIVE_EMPTY_OUTPUT_LIMIT_STEPS: usize = 3;
+pub const MAX_CONSECUTIVE_TRUNCATED_OUTPUT_STEPS: usize = 6;
+pub const MAX_CONSECUTIVE_EMPTY_NON_END_TURN_STEPS: usize = 3;
+
+/// Bounds consecutive completion reminders when a run keeps hitting the output limit or returning
+/// empty non-`EndTurn` responses without any tool call.
+pub fn empty_continuation_stop(
+    db: &Connection,
+    run: AgentRunId,
+) -> StoreResult<Option<&'static str>> {
+    let steps = super::model_context::steps(db, run)?;
+    let mut empty_max_output = 0_usize;
+    let mut truncated_max_output = 0_usize;
+    let mut empty_non_end_turn = 0_usize;
+    let mut count_empty_max = true;
+    let mut count_truncated_max = true;
+    let mut count_empty_non_end = true;
+
+    for step in steps.iter().rev() {
+        if !matches!(step.state, ModelStepState::Completed { tool_batch_id: None, .. }) {
+            break;
+        }
+        let output = super::history::output(db, step.model_step_id)?;
+        if !output.tool_calls.is_empty() {
+            break;
+        }
+        let empty_visible = super::history::visible_text(&output).trim().is_empty();
+        let is_max_output = output.stop_reason == NormalizedStopReason::MaxOutputTokens;
+        let is_non_end_turn = output.stop_reason != NormalizedStopReason::EndTurn;
+
+        if count_empty_max {
+            if is_max_output && empty_visible {
+                empty_max_output += 1;
+            } else {
+                count_empty_max = false;
+            }
+        }
+        if count_truncated_max {
+            if is_max_output {
+                truncated_max_output += 1;
+            } else {
+                count_truncated_max = false;
+            }
+        }
+        if count_empty_non_end {
+            if is_non_end_turn && empty_visible {
+                empty_non_end_turn += 1;
+            } else {
+                count_empty_non_end = false;
+            }
+        }
+        if !count_empty_max && !count_truncated_max && !count_empty_non_end {
+            break;
+        }
+        if !matches!(step.continuation, AgentContinuation::CompletionReminder { .. }) {
+            break;
+        }
+    }
+
+    if empty_max_output >= MAX_CONSECUTIVE_EMPTY_OUTPUT_LIMIT_STEPS
+        || truncated_max_output >= MAX_CONSECUTIVE_TRUNCATED_OUTPUT_STEPS
+    {
+        Ok(Some("agent.output_limit_exhausted"))
+    } else if empty_non_end_turn >= MAX_CONSECUTIVE_EMPTY_NON_END_TURN_STEPS {
+        Ok(Some("agent.protocol_not_completed"))
+    } else {
+        Ok(None)
+    }
+}
+
 pub fn load(db: &Connection, turn: TurnTaskId) -> StoreResult<TurnGuardState> {
     Ok(facts::latest(db, &turn.to_string(), KIND)?.unwrap_or_else(|| TurnGuardState::fresh(turn)))
 }

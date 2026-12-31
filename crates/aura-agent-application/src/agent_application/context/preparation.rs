@@ -49,12 +49,13 @@ impl AgentApplication {
         // The provider's default connection, or the
         // next backup when the connections before it failed in this run's current streak.
         let order = aura_model_config::connection_order(&config.registry, &model_profile);
-        let (failed, asked_again_after) = self
+        let (failed, asked_again_after, step_retry_streak) = self
             .store
             .read(StoreStep::run(run_id, "agent.context.failed_connections"), move |db| {
                 Ok((
                     aura_persistence_v2::model::transient_retry::failed_connections(db, run_id)?,
                     aura_persistence_v2::model::transient_retry::asked_again_after(db, run_id)?,
+                    aura_persistence_v2::model::transient_retry::streak(db, run_id)?,
                 ))
             })
             .await?;
@@ -92,20 +93,10 @@ impl AgentApplication {
         // Boundary: one bounded read of the newest context-window trial for this run.
         let window_trial = self
             .store
-            .run_critical(
-                StoreStep::run(run_id, "agent.context.window_trial"),
-                StoreAccess::Read,
-                {
-                    let journal = Arc::clone(&self.execution.journal);
-                    move || {
-                        Ok(model::context_window::latest(
-                            journal.lock()?.database.connection(),
-                            run_id,
-                        )?
-                        .filter(|r| r.view.state == AgentContextWindowState::Preparing))
-                    }
-                },
-            )
+            .read(StoreStep::run(run_id, "agent.context.window_trial"), move |db| {
+                Ok(model::context_window::latest(db, run_id)?
+                    .filter(|r| r.view.state == AgentContextWindowState::Preparing))
+            })
             .await?;
         let window_trial = match window_trial {
             Some(record)
@@ -119,11 +110,9 @@ impl AgentApplication {
             .as_ref()
             .and_then(|trial| trial.candidate_windows.last().copied())
             .unwrap_or(model_profile.context.runtime_effective_window_tokens);
-        let reserve =
-            trigger_output_reserve(model_profile.effective_max_output_tokens().unwrap_or(1));
-        let history_budget = request_input_budget_v1(window, reserve).map_or_else(
-            |_| window.saturating_sub(safety_reserve_v1(window).unwrap_or(window)),
-            |(_, input)| input,
+        let history_budget = aura_model_domain::compaction_threshold_tokens(
+            window,
+            model_profile.context.effective_compaction_threshold_percent(),
         );
         let (
             turn,
@@ -169,6 +158,11 @@ impl AgentApplication {
         let recall_access = recall::RecallAccess {
             notes: memory_available
                 && memory_settings.as_ref().is_some_and(|settings| settings.assist_recall),
+            manual: memory_available
+                && registry
+                    .catalog_entries
+                    .iter()
+                    .any(|entry| entry.canonical_name.as_str() == "memory.search"),
             global: memory_settings.is_some_and(|settings| settings.global_auto_recall),
         };
         let source_access = super::compaction::dependencies::Access::for_step(
@@ -176,7 +170,7 @@ impl AgentApplication {
             recall_access.global && !state["current_user_root_event_id"].is_null(),
             activity_fragments.iter().chain(downloads.iter()),
         );
-        let (history, authorized_checkpoint) =
+        let (history, authorized_checkpoint, additions) =
             Box::pin(self.authorized_history(&turn, &step, history_budget, source_access.clone()))
                 .await?;
         let credential =
@@ -379,7 +373,7 @@ impl AgentApplication {
             ));
         }
         let (trigger, tool_facts, core_facts) =
-            self.continuation_facts(run_id, &step, &turn, &history, &mut sections).await?;
+            self.continuation_facts(&step, &turn, &history, additions, &mut sections).await?;
         let activation = PromptActivationInput {
             agent_mode: match turn.mode {
                 AgentTaskMode::Normal => PromptAgentMode::Normal,
@@ -417,35 +411,25 @@ impl AgentApplication {
         }
         let estimators = super::super::estimators::for_model(profile);
         let (inspector_lineage, previous_snapshot, counted) = {
-            // Boundary: one bounded read pair for the inspector view.
-            let journal = Arc::clone(&self.execution.journal);
+            // Boundary: one consistent WAL snapshot read for the inspector view.
             let turn_task_id = turn.turn_task_id;
             let session_id = turn.session_id;
             let adopted_turn = turn.clone();
             let (provider, model) = (snapshot.provider_id, snapshot.model_name.clone());
             self.store
-                .run_critical(
-                    StoreStep::run(run_id, "agent.context.inspector"),
-                    StoreAccess::Read,
-                    move || {
-                        let journal = journal.lock()?;
-                        let db = journal.database.connection();
-                        Ok((
-                            aura_persistence_v2::agent::inspector::active_lineage_view(
-                                db,
-                                turn_task_id,
-                            )?,
-                            aura_persistence_v2::agent::inspector::adopted_context(
-                                db,
-                                &adopted_turn,
-                            )?,
-                            // A new conversation borrows another one's count of this model.
-                            aura_persistence_v2::agent::counted_request::for_model(
-                                db, session_id, &provider, &model,
-                            )?,
-                        ))
-                    },
-                )
+                .read_snapshot(StoreStep::run(run_id, "agent.context.inspector"), move |db| {
+                    Ok((
+                        aura_persistence_v2::agent::inspector::active_lineage_view(
+                            db,
+                            turn_task_id,
+                        )?,
+                        aura_persistence_v2::agent::inspector::adopted_context(db, &adopted_turn)?,
+                        // A new conversation borrows another one's count of this model.
+                        aura_persistence_v2::agent::counted_request::for_model(
+                            db, session_id, &provider, &model,
+                        )?,
+                    ))
+                })
                 .await?
         };
         let mut input = ContextPreparationInput {
@@ -457,6 +441,7 @@ impl AgentApplication {
                 model_step_id: step.model_step_id,
                 model_profile_id: profile,
                 runtime_effective_window_tokens: snapshot.runtime_effective_window_tokens,
+                compaction_threshold_percent: snapshot.compaction_threshold_percent,
                 output_request: ModelOutputRequest {
                     format: ModelOutputFormat::Text,
                     effective_max_output_tokens: snapshot
@@ -657,14 +642,19 @@ impl AgentApplication {
         let committed = {
             let app = Arc::clone(self);
             let journal = Arc::clone(&self.execution.journal);
-            self.store
+            let commit_step = step.clone();
+            let commit_run = run.clone();
+            let commit_turn = turn.clone();
+            let commit_state = state.clone();
+            let commit_result = self
+                .store
                 .run_critical(
                     StoreStep::run(run_id, "agent.context.commit"),
                     StoreAccess::Write,
                     move || {
                         Ok(journal.lock()?.database.unit_of_work(
                             |tx| -> aura_persistence_core::StoreResult<bool> {
-                                if inbox::pending_additions(tx, &turn)? {
+                                if inbox::pending_additions(tx, &commit_turn)? {
                                     aura_persistence_v2::agent::input_consumption::additions(
                                         tx,
                                         run_id,
@@ -672,8 +662,8 @@ impl AgentApplication {
                                     )?;
                                     return Ok(false);
                                 }
-                                if turn.mode == AgentTaskMode::Goal
-                                    && work::goal(tx, turn.turn_task_id)?.budget_exhausted()
+                                if commit_turn.mode == AgentTaskMode::Goal
+                                    && work::goal(tx, commit_turn.turn_task_id)?.budget_exhausted()
                                 {
                                     return Err(
                                         aura_persistence_core::PersistenceCoreError::Invalid(
@@ -682,25 +672,28 @@ impl AgentApplication {
                                     );
                                 }
                                 let expected_revision: Revision =
-                                    serde_json::from_value(state["state_revision"].clone())?;
+                                    serde_json::from_value(commit_state["state_revision"].clone())?;
                                 let expected_hash: jcs::CanonicalHashV1 =
-                                    serde_json::from_value(state["state_hash"].clone())?;
-                                if checkpoint::current_state(tx, turn.turn_task_id)?
+                                    serde_json::from_value(commit_state["state_hash"].clone())?;
+                                if checkpoint::current_state(tx, commit_turn.turn_task_id)?
                                     != (expected_revision, expected_hash)
                                 {
                                     return Ok(false);
                                 }
-                                let delivery =
-                                    aura_persistence_v2::agent::peer_input::delivery(tx, &turn)?;
-                                let latest_peers =
-                                    app.peer_prompt_state(tx, &turn, delivery.as_ref()).map_err(
-                                        |_| aura_persistence_core::PersistenceCoreError::Conflict,
-                                    )?;
-                                if latest_peers.as_ref() != state.get("peer_collaboration") {
+                                let delivery = aura_persistence_v2::agent::peer_input::delivery(
+                                    tx,
+                                    &commit_turn,
+                                )?;
+                                let latest_peers = app
+                                    .peer_prompt_state(tx, &commit_turn, delivery.as_ref())
+                                    .map_err(|_| {
+                                        aura_persistence_core::PersistenceCoreError::Conflict
+                                    })?;
+                                if latest_peers.as_ref() != commit_state.get("peer_collaboration") {
                                     return Ok(false);
                                 }
                                 if let Some(boundary) = &request_boundary {
-                                    boundary.freeze(tx, step.model_step_id, at)?;
+                                    boundary.freeze(tx, commit_step.model_step_id, at)?;
                                 }
                                 for (call, original) in &referenced_results {
                                     context::read::index_tool_result(tx, *call, original, at)?;
@@ -709,7 +702,7 @@ impl AgentApplication {
                                     aura_persistence_v2::model::manifest::put_context_artifact(
                                         tx,
                                         value.artifact_id,
-                                        &step.model_step_id.to_string(),
+                                        &commit_step.model_step_id.to_string(),
                                         &value.media_type,
                                         &value.bytes,
                                         at,
@@ -738,26 +731,26 @@ impl AgentApplication {
                                 context::insert_snapshot(tx, &frozen_context_snapshot)?;
                                 checkpoint::freeze(
                                     tx,
-                                    step.model_step_id,
+                                    commit_step.model_step_id,
                                     frozen_context_snapshot.id,
                                     at,
                                 )?;
                                 store::freeze_step_tool_settings(
                                     tx,
-                                    step.model_step_id,
+                                    commit_step.model_step_id,
                                     &tool_settings,
                                     at,
                                 )?;
                                 model::insert_snapshot(
                                     tx,
-                                    turn.session_id,
+                                    commit_turn.session_id,
                                     &frozen_model_snapshot,
                                 )?;
-                                let mut next = step.clone();
+                                let mut next = commit_step.clone();
                                 next.state = ModelStepState::Running {
                                     execution_snapshot_id: frozen_model_snapshot.id,
                                 };
-                                turns::save_step(tx, &step, &next)?;
+                                turns::save_step(tx, &commit_step, &next)?;
                                 aura_persistence_v2::agent::inspector::freeze(
                                     tx,
                                     &prompt_inspector,
@@ -765,17 +758,17 @@ impl AgentApplication {
                                 )?;
                                 aura_persistence_v2::agent::inspector::freeze_activity_sources(
                                     tx,
-                                    step.model_step_id,
+                                    commit_step.model_step_id,
                                     &activity_sources,
                                     at,
                                 )?;
-                                let mut next_run = run.clone();
-                                next_run.revision = Revision::new(run.revision.value() + 1);
+                                let mut next_run = commit_run.clone();
+                                next_run.revision = Revision::new(commit_run.revision.value() + 1);
                                 next_run.state = AgentRunState::ModelRunning {
-                                    model_step_id: step.model_step_id,
+                                    model_step_id: commit_step.model_step_id,
                                 };
                                 next_run.updated_at = at;
-                                turns::save_run(tx, &run, &next_run)?;
+                                turns::save_run(tx, &commit_run, &next_run)?;
                                 context::remediation::clear(tx, run_id, false, at)?;
                                 model::context_window::freeze_trial(
                                     tx,
@@ -788,7 +781,36 @@ impl AgentApplication {
                         )?)
                     },
                 )
-                .await?
+                .await;
+            match commit_result {
+                Ok(value) => value,
+                Err(error) => {
+                    let Some(receipt) = super::super::late_writes::late_write(&error) else {
+                        return Err(error);
+                    };
+                    if cancel.is_cancelled() {
+                        return Err(error);
+                    }
+                    if self.follow_late_write(Some(run_id), receipt, cancel).await != Some(true) {
+                        return Err(error);
+                    }
+                    let live_run = self
+                        .store
+                        .read(StoreStep::run(run_id, "agent.context.commit_verify"), move |db| {
+                            turns::load_run(db, run_id)
+                        })
+                        .await?;
+                    if live_run.state
+                        == (AgentRunState::ModelRunning { model_step_id: step.model_step_id })
+                    {
+                        true
+                    } else if live_run.state == AgentRunState::PreparingContext {
+                        false
+                    } else {
+                        return Err(error);
+                    }
+                }
+            }
         };
         if !committed {
             return Ok(PreparedStep::DraftChanged);
@@ -796,7 +818,12 @@ impl AgentApplication {
         Ok(PreparedStep::Ready(Box::new(Prepared {
             profile: model_profile,
             request: super::provider::Request {
-                single_attempt: false,
+                single_attempt: !backup_waiting
+                    && step_retry_streak > 0
+                    && super::super::transient::is_step_retry_single_attempt(
+                        asked_again_after.as_deref(),
+                    ),
+                step_retry_streak,
                 p05: self.p05.clone(),
                 endpoint,
                 store: Arc::clone(&self.store),

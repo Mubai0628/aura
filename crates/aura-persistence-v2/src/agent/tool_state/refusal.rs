@@ -71,6 +71,113 @@ const KNOWN: &[(&str, &str, ErrorCategory, bool, &str)] = &[
          progress in its own report. Nothing was sent.",
     ),
     (
+        "task_brief.parent_only",
+        "tool.registry.audience_denied",
+        ErrorCategory::Permission,
+        false,
+        "task_brief tools belong to the main agent in the user's conversation; a sub-agent \
+         reports progress through agent.report. Nothing was changed.",
+    ),
+    (
+        "task_brief.no_active_brief",
+        "tool.batch.control_state_mismatch",
+        Conflict,
+        false,
+        "task_brief: there is no active task brief in this session. Create one with \
+         task_brief.upsert (without expected_revision) or inspect archived tasks with \
+         task_brief.history. Nothing was changed.",
+    ),
+    (
+        "task_brief.expected_revision",
+        "tool.batch.control_state_mismatch",
+        Conflict,
+        false,
+        "task_brief: expected_revision does not match the active brief's current revision. Read \
+         active_task_brief in Current-Task-State or task_brief.history and retry with its exact \
+         revision. Nothing was changed.",
+    ),
+    (
+        "task_brief.authority_required",
+        "tool.schema.arguments_invalid",
+        Validation,
+        false,
+        "task_brief.close with reason superseded or cancelled requires authority_event_id pointing \
+         to a real user message in this session that changed or cancelled the task. Nothing was \
+         changed.",
+    ),
+    (
+        "task_brief.invalid_user_event_id",
+        "tool.schema.arguments_invalid",
+        Validation,
+        false,
+        "task_brief: every linked or authority event ID must be a real agent.user_message in this \
+         session. Nothing was changed.",
+    ),
+    (
+        "task_brief.invalid_disposition",
+        "tool.schema.arguments_invalid",
+        Validation,
+        false,
+        "task_brief.close: each milestone_disposition must name an existing milestone_id, use a \
+         closed status (completed, deferred, cancelled, or obsolete), and include a non-blank \
+         reason. Nothing was changed.",
+    ),
+    (
+        "task_brief.constraints_limit",
+        "tool.schema.arguments_invalid",
+        Validation,
+        false,
+        "task_brief: constraints exceeds the limit of 12 items. Consolidate or remove obsolete \
+         entries instead of repeating details. Nothing was changed.",
+    ),
+    (
+        "task_brief.milestones_limit",
+        "tool.schema.arguments_invalid",
+        Validation,
+        false,
+        "task_brief: milestones exceeds the limit of 16 items. Merge completed sub-steps into \
+         higher-level milestones. Nothing was changed.",
+    ),
+    (
+        "task_brief.decisions_limit",
+        "tool.schema.arguments_invalid",
+        Validation,
+        false,
+        "task_brief: decisions_and_handoff exceeds the limit of 12 items. Consolidate older \
+         decisions. Nothing was changed.",
+    ),
+    (
+        "task_brief.size_limit",
+        "tool.schema.arguments_invalid",
+        Validation,
+        false,
+        "task_brief: serialized task brief exceeds 6144 bytes. Keep entries concise and link \
+         original user event IDs instead of copying full message text. Nothing was changed.",
+    ),
+    (
+        "task_brief.invalid_fields",
+        "tool.schema.arguments_invalid",
+        Validation,
+        false,
+        "task_brief: title, goal, constraints, decisions and milestone id/title must be non-blank, \
+         and milestone IDs must be unique. Nothing was changed.",
+    ),
+    (
+        "task_brief.not_found",
+        "tool.batch.identity_mismatch",
+        Validation,
+        false,
+        "task_brief: no task brief with that brief_id exists in this session. Call \
+         task_brief.history to list valid brief IDs. Nothing was changed.",
+    ),
+    (
+        "task_brief.already_active",
+        "tool.batch.control_state_mismatch",
+        Conflict,
+        false,
+        "task_brief.reopen: that task brief is already active. Nothing was changed.",
+    ),
+    (
         "query.user_question.pending",
         "tool.batch.control_state_mismatch",
         Conflict,
@@ -140,6 +247,9 @@ pub(super) fn conflict(tool: &str) -> ModelSafeToolErrorV1 {
         "task_lineage.list_open" | "task_lineage.read_sources" | "task_lineage.reconcile" => {
             "Reload task_lineage.list_open, then call again with the ids and revisions it shows."
         }
+        "task_brief.upsert" | "task_brief.close" | "task_brief.history" | "task_brief.reopen" => {
+            "Check active_task_brief or call task_brief.history, then call again with its current revision."
+        }
         "mode.disposition" => {
             "Continue the task; call mode.disposition again only if a decision is still asked for."
         }
@@ -202,6 +312,44 @@ pub(super) fn classify_invalid(
     if let Some(error) = known(message) {
         return Some((error, failure));
     }
+    if message == "todo.expected_revision" {
+        let guidance = if detail.is_empty() {
+            "Read the to-do with todo.get and retry with the revision it shows."
+        } else {
+            detail
+        };
+        let suffix = if guidance.ends_with('.') { "" } else { "." };
+        return Some((
+            ModelSafeToolErrorV1 {
+                code: ErrorCode::new("tool.batch.control_state_mismatch")
+                    .expect("registered syntax"),
+                category: Conflict,
+                message: format!(
+                    "todo.expected_revision: expected_revision does not match this turn's current \
+                     to-do revision. {guidance}{suffix} Nothing was changed."
+                ),
+                retryable: false,
+            },
+            failure,
+        ));
+    }
+    if message == "task_brief.open_milestones_remaining" {
+        let suffix = if detail.is_empty() { String::new() } else { format!(" {detail}.") };
+        return Some((
+            ModelSafeToolErrorV1 {
+                code: ToolSchemaErrorCode::ArgumentsInvalid.error_code(),
+                category: Validation,
+                message: format!(
+                    "task_brief.close(completed) refused: open milestones remain.{suffix} Finish \
+                     any still-active milestone, or pass milestone_dispositions marking each \
+                     already-done/outdated/cancelled item as completed, deferred, cancelled, or \
+                     obsolete with a clear reason. Nothing was changed."
+                ),
+                retryable: false,
+            },
+            failure,
+        ));
+    }
     let (code, category) = match message {
         "task_lineage.arguments_invalid"
         | "task_lineage.constraint.expire_forbids_policy"
@@ -235,6 +383,7 @@ pub(super) fn classify_invalid(
                 "plugins.",
                 "shell.",
                 "todo.",
+                "task_brief.",
                 "goal.",
                 "query.",
                 "activity.",
@@ -436,5 +585,17 @@ mod tests {
         assert_eq!(error.code.as_str(), "tool.batch.control_state_mismatch");
         assert!(error.message.starts_with("goal.check was refused"), "{}", error.message);
         assert!(error.message.contains("Nothing was changed. Read the goal with goal.get"));
+    }
+
+    #[test]
+    fn stale_todo_revision_reports_conflict_and_current_revision() {
+        let detail =
+            "Current to-do revision for this turn is \"2\". Retry with expected_revision \"2\"";
+        let (error, _) = classify_invalid("todo.expected_revision", detail).expect("classified");
+        assert_eq!(error.code.as_str(), "tool.batch.control_state_mismatch");
+        assert_eq!(error.category, Conflict);
+        assert!(!error.retryable);
+        assert!(error.message.contains("revision for this turn is \"2\""), "{}", error.message);
+        assert!(error.message.contains("Nothing was changed."), "{}", error.message);
     }
 }

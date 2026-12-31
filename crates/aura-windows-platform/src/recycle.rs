@@ -6,6 +6,7 @@
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 
 use windows_sys::Win32::Foundation::{E_ABORT, E_NOINTERFACE, S_OK};
@@ -333,13 +334,36 @@ fn release(object: Raw) {
     }
 }
 
+/// Windows shell `IFileOperation` loads third-party handlers in-process and is not safe to run
+/// concurrently across threads targeting the Recycle Bin.
+static RECYCLE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Suppresses modal error dialogs in a dedicated Recycle Bin helper process so a crashing shell
+/// extension exits immediately instead of blocking its caller.
+pub fn suppress_recycle_error_dialogs() {
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        GetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
+    };
+    // SAFETY: updates only this process's error mode flags.
+    unsafe {
+        SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    }
+}
+
+fn with_recycle_lock<T>(action: impl FnOnce() -> T) -> T {
+    let _guard = RECYCLE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    action()
+}
+
 /// Moves `path` (a file or a folder, by its final path) to the Recycle Bin on a thread of its own,
 /// as the Windows shell requires; never deletes it for good.
 pub fn move_to_recycle_bin(path: &Path) -> std::io::Result<RecycleOutcome> {
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    std::thread::spawn(move || recycle_on_this_thread(&wide))
-        .join()
-        .map_err(|_| std::io::Error::other("the Recycle Bin operation stopped unexpectedly"))?
+    with_recycle_lock(|| {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        std::thread::spawn(move || recycle_on_this_thread(&wide))
+            .join()
+            .map_err(|_| std::io::Error::other("the Recycle Bin operation stopped unexpectedly"))?
+    })
 }
 
 fn recycle_on_this_thread(wide: &[u16]) -> std::io::Result<RecycleOutcome> {
@@ -490,6 +514,34 @@ mod tests {
             );
             assert_eq!(sink_release(sink as Raw), 0);
         }
+    }
+
+    #[test]
+    fn recycle_calls_are_serialized_by_the_module_lock() {
+        use std::sync::{Arc, Barrier, atomic::AtomicUsize};
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(Barrier::new(4));
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let active = Arc::clone(&active);
+                let max_active = Arc::clone(&max_active);
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    with_recycle_lock(|| {
+                        let current = active.fetch_add(1, Ordering::AcqRel) + 1;
+                        max_active.fetch_max(current, Ordering::AcqRel);
+                        std::thread::sleep(std::time::Duration::from_millis(15));
+                        active.fetch_sub(1, Ordering::AcqRel);
+                    });
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().expect("worker joined");
+        }
+        assert_eq!(max_active.load(Ordering::Acquire), 1);
     }
 
     /// The real Recycle Bin: run by hand (`--ignored`), it leaves its one small test file there.

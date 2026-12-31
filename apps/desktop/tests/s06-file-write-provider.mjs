@@ -12,7 +12,11 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function currentState(body) {
   for (const message of [...body.messages].reverse()) {
-    if (!['system', 'developer'].includes(message.role)) continue;
+    if (
+      !['system', 'developer', 'user'].includes(message.role) ||
+      typeof message.content !== 'string'
+    )
+      continue;
     const text = message.content
       .replaceAll('&lt;', '<')
       .replaceAll('&gt;', '>')
@@ -115,7 +119,7 @@ export async function writeProvider({
       // It is auxiliary work of this product, not a task request; answer "no material change".
       const hasCurrentState = [...(body.messages ?? [])].some(
         (message) =>
-          ['system', 'developer'].includes(message.role) &&
+          ['system', 'developer', 'user'].includes(message.role) &&
           typeof message.content === 'string' &&
           message.content.includes('{"continuation"'),
       );
@@ -173,8 +177,10 @@ export async function writeProvider({
           response.end('data: [DONE]\n\n');
           return;
         }
-        const prefix = `${planned.tool.replaceAll('.', '_')}__`;
-        const wire = body.tools.find((t) => t.function.name.startsWith(prefix));
+        const clean = planned.tool.replaceAll('.', '_');
+        const wire = body.tools.find(
+          (t) => t.function.name === clean || t.function.name.startsWith(`${clean}__`),
+        );
         assert.ok(wire, `the real ${planned.tool} tool must be exposed to the model`);
         const call = {
           index: 0,

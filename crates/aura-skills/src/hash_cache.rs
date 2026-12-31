@@ -11,7 +11,7 @@ pub type FileIdentity = (PathBuf, u64, Option<SystemTime>);
 /// Hashes kept between listings (about 300 bytes each). Past it, the half used longest ago is
 /// forgotten. It used to forget everything past 4,096 files, so ten full Skills were all
 /// read again at every listing.
-const KEPT_HASHES: usize = 32_768;
+const KEPT_HASHES: usize = 65_536;
 
 /// File hashes by path, length and modification time, so listing Skills does not read every
 /// file again. Text handed to the model is always hashed from the bytes actually read.

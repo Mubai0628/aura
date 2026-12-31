@@ -23,8 +23,18 @@ function session(step = 'step_1', meter = usage(100), sessionId = 'session', run
     runtime_instance_id: runtime,
     revision: '1',
     inbox: { messages: [] },
+    active: null,
     turns: [
       {
+        turn: {
+          session_id: sessionId,
+          turn_task_id: `turn_${step}`,
+          root_user_event_id: `user_${step}`,
+          mode: 'normal',
+          state: { state: 'completed', final_report: '任务完成' },
+          revision: '1',
+        },
+        user_messages: [],
         assistant_messages: [
           {
             model_step_id: step,

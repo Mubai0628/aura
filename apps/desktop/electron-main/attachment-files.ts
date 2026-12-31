@@ -92,6 +92,10 @@ export class AttachmentFiles {
     });
   }
 
+  wasPicked(path: string): boolean {
+    return this.#picked.has(fold(path));
+  }
+
   /** A file the user picked or dropped: from now on it can be viewed by its place. */
   picked(value: unknown): void {
     if (typeof value !== 'string' || value.length > 1024 || !isAbsolute(value)) return;
@@ -153,7 +157,7 @@ export class AttachmentFiles {
     request: AttachmentFileRequest,
   ): Promise<{ path: string; size: number } | undefined> {
     if ('picked_path' in request) {
-      if (!this.#picked.has(fold(request.picked_path)))
+      if (!this.wasPicked(request.picked_path))
         throw new Error('agent.attachment_unpicked: 请重新选择这个文件。');
       const found = await stat(request.picked_path).catch(() => undefined);
       return found?.isFile() ? { path: request.picked_path, size: found.size } : undefined;

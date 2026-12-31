@@ -83,6 +83,18 @@ pub(super) fn anthropic() -> ProviderProfile {
     )
 }
 
+const DEEPSEEK_API_HOST: &str = "api.deepseek.com";
+
+/// Incremental task checkpoints are verified only for Flash on the official
+/// HTTPS Responses endpoint. A model with the same name on a gateway is distinct.
+#[must_use]
+pub fn supports_flash_checkpoints(route: &aura_model_domain::ModelExecutionSnapshot) -> bool {
+    route.api_format == ModelApiFormat::OpenAiResponses
+        && route.model_name == "deepseek-flash"
+        && url::Url::parse(&route.resolved_request_url)
+            .is_ok_and(|url| url.scheme() == "https" && url.host_str() == Some(DEEPSEEK_API_HOST))
+}
+
 /// DeepSeek's cache keeps nearly every step with the task's state after the conversation and no
 /// key, and its endpoints may not know OpenAI's fields, so its requests carry nothing more. Its
 /// OpenAI-shaped endpoints need a reasoning model's reasoning back with its earlier tool calls.
@@ -128,7 +140,7 @@ pub(super) fn deepseek() -> ProviderProfile {
         vec![RequestRule {
             target: RequestTarget {
                 scheme: None,
-                host: HostPattern::Exact("api.deepseek.com".to_owned()),
+                host: HostPattern::Exact(DEEPSEEK_API_HOST.to_owned()),
                 api_formats: vec![
                     ModelApiFormat::OpenAiResponses,
                     ModelApiFormat::OpenAiChatCompletions,

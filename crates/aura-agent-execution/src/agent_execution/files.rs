@@ -5,7 +5,7 @@ mod external_read;
 mod external_write;
 mod fresh_facts;
 pub(super) mod invocation;
-mod picture;
+pub(crate) mod picture;
 pub(crate) mod publication;
 mod rejection;
 mod same_response;
@@ -232,10 +232,16 @@ fn invoke_inner(service: &AgentExecution, call: &CallContext) -> Result<Value> {
             }
         }
         "fs.read" => {
+            let in_flight = picture::begin_fs_read(service, call)?;
             if let Some(found) = picture::open(service, call)? {
-                return picture::result(service, call, found);
+                return picture::result(service, call, found, in_flight);
             }
+            drop(in_flight);
             let i: AgentFileReadInput = serde_json::from_value(content.action.clone())?;
+            ensure!(
+                i.replace_images.is_empty(),
+                "fs.read.replace_images_for_picture_only: replace_images 仅在读取图片文件时可用，不能用于读取文本文件。"
+            );
             match external_grant(call) {
                 Some(grant_id) => serde_json::to_value(read_external(service, call, grant_id, i)?)?,
                 None if policy_external_path(call).is_some() => {

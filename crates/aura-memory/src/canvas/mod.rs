@@ -2,6 +2,8 @@
 mod control;
 mod labels;
 mod layout;
+#[cfg(test)]
+mod local_mutation_tests;
 mod manual;
 mod native_history;
 mod native_query;
@@ -11,6 +13,7 @@ pub(crate) use native_query::id_for;
 mod options;
 pub(crate) mod persistence;
 mod projection;
+mod snapshot;
 mod source;
 mod stream;
 pub(crate) mod tag_sources;
@@ -54,6 +57,7 @@ pub struct CanvasNode {
     pub content_hash: String,
     pub degree: usize,
     pub standing: bool,
+    pub pending: bool,
     pub radius: f64,
     pub position: GraphPosition,
     pub search: String,
@@ -66,6 +70,7 @@ pub struct CanvasView {
     pub revision: u64,
     pub pending: bool,
     pub positions_unavailable: Option<&'static str>,
+    pins: Option<String>,
     /// A Vault was busy, so this view left out notes it could not prove current.
     pub busy: bool,
     pub nodes: BTreeMap<NoteKey, CanvasNode>,
@@ -260,11 +265,12 @@ impl State {
         &mut self,
         id: Option<WorkspaceId>,
         options: aura_config::NativeAssociationSettings,
-    ) -> MemoryResult<bool> {
-        let Some(left) = self.global.clone().map(source) else { return Ok(false) };
+        budget: usize,
+    ) -> MemoryResult<(bool, bool)> {
+        let Some(left) = self.global.clone().map(source) else { return Ok((false, true)) };
         let right = id.and_then(|id| self.projects.get(&id).cloned()).map(source);
         if id.is_some() && right.is_none() {
-            return Ok(false);
+            return Ok((false, true));
         }
         let projection = self
             .projections
@@ -275,11 +281,11 @@ impl State {
             self.revision += 1;
         }
         let previous = projection.revision;
-        let more = projection.advance(&left, right.as_ref(), options.auto_tags)?;
+        let outcome = projection.advance(&left, right.as_ref(), options, budget)?;
         if projection.revision != previous {
             self.revision += 1;
         }
-        Ok(more)
+        Ok(outcome)
     }
 
     fn read(
@@ -446,6 +452,7 @@ impl State {
                                         content_hash: record.note.content_hash.clone(),
                                         degree: 0,
                                         standing: record.standing,
+                                        pending: projected.is_node_pending(key),
                                         radius: radius(0),
                                         search: record.search.clone(),
                                         weight: weights.get(key).map(|w| w.public.clone()),
@@ -494,6 +501,7 @@ impl State {
             revision: self.revision,
             pending: pending || busy,
             positions_unavailable: None,
+            pins: None,
             busy,
             nodes,
             project_positions: BTreeMap::new(),
@@ -540,7 +548,13 @@ impl MemoryService {
         {
             return Err(MemoryError::Invalid("project is archived or offline"));
         }
-        let global = if worker.is_none() { Some(self.global_vault()?) } else { None };
+        let global = if worker.is_none() {
+            let vault = self.global_vault()?;
+            vault.hydrate_vectors_if_current();
+            Some(vault)
+        } else {
+            None
+        };
         {
             let mut state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
             state.requested_global = true;
@@ -577,7 +591,8 @@ impl MemoryService {
             ));
         }
         let options = self.native_association_settings();
-        let pending = worker.is_none() && state.advance(view, options).unwrap_or(true);
+        let pending =
+            worker.is_none() && state.advance(view, options, 64).map_or(true, |(more, _)| more);
         let heads_before_read = state.current_heads(view);
         let mut result = state.read(view, self.canvas.generation, options, &self.canvas.controls);
         result.pending |= pending || !result.pending_projects.is_empty();
@@ -602,6 +617,7 @@ impl MemoryService {
         };
         if let Some(requested) = requested {
             let vault = self.vault(crate::MemoryScope::Project, &requested)?;
+            vault.hydrate_vectors_if_current();
             let mut state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
             if state
                 .requested
@@ -617,6 +633,49 @@ impl MemoryService {
     }
 
     pub fn advance_canvas(&self) -> MemoryResult<bool> {
+        self.advance_canvas_batch(64)
+    }
+
+    /// Synchronously applies pending metadata-only changes across live canvas projections.
+    /// Non-metadata changes and busy locks are left for the background canvas worker.
+    pub fn sync_canvas_metadata_only(&self) -> MemoryResult<bool> {
+        let options = self.native_association_settings();
+        let mut state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(global) = state.global.clone() else {
+            return Ok(false);
+        };
+        let left = source(global);
+        let ids: Vec<Option<WorkspaceId>> = state.projections.keys().copied().collect();
+        let mut applied = false;
+        for id in ids {
+            let right = id.and_then(|wid| state.projects.get(&wid).cloned()).map(source);
+            if id.is_some() && right.is_none() {
+                continue;
+            }
+            let vectors_waiting =
+                left.vectors.is_waiting() || right.as_ref().is_some_and(|r| r.vectors.is_waiting());
+            let Some(projected) = state.projections.get_mut(&id) else {
+                continue;
+            };
+            match projected.try_apply_metadata_only(
+                &left,
+                right.as_ref(),
+                options.auto_tags,
+                vectors_waiting,
+                64,
+            ) {
+                Ok(Some(_)) => {
+                    state.revision += 1;
+                    applied = true;
+                }
+                Ok(None) | Err(MemoryError::ReadBusy) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(applied)
+    }
+
+    pub(crate) fn advance_canvas_batch(&self, budget: usize) -> MemoryResult<bool> {
         self.refresh_source_archive();
         let cold = {
             let state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
@@ -627,6 +686,9 @@ impl MemoryService {
         };
         if cold {
             let opened = self.global_vault();
+            if let Ok(vault) = &opened {
+                vault.hydrate_vectors_if_current();
+            }
             let mut state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
             match opened {
                 Ok(vault) => {
@@ -641,35 +703,56 @@ impl MemoryService {
             }
         }
 
-        let next = {
+        let options = self.native_association_settings();
+        let max_steps = {
+            let state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
+            1 + state.requested.values().filter(|ws| ws.is_some()).count()
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(25);
+        let mut more = false;
+        for _ in 0..max_steps {
+            let next = {
+                let mut state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
+                let ids = std::iter::once(None).chain(
+                    state
+                        .requested
+                        .iter()
+                        .filter_map(|(id, workspace)| workspace.as_ref().map(|_| Some(*id))),
+                );
+                let next =
+                    state.last.and_then(|last| ids.clone().find(|id| *id > last)).unwrap_or(None);
+                state.last = Some(next);
+                next
+            };
+            if let Some(id) = next {
+                self.open_canvas_project(id)?;
+            }
             let mut state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
-            let ids = std::iter::once(None).chain(
-                state
-                    .requested
-                    .iter()
-                    .filter_map(|(id, workspace)| workspace.as_ref().map(|_| Some(*id))),
-            );
-            let next =
-                state.last.and_then(|last| ids.clone().find(|id| *id > last)).unwrap_or(None);
-            state.last = Some(next);
-            next
-        };
-        if let Some(id) = next {
-            self.open_canvas_project(id)?;
+            let (step_more, fast_or_idle) = match state.advance(next, options, budget.clamp(1, 64))
+            {
+                Ok(outcome) => outcome,
+                Err(MemoryError::ReadBusy) => {
+                    more = true;
+                    break;
+                }
+                Err(error) => return Err(error),
+            };
+            if step_more {
+                more = true;
+                break;
+            }
+            if !fast_or_idle || std::time::Instant::now() >= deadline {
+                break;
+            }
         }
-        let mut state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
-        let more = match state.advance(next, self.native_association_settings()) {
-            Ok(more) => more,
-            Err(MemoryError::ReadBusy) => true,
-            Err(error) => return Err(error),
-        };
-        let remaining = match next {
-            Some(last) => state
-                .requested
-                .range((std::ops::Bound::Excluded(last), std::ops::Bound::Unbounded))
-                .any(|(_, workspace)| workspace.is_some()),
-            None => state.requested.values().any(Option::is_some),
-        };
-        Ok(more || remaining)
+        let state = self.canvas.graph.lock().unwrap_or_else(|e| e.into_inner());
+        let remaining = more
+            || state.projections.get(&None).is_none_or(StoredProjection::pending)
+            || state.requested.iter().any(|(id, workspace)| {
+                workspace.is_some()
+                    && (!state.projects.contains_key(id)
+                        || state.projections.get(&Some(*id)).is_none_or(StoredProjection::pending))
+            });
+        Ok(remaining)
     }
 }

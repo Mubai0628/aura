@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { NotificationPreferences } from '../../../shared/notifications';
 import { SwitchRow } from '../ui/SettingRow';
@@ -24,6 +24,8 @@ const SWITCHES: readonly (readonly [
 export function NotificationTile() {
   const api = window.aura?.v1?.notifications;
   const [preferences, setPreferences] = useState<NotificationPreferences>();
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string>();
   useEffect(() => {
     let alive = true;
@@ -40,15 +42,21 @@ export function NotificationTile() {
     };
   }, [api]);
   const save = async (next: NotificationPreferences) => {
+    if (savingRef.current || !api || !preferences) return;
     const before = preferences;
+    savingRef.current = true;
+    setSaving(true);
     setError(undefined);
     setPreferences(next);
     try {
-      setPreferences(await api!.notificationPreferences({ kind: 'set', preferences: next }));
+      setPreferences(await api.notificationPreferences({ kind: 'set', preferences: next }));
     } catch (reason) {
       // The switch goes back to what is in force.
       setPreferences(before);
       setError(userMessage(reason, '通知设置没有保存，请重试。'));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
   return (
@@ -56,6 +64,7 @@ export function NotificationTile() {
       {SWITCHES.map(([kind, name, hint]) => (
         <SwitchRow
           checked={preferences?.[kind]}
+          disabled={preferences === undefined || saving}
           hint={hint}
           key={kind}
           name={name}

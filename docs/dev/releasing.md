@@ -38,7 +38,9 @@ corepack pnpm --filter @aura/chrome-extension build
 
 新版本第一次启动前，启动器问新版本的 Core 哪些数据库要先复制：`aura-core --store-migration-check <数据目录> --replacing <被替换的版本>`。数据库要迁移，或者被替换的版本读不了新版本写入的记录时，都要复制；回到上一个版本时恢复这份复制（回退对话框会说明更新之后的改动会丢失）。
 
-记录含有旧版拒绝的新字段或新枚举时，须更新对应存储的 `RECORDS_READABLE_SINCE`。0.4.0 的执行库和模型库均为 `0.3.3`，0.4.1 起均为 `0.4.1`：0.4.0 读不了压缩的模型请求记录，也拒绝记忆嵌入的传输记录。Core 还单独判断实际库结构是否待迁移，启动器据此决定应备份哪些库。实现见 `crates/aura-persistence-v2/src/record_compatibility.rs` 和 `crates/aura-persistence/src/migration_check.rs`。
+旧版会拒绝或误读本版写入的记录时，须更新对应存储的 `RECORDS_READABLE_SINCE`。0.4.0 的执行库和模型库均为 `0.3.3`，0.4.1 和 0.4.2 均为 `0.4.1`。0.4.0 读不了压缩的模型请求记录，也拒绝记忆嵌入的传输记录。
+
+0.4.3 将[执行库](../../crates/aura-persistence-v2/src/record_compatibility.rs)与[模型库](../../crates/aura-persistence/src/migration_check.rs)的最早可读版本均设为 `0.4.3`。同一用户消息可关联多次执行，0.4.2 会把每次续作都列成一条用户消息；模型提供商配置新增了每分钟上传上限（`upload_limit_mib_per_minute`），0.4.2 会拒绝包含该字段的模型设置记录。Core 同时检查磁盘上的实际结构。用 `--store-migration-check <数据根> --replacing 0.4.2` 核对已有且结构完整的两库时，应当备份执行库、模型库及其日志。可用[执行库与模型库的隔离测试](../../crates/aura-core/tests/core_tests/store_migration_check.rs)核对。
 
 执行库要加表时，Core 在加表前先核对库的身份和结构。上次是正常退出的，整库检查留给就绪后的后台；不是正常退出的，先做整库检查再加表。整库检查随库变大，所有者规模（3.4 GB）的冷读量到过 35 秒，而 Main 最多等 Core 120 秒，超时会退回旧版本。
 

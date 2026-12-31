@@ -20,14 +20,16 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
 
 export interface UiSettingsState {
   loading: boolean;
+  saving: boolean;
   snapshot?: UiSettingsSnapshot | undefined;
   error?: string | undefined;
 }
 
 class UiSettingsStore {
   readonly #listeners = new Set<() => void>();
-  #state: UiSettingsState = { loading: true };
+  #state: UiSettingsState = { loading: true, saving: false };
   #readers = 0;
+  #saving = false;
   /** Each read and save is numbered; an older answer never replaces a newer one. */
   #generation = 0;
 
@@ -54,9 +56,10 @@ class UiSettingsStore {
       if (generation !== this.#generation) return;
       this.#set(
         result.ok
-          ? { loading: false, snapshot: result.value }
+          ? { loading: false, saving: this.#saving, snapshot: result.value }
           : {
               loading: false,
+              saving: this.#saving,
               snapshot: this.#state.snapshot,
               error: unread(result.error),
             },
@@ -65,6 +68,7 @@ class UiSettingsStore {
       if (generation !== this.#generation) return;
       this.#set({
         loading: false,
+        saving: this.#saving,
         snapshot: this.#state.snapshot,
         error: unread(reason),
       });
@@ -73,8 +77,11 @@ class UiSettingsStore {
 
   /** Saves at the revision shown; answers the reason it was not saved, if it was not. */
   save = async (settings: UiSettings): Promise<string | undefined> => {
+    if (this.#saving) return undefined;
     const revision = this.#state.snapshot?.revision;
     if (revision == null) return '界面设置尚未读取，请稍后再改。';
+    this.#saving = true;
+    this.#set({ ...this.#state, saving: true });
     const generation = ++this.#generation;
     try {
       const result = await window.aura.v1.updateUiSettings({
@@ -82,21 +89,31 @@ class UiSettingsStore {
         settings,
       });
       if (result.ok) {
-        if (generation === this.#generation) this.#set({ loading: false, snapshot: result.value });
+        if (generation === this.#generation) {
+          this.#set({ loading: false, saving: false, snapshot: result.value });
+        } else {
+          this.#set({ ...this.#state, saving: false });
+        }
         return undefined;
       }
+      this.#set({ ...this.#state, saving: false });
       void this.reload();
       return userMessage(result.error, '设置没有保存，请重试。');
     } catch (reason) {
+      this.#set({ ...this.#state, saving: false });
       void this.reload();
       return userMessage(reason, '设置没有保存，请重试。');
+    } finally {
+      this.#saving = false;
+      if (this.#state.saving) this.#set({ ...this.#state, saving: false });
     }
   };
 
   resetForTests(): void {
     this.#readers = 0;
+    this.#saving = false;
     this.#generation += 1;
-    this.#state = { loading: true };
+    this.#state = { loading: true, saving: false };
   }
 
   #set(state: UiSettingsState): void {

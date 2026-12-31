@@ -14,6 +14,7 @@ pub fn cause(failure: &NormalizedModelFailure) -> &'static str {
         "model_transport_total_timeout" => "the answer took longer than the connection allows",
         "model_transport_connect_timeout" => "it could not be reached in time",
         "model_reasoning_loop" => "its reasoning kept repeating itself",
+        "model_leaked_tool_markup" => "it leaked raw tool-call markup into plain text",
         _ => match failure.category {
             ModelFailureCategory::Authentication => "it did not accept the connection's key",
             ModelFailureCategory::Authorization => {
@@ -53,6 +54,7 @@ pub fn cause_zh(failure: &NormalizedModelFailure) -> &'static str {
         "model_transport_total_timeout" => "模型服务的回答超过了连接允许的总时长",
         "model_transport_connect_timeout" => "没能按时连上模型服务",
         "model_reasoning_loop" => "模型的推理一直在重复",
+        "model_leaked_tool_markup" => "模型把工具调用的内部标记写进了回复正文",
         _ => match failure.category {
             ModelFailureCategory::Authentication => "模型服务没有接受连接的密钥",
             ModelFailureCategory::Authorization => "连接的密钥没有这个模型的权限",

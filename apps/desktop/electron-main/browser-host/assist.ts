@@ -49,6 +49,8 @@ export class Assists {
           this.#waiting.delete(sessionId);
           clearTimeout(timer);
           this.#pages.setAssist(sessionId, pageId, undefined);
+          if (outcome !== 'done' && outcome !== 'closed')
+            this.#pages.setUserControl(sessionId, pageId, true);
           resolve(outcome);
         },
       };

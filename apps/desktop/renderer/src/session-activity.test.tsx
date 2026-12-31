@@ -1,7 +1,12 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { AppSidebar } from './AppSidebar';
-import { ACTIVITY_EVERY_MS, useSessionActivity } from './session-activity';
+import { SessionList } from './SessionList';
+import {
+  ACTIVITY_EVERY_MS,
+  useSessionActivity,
+  useSessionActivityDetails,
+} from './session-activity';
 
 // The sidebar marks the
 // conversations whose turn really is under way, as Core reports them, and follows them as they
@@ -108,4 +113,60 @@ test('a hidden window does not ask', async () => {
   });
   expect(read).not.toHaveBeenCalled();
   hidden.mockRestore();
+});
+
+function WaitingDetail({ sessionId }: { sessionId: string }) {
+  return <output>{useSessionActivityDetails().get(sessionId)?.waitingFor ?? 'none'}</output>;
+}
+
+test('detailed activity exposes waiting reason and keeps waiting above older unseen notices', async () => {
+  read.mockResolvedValueOnce({
+    ok: true,
+    value: {
+      sessions: [{ session_id: 'ses_a', state: 'waiting', waiting_for: 'question' }],
+    },
+  });
+  render(<WaitingDetail sessionId="ses_a" />);
+  await act(async () => {});
+  expect(screen.getByRole('status').textContent).toBe('question');
+
+  render(
+    <SessionList
+      activeScreen="workspace"
+      activityDetails={
+        new Map([
+          ['ses_a', { state: 'waiting', waitingFor: 'question' }],
+          ['ses_b', { state: 'running' }],
+        ])
+      }
+      onSelectSession={vi.fn()}
+      selectedSessionId="ses_c"
+      unseenDetails={
+        new Map([
+          ['ses_a', 'completed'],
+          ['ses_c', 'failed'],
+        ])
+      }
+      workspace={{
+        id: 'wsp_1',
+        name: 'Mini-Game',
+        root: 'C:\\Mini-Game',
+        sessions: [
+          { id: 'ses_a', state: 'active', title: '提问中' },
+          { id: 'ses_b', state: 'active', title: '运行中' },
+          { id: 'ses_c', state: 'active', title: '失败未看' },
+        ],
+      }}
+    />,
+  );
+  const waitingRow = screen.getByText('提问中').closest('li')!;
+  const runningRow = screen.getByText('运行中').closest('li')!;
+  const failedRow = screen.getByText('失败未看').closest('li')!;
+  expect(waitingRow.getAttribute('data-status')).toBe('waiting');
+  expect(waitingRow.querySelector('.session-state')!.className).toContain('is-waiting');
+  expect(screen.getByText('提问中').closest('button')!.getAttribute('title')).toBe('模型提问中');
+  expect(runningRow.getAttribute('data-status')).toBe('running');
+  expect(runningRow.querySelector('.session-state')!.className).toContain('is-running');
+  expect(failedRow.getAttribute('data-status')).toBe('notice-failed');
+  expect(failedRow.querySelector('.session-state')!.className).toContain('notice-failed');
 });

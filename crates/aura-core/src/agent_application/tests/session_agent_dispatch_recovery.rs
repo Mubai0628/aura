@@ -298,3 +298,59 @@ async fn session_agent_dispatch_activity_wakes_a_queued_peer_after_its_model_is_
         .expect("attempt count after claim");
     assert_eq!(attempts, 0, "a claimed delivery clears its bounded retry state");
 }
+
+pub(super) async fn continue_received_once(
+    runtime: &crate::RuntimeState,
+    sender: SessionId,
+    receiver: SessionId,
+    delivery: EventId,
+    old_run: AgentRunId,
+) {
+    let history = || call(runtime, "agent.history", json!({"session_id":receiver,"limit":10}));
+    let previous = history().await;
+    let old = &previous["turns"][0]["turn"];
+    assert_eq!(old["root_user_event_id"], json!(delivery));
+    let request = json!({"session_id":receiver,"turn_task_id":old["turn_task_id"],"root_user_event_id":delivery,"expected_revision":old["revision"]});
+    let next = call(runtime, "agent.continue", request.clone()).await;
+    let duplicate = call(runtime, "agent.continue", request).await;
+    let run = &next["run"]["agent_run_id"];
+    assert!(run.is_string() && *run != json!(old_run));
+    assert_eq!(duplicate["run"]["agent_run_id"], *run);
+    let visible = tokio::time::timeout(Duration::from_secs(18), async {
+        loop {
+            let after = history().await;
+            if after["turns"][1]["turn"]["state"]["state"] == "completed" {
+                break after;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("receiver finished remaining work");
+    assert_eq!(visible["turns"].as_array().expect("receiver history").len(), 2);
+    assert_eq!(visible["turns"][0]["turn"], *old);
+    let successor = &visible["turns"][1];
+    assert_eq!(successor["turn"]["root_user_event_id"], json!(delivery));
+    assert_eq!(successor["user_messages"], json!([]));
+    assert_eq!(successor["peer_input"]["source_session_id"], json!(sender));
+    let activity = call(runtime, "agent.sessions.activity", json!({})).await;
+    let replies = activity["peer_results"]
+        .as_array()
+        .expect("one response")
+        .iter()
+        .filter(|e| e["delivery_id"] == json!(delivery))
+        .collect::<Vec<_>>();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0]["session_id"], json!(sender));
+    assert_eq!(replies[0]["state"], "completed");
+    let mailbox =
+        call(runtime, "agent.team.peers.get", json!({"session_id":sender,"view":"all"})).await;
+    let entry = mailbox["entries"]
+        .as_array()
+        .expect("mailbox")
+        .iter()
+        .find(|e| e["delivery"]["delivery_id"] == json!(delivery))
+        .expect("same delivery");
+    assert_eq!(entry["delivery"]["target_run_id"], *run);
+    assert_eq!(entry["budget"]["used"], 1);
+}

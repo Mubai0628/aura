@@ -8,6 +8,7 @@ use aura_agent_collaboration::{
 impl AgentApplication {
     pub(in crate::agent_application) fn stop_maintenance(&self) {
         self.profile_maintenance.stop();
+        self.memory_maintenance.stop();
     }
 
     pub(in crate::agent_application) async fn schedule_background_maintenance(
@@ -17,7 +18,7 @@ impl AgentApplication {
         if self
             .store
             .read(StoreStep::run(run, "agents.maintenance.source"), move |db| {
-                Ok(aura_agent_collaboration::dispatch::for_run(db, run)?.is_some())
+                Ok(aura_persistence_v2::agent::peer_input::for_run(db, run)?.is_some())
             })
             .await?
         {
@@ -26,6 +27,12 @@ impl AgentApplication {
         if let Err(error) = self.schedule_profile(run).await {
             append_core_log(
                 "agents.profile_schedule_failed",
+                serde_json::json!({"run":run,"reason":error.to_string()}),
+            );
+        }
+        if let Err(error) = self.schedule_memory(run).await {
+            append_core_log(
+                "memory.schedule_failed",
                 serde_json::json!({"run":run,"reason":error.to_string()}),
             );
         }
@@ -43,12 +50,14 @@ impl AgentApplication {
             return Ok(());
         }
         let session = turn.session_id;
+        let Some(permit) = self.installer.scheduling(None)? else { return Ok(()) };
         if !self.profile_maintenance.enqueue(session, run) {
             return Ok(());
         }
         let weak = Arc::downgrade(self);
         let owner = self.profile_maintenance.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             while let Some(run) = owner.next(session) {
                 let Some(app) = weak.upgrade() else { break };
                 let result =
@@ -219,11 +228,9 @@ impl AgentApplication {
         );
         let permission = self.freeze_permission(previous.session_id).await?;
         let app = self.clone();
-        let (turn, bundle, registry, task) = self.store.run_critical(
-            StoreStep::run(run, "agents.profile.sources"), StoreAccess::Read,
-            move || -> anyhow::Result<_> {
-                let journal = app.execution.journal.lock()?;
-                let db = journal.database.connection();
+        let (turn, bundle, registry, task) = self.store.read_snapshot(
+            StoreStep::run(run, "agents.profile.sources"),
+            move |db| -> anyhow::Result<_> {
                 let source = turns::load_run(db, run)?;
                 let turn = turns::load(db, source.turn_task_id)?;
                 let registry = app.prepare_registry(db, &turn, &permission, UtcTimestamp::now(), false)?.0.snapshot_ref;

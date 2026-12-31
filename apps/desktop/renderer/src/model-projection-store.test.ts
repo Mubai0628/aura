@@ -93,4 +93,79 @@ describe('scoped model projection store', () => {
     stop();
     expect(window.aura.v1.unsubscribeModelProjection).toHaveBeenCalledTimes(1);
   });
+
+  test('caps simultaneous in-flight subscription RPCs at 4 and drains queued routes', async () => {
+    const pending: Array<() => void> = [];
+    let currentInFlight = 0;
+    let maxInFlight = 0;
+    vi.mocked(window.aura.v1.subscribeModelProjection).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          currentInFlight += 1;
+          maxInFlight = Math.max(maxInFlight, currentInFlight);
+          pending.push(() => {
+            currentInFlight -= 1;
+            resolve({ ok: true, value: undefined });
+          });
+        }),
+    );
+
+    const stops = Array.from({ length: 20 }, (_, index) => {
+      const id = `mpf_01ARZ3NDEKTSV4RRFFQ69G${String(index).padStart(4, '0')}`;
+      return subscribeScopedModelProjection(
+        {
+          projection_kind: 'model_profile',
+          projection_scope: { model_profile_id: id, type: 'model_profile' },
+        },
+        vi.fn(),
+      );
+    });
+
+    expect(window.aura.v1.subscribeModelProjection).toHaveBeenCalledTimes(4);
+    expect(maxInFlight).toBe(4);
+
+    while (pending.length > 0) {
+      const next = pending.shift()!;
+      next();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    expect(window.aura.v1.subscribeModelProjection).toHaveBeenCalledTimes(20);
+    expect(maxInFlight).toBe(4);
+    for (const stop of stops) stop();
+  });
+
+  test('coalesces unsubscribing queued-but-unsent routes to zero IPC calls', async () => {
+    const pending: Array<() => void> = [];
+    vi.mocked(window.aura.v1.subscribeModelProjection).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          pending.push(() => resolve({ ok: true, value: undefined }));
+        }),
+    );
+
+    const routes = Array.from({ length: 6 }, (_, index) => ({
+      projection_kind: 'model_profile' as const,
+      projection_scope: {
+        model_profile_id: `mpf_01ARZ3NDEKTSV4RRFFQ69Q${String(index).padStart(4, '0')}`,
+        type: 'model_profile' as const,
+      },
+    }));
+    const stops = routes.map((route) => subscribeScopedModelProjection(route, vi.fn()));
+    expect(window.aura.v1.subscribeModelProjection).toHaveBeenCalledTimes(4);
+
+    // Unsubscribe the two routes that were queued and never sent.
+    stops[4]!();
+    stops[5]!();
+
+    while (pending.length > 0) {
+      pending.shift()!();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    expect(window.aura.v1.subscribeModelProjection).toHaveBeenCalledTimes(4);
+    expect(window.aura.v1.unsubscribeModelProjection).not.toHaveBeenCalled();
+  });
 });

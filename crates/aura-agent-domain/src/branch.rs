@@ -1,7 +1,7 @@
 //! A new conversation that starts from one finished turn of another. It carries the
 //! conversation up to that turn — what the user sees and what the model is sent — and nothing that
 //! acts: no operations, approvals, grants, queued messages, terminals or processes.
-use aura_domain_common::{SessionId, TurnTaskId, UtcTimestamp, WorkspaceId};
+use aura_domain_common::{EventId, SessionId, TurnTaskId, UtcTimestamp, WorkspaceId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -11,8 +11,11 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct AgentSessionBranchRequest {
     pub session_id: SessionId,
-    /// The finished turn the branch continues from; it and every turn before it are carried.
+    /// Normally the branch includes this turn. Editing its user message excludes the turn.
     pub turn_task_id: TurnTaskId,
+    /// Only an exact match for this turn's own user input may select an exclusive boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_user_event_id: Option<EventId>,
 }
 
 /// Where a branch came from: shown above its first own turn.
@@ -23,6 +26,9 @@ pub struct AgentBranchOrigin {
     /// The conversation's title when the branch was made.
     pub source_title: String,
     pub source_turn_task_id: TurnTaskId,
+    /// For an edited message the numbered turn is the first one omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_user_event_id: Option<EventId>,
     /// The turn's number in that conversation, counting from 1.
     pub turn_number: u32,
     pub created_at: UtcTimestamp,

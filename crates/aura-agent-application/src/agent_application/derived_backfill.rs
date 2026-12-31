@@ -68,6 +68,7 @@ impl DerivedBackfill {
         let task = tokio::spawn(async move {
             // The cursor and the scan are owned by the task and shared with the bounded sections:
             // a section runs on a blocking thread, which needs its own handle to them.
+            let mut sweep = super::checkpoints::Maintenance::new();
             let poll_cursor = Arc::new(Mutex::new(desktop::PollBackfillCursor::default()));
             let repair_scan = Arc::new(Mutex::new(stream::RepairScan::default()));
             loop {
@@ -83,6 +84,7 @@ impl DerivedBackfill {
                     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                     continue;
                 }
+                sweep.when_idle(&app, &task_stop).await;
                 let streams = copy_streams(&app, &repair_scan).await;
                 let polls = copy_polls(&app, &poll_cursor).await;
                 if matches!(streams, Pass::CopyFailed) {

@@ -6,8 +6,9 @@ use aura_config::{
 };
 use aura_domain_common::{EndpointId, ModelProfileId, ProviderId};
 use aura_model_domain::{
-    EndpointAuthScheme, ModelApiFormat, ModelDiscoveryMode, ModelEndpointConfig,
-    ModelProviderSource, ModelRegistryConfig,
+    EndpointAuthScheme, MAX_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE,
+    MIN_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE, ModelApiFormat, ModelDiscoveryMode,
+    ModelEndpointConfig, ModelProviderSource, ModelRegistryConfig,
 };
 use thiserror::Error;
 
@@ -122,6 +123,10 @@ pub enum ModelConfigValidationError {
     DuplicateCatalogProviderBinding { catalog_provider_id: String },
     #[error("model {model_profile_id} notes are not canonical or contain prohibited characters")]
     InvalidModelNotes { model_profile_id: ModelProfileId },
+    #[error(
+        "provider {provider_id} upload_limit_mib_per_minute ({value}) must be between 16 and 4096"
+    )]
+    InvalidProviderUploadLimit { provider_id: ProviderId, value: u32 },
 }
 
 pub fn registry_from_document(
@@ -150,6 +155,14 @@ pub fn validate_model_registry(
 
     for provider in registry.providers.values() {
         require_nonblank("provider.display_name", &provider.display_name)?;
+        if !(MIN_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE..=MAX_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE)
+            .contains(&provider.upload_limit_mib_per_minute)
+        {
+            return Err(ModelConfigValidationError::InvalidProviderUploadLimit {
+                provider_id: provider.id,
+                value: provider.upload_limit_mib_per_minute,
+            });
+        }
         if !provider_slugs.insert(provider.slug.as_str()) {
             return Err(ModelConfigValidationError::DuplicateProviderSlug {
                 slug: provider.slug.to_string(),
@@ -502,6 +515,16 @@ fn validate_model(
                 field,
             });
         }
+    }
+    if let Some(percent) = model.context.compaction_threshold_percent
+        && !(aura_model_domain::MIN_COMPACTION_THRESHOLD_PERCENT
+            ..=aura_model_domain::MAX_COMPACTION_THRESHOLD_PERCENT)
+            .contains(&percent)
+    {
+        return Err(ModelConfigValidationError::InvalidContextLimit {
+            model_profile_id: model.id,
+            field: "compaction_threshold_percent",
+        });
     }
     let current_endpoint_fingerprint = endpoint_fingerprint(endpoint).map_err(|error| {
         ModelConfigValidationError::InvalidBaseUrl {

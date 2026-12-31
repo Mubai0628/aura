@@ -60,6 +60,26 @@ fn addition_is_active(
         && super::peer_input::delivery(db, &value)?.is_none())
 }
 
+/// Both a consumed queue message and a direct mode start leave their admission fact behind.
+pub fn submission_receipt(
+    db: &Connection,
+    probe: &AgentSubmissionProbe,
+) -> StoreResult<AgentSubmissionReceipt> {
+    let owner = probe.command_invocation_id.to_string();
+    let queued: Option<serde_json::Value> = facts::latest(db, &owner, "agent.inbox_command")?;
+    let direct: Option<(AgentStartRequest, AgentRunId)> =
+        facts::latest(db, &owner, "agent.submission")?;
+    let accepted = match (queued, direct) {
+        (None, None) => false,
+        (Some(value), None) => {
+            serde_json::from_value::<AgentSubmitRequest>(value)?.session_id == probe.session_id
+        }
+        (None, Some((request, _))) => request.session_id == probe.session_id,
+        _ => return Err(Error::Conflict),
+    };
+    Ok(AgentSubmissionReceipt { accepted })
+}
+
 fn replay<T: serde::Serialize>(
     db: &Connection,
     command: CommandInvocationId,
@@ -177,6 +197,7 @@ pub fn submit_prepared(
     if replay(tx, command, input)? {
         return load(tx, input.session_id);
     }
+    super::resumption::FileRestoreClaim::ensure_idle(input.session_id)?;
     if prepared.len() != input.attachments.len() {
         return Err(Error::Invalid("agent.attachments_unprepared"));
     }
@@ -259,6 +280,7 @@ pub fn mutate(
     if replay(tx, command, input)? {
         return load(tx, input.session_id);
     }
+    super::resumption::FileRestoreClaim::ensure_idle(input.session_id)?;
     let previous = load(tx, input.session_id)?;
     if previous.revision != input.expected_revision {
         return Err(Error::Conflict);

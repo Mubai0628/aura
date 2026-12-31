@@ -21,10 +21,14 @@ fn model_search_and_recent_withhold_sensitive_notes_before_numbering_them() {
     }
     fixture.memory.global_vault().expect("index both fixture notes");
     for (action, input) in [
-        ("memory.search", json!({"scope":"global","query":"amber"})),
+        (
+            "memory.search",
+            json!({"scope":"global","queries":[{"fields":["body"],"query":"amber"}]}),
+        ),
         ("memory.list_recent", json!({"scope":"global"})),
     ] {
-        let value = fixture.tool(action, input);
+        let result = fixture.tool(action, input);
+        let value = if action == "memory.search" { &result["results"][0] } else { &result };
         let hits =
             value["hits"].as_array().unwrap_or_else(|| panic!("{action} returned {value:#}"));
         assert_eq!(hits.len(), 1, "expected one safe hit, {action} returned {value:#}");

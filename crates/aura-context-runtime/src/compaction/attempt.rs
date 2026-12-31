@@ -28,10 +28,14 @@ pub(super) fn validate_prepared_compaction_attempt(
         return Err(invalid(logical_reason(error)));
     }
     let checks = [
-        (attempt.attempt_ordinal != 1, "attempt_ordinal"),
+        (
+            !(1..=aura_context_domain::MAX_COMPACTION_ATTEMPTS).contains(&attempt.attempt_ordinal),
+            "attempt_ordinal",
+        ),
         (isolated && !logical.tool_schema_set.tools.is_empty(), "isolated_tools"),
         (isolated && !logical.attachments.is_empty(), "isolated_attachments"),
         (isolated == logical.closing_question.is_some(), "closing_question"),
+        (isolated && !logical.closing_exchange.is_empty(), "isolated_closing_exchange"),
         (isolated && logical.provider_continuation.is_some(), "isolated_continuation"),
         (!matches!(logical.output_request.format, ModelOutputFormat::Text), "output_format"),
         (logical.model_step_id != execution.model_step_id, "model_step"),

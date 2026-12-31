@@ -1,6 +1,8 @@
 //! Frozen prompt material and model-visible history source classification.
 use super::*;
 mod prompt_state;
+mod read_progress;
+mod todo_progress;
 pub(super) use prompt_state::{CHECKPOINT_RULES, CONTROL_STATE, prompt_state, write_control_state};
 
 pub(in crate::agent_application) fn core_tool(
@@ -18,6 +20,10 @@ pub(in crate::agent_application) fn core_tool(
                 | "task_lineage.reconcile"
                 | "task_lineage.review_completion"
                 | "task_lineage.read_sources"
+                | aura_agent_domain::TASK_BRIEF_UPSERT
+                | aura_agent_domain::TASK_BRIEF_CLOSE
+                | aura_agent_domain::TASK_BRIEF_HISTORY
+                | aura_agent_domain::TASK_BRIEF_REOPEN
                 | "normal.complete"
                 | aura_agent_domain::SESSION_REPLY
                 | "query.user_question"

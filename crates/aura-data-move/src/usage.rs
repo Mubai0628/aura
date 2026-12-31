@@ -92,7 +92,7 @@ fn kind_of(part: Part, below: &Path) -> StorageUseKind {
 fn store_kind(name: &str) -> StorageUseKind {
     match name {
         "v2-message-captures" | "v2-attachment-entries" => StorageUseKind::Sessions,
-        "v2-execution" | "artifact-objects" => StorageUseKind::Execution,
+        "v2-execution" | "artifact-objects" | "task-checkpoints" => StorageUseKind::Execution,
         "migration-backups" => StorageUseKind::Backups,
         "tool-package-store" | "v2-packages" | "v2-hooks" | "v2-mcp" => StorageUseKind::Extensions,
         _ if name.starts_with("aura.db") => StorageUseKind::Sessions,

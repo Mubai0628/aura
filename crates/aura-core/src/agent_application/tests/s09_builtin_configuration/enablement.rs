@@ -1,11 +1,11 @@
 use super::*;
 
 fn has_http(request: &Value) -> bool {
-    let entry = aura_tool_registry::agent_release::release()
+    let _entry = aura_tool_registry::agent_release::release()
         .expect("release")
         .entry("http.request")
         .expect("HTTP");
-    let wire = aura_model_domain::provider_wire_tool_name("http.request", entry.definition.tool_id);
+    let wire = aura_model_domain::provider_clean_wire_tool_name("http.request");
     request["tools"].as_array().into_iter().flatten().any(|t| t["function"]["name"] == wire)
 }
 

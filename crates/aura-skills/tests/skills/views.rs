@@ -7,6 +7,8 @@ fn shown(directory: &str) -> String {
     let found = FoundSkill {
         relative: "pdf".into(),
         directory: PathBuf::from(directory),
+        canonical_root: None,
+        linked: false,
         scanned: Err(SkillPackageError::MissingSkillFile),
     };
     view(&found, SkillSource::Workspace, None, None, false).path

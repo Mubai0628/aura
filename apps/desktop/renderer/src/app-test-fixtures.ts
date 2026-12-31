@@ -12,6 +12,7 @@ import type {
 } from '../../shared/aura-api';
 import { resetScopedModelProjectionStoreForTests } from './model-projection-store';
 import { resetModelSettingsStoreForTests } from './model-settings-store';
+import { resetDesktopUiStateForTests } from './desktop-ui-state';
 import { resetComposerDraftsForTests } from './agent-session/composer-drafts';
 import { resetPictureReadsForTests } from './composer-attachments/picture-reads';
 import { emptySessionGrantRoutes } from './security/session-grant-test-routes';
@@ -461,6 +462,7 @@ export function installAppTestEnvironment() {
     cleanup();
     resetModelSettingsStoreForTests();
     resetScopedModelProjectionStoreForTests();
+    resetDesktopUiStateForTests();
     vi.restoreAllMocks();
   });
 }

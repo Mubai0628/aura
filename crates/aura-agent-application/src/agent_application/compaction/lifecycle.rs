@@ -29,14 +29,16 @@ impl CompactionLifecycleSink for Execution {
                             .and_then(|mut journal| {
                                 journal.database.unit_of_work(|tx| {
                                     let now = UtcTimestamp::now();
-                                    store::begin(tx, &record, source_content.as_bytes())?;
-                                    if let Some(manual) = &manual {
-                                        aura_persistence_v2::context::manual_compaction::consume(
-                                            tx,
-                                            manual,
-                                            Some(&record),
-                                            now,
-                                        )?;
+                                    if attempt_ordinal == 1 {
+                                        store::begin(tx, &record, source_content.as_bytes())?;
+                                        if let Some(manual) = &manual {
+                                            aura_persistence_v2::context::manual_compaction::consume(
+                                                tx,
+                                                manual,
+                                                Some(&record),
+                                                now,
+                                            )?;
+                                        }
                                     }
                                     store::start_attempt(
                                         tx,
@@ -56,6 +58,45 @@ impl CompactionLifecycleSink for Execution {
                                             started_at: now,
                                             terminal_at: None,
                                         },
+                                    )
+                                })
+                            })
+                            .map_err(|e| anyhow::anyhow!(e.to_string()))
+                    },
+                )
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+    fn mark_attempt_failed_for_retry<'a>(
+        &'a self,
+        f: &'a CompactionAttemptFailureCommit,
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async move {
+            let journal = Arc::clone(&self.app.execution.journal);
+            let record_id = self.record.id;
+            let agent_run_id = self.record.agent_run_id;
+            let failure = f.clone();
+            self.app
+                .store
+                .run_critical(
+                    StoreStep::run(agent_run_id, "agent.compaction.fail_for_retry"),
+                    StoreAccess::Write,
+                    move || {
+                        journal
+                            .lock()
+                            .and_then(|mut j| {
+                                j.database.unit_of_work(|tx| {
+                                    let a = failure.attempt.as_ref().ok_or(
+                                        aura_persistence_core::PersistenceCoreError::Conflict,
+                                    )?;
+                                    store::fail_attempt_for_retry(
+                                        tx,
+                                        record_id,
+                                        a.attempt_ordinal,
+                                        failure.transport_attempt_id,
+                                        Some(failure.error_code.clone()),
+                                        UtcTimestamp::now(),
                                     )
                                 })
                             })

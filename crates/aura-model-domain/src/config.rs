@@ -51,6 +51,27 @@ pub enum ModelProviderSource {
     Custom { catalog_provider_id: Option<String> },
 }
 
+/// Default per-provider upload rate limit in MiB per 60-second window.
+pub const DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE: u32 = 128;
+/// Minimum configurable per-provider upload rate limit in MiB per 60-second window.
+pub const MIN_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE: u32 = 16;
+/// Maximum configurable per-provider upload rate limit in MiB per 60-second window.
+pub const MAX_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE: u32 = 4096;
+
+#[must_use]
+pub const fn default_provider_upload_limit_mib_per_minute() -> u32 {
+    DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE
+}
+
+#[must_use]
+pub const fn default_provider_upload_limit_bytes_per_minute() -> u64 {
+    (DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE as u64) * 1024 * 1024
+}
+
+const fn is_default_provider_upload_limit_mib_per_minute(value: &u32) -> bool {
+    *value == DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelProviderConfig {
@@ -70,6 +91,20 @@ pub struct ModelProviderConfig {
     /// still read and decides nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backup_endpoint_ids: Vec<EndpointId>,
+    /// Maximum upload volume allowed for this provider per 60-second window (in MiB).
+    #[serde(
+        default = "default_provider_upload_limit_mib_per_minute",
+        skip_serializing_if = "is_default_provider_upload_limit_mib_per_minute"
+    )]
+    pub upload_limit_mib_per_minute: u32,
+}
+
+impl ModelProviderConfig {
+    /// Per-60-second upload limit in bytes for this provider.
+    #[must_use]
+    pub const fn upload_limit_bytes_per_minute(&self) -> u64 {
+        (self.upload_limit_mib_per_minute as u64) * 1024 * 1024
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -171,9 +206,28 @@ pub enum SummaryLengthMode {
     Custom,
 }
 
+pub const DEFAULT_COMPACTION_THRESHOLD_PERCENT: u8 = 85;
+pub const MIN_COMPACTION_THRESHOLD_PERCENT: u8 = 25;
+pub const MAX_COMPACTION_THRESHOLD_PERCENT: u8 = 95;
+pub const MAX_OUTPUT_WINDOW_PERCENT: u64 = 80;
+
 #[must_use]
 pub fn automatic_summary_tokens(window: u64) -> u64 {
     (u128::from(window) * 3 / 100).clamp(3_000, 12_000) as u64
+}
+
+#[must_use]
+pub fn max_output_tokens_limit_for_window(window_tokens: u64) -> u64 {
+    ((u128::from(window_tokens) * u128::from(MAX_OUTPUT_WINDOW_PERCENT)) / 100).max(1) as u64
+}
+
+#[must_use]
+pub fn compaction_threshold_tokens(window_tokens: u64, threshold_percent: u8) -> u64 {
+    let pct = u128::from(
+        threshold_percent.clamp(MIN_COMPACTION_THRESHOLD_PERCENT, MAX_COMPACTION_THRESHOLD_PERCENT),
+    );
+    let budget = (u128::from(window_tokens) * pct / 100) as u64;
+    budget.clamp(1, window_tokens.saturating_sub(1).max(1))
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -188,9 +242,16 @@ pub struct ModelContextWindowConfig {
     pub historical_snapshot_max_tokens: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary_length_mode: Option<SummaryLengthMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_threshold_percent: Option<u8>,
 }
 
 impl ModelContextWindowConfig {
+    #[must_use]
+    pub fn effective_compaction_threshold_percent(&self) -> u8 {
+        self.compaction_threshold_percent.unwrap_or(DEFAULT_COMPACTION_THRESHOLD_PERCENT)
+    }
+
     #[must_use]
     pub fn summary_target_tokens(&self) -> u64 {
         self.summary_target_for_window(self.runtime_effective_window_tokens)
@@ -398,6 +459,7 @@ mod tests {
             runtime_effective_window_tokens: 32_000,
             summary_length_mode: None,
             historical_snapshot_max_tokens: 1_024,
+            compaction_threshold_percent: None,
         };
 
         assert_eq!(config.effective_window_tokens(true), 32_000);
@@ -458,5 +520,12 @@ mod tests {
             "unknown": true
         });
         assert!(serde_json::from_value::<ModelContextWindowConfig>(value).is_err());
+    }
+
+    #[test]
+    fn compaction_threshold_tokens_clamps_to_min_25_percent_and_preserves_default_85() {
+        assert_eq!(super::compaction_threshold_tokens(1_000_000, 25), 250_000);
+        assert_eq!(super::compaction_threshold_tokens(1_000_000, 10), 250_000);
+        assert_eq!(super::compaction_threshold_tokens(1_000_000, 85), 850_000);
     }
 }

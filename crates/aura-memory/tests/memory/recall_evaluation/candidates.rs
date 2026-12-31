@@ -211,6 +211,7 @@ impl<'a> EvalVault<'a> {
 
     pub(super) fn with_aliases(
         &self,
+        query: &str,
         terms: &QueryTerms,
         direct: &[Candidate],
         scoring: Scoring,
@@ -219,8 +220,10 @@ impl<'a> EvalVault<'a> {
     ) -> Vec<Candidate> {
         let mut names = BTreeMap::<_, f64>::new();
         for seed in direct.iter().take(2) {
-            for name in
-                self.index.candidate_aliases(&seed.row.path, terms).expect("persisted aliases")
+            for name in self
+                .index
+                .candidate_aliases(&seed.row.path, terms, Some(query))
+                .expect("persisted aliases")
             {
                 names
                     .entry(name)

@@ -1,8 +1,9 @@
 //! Skill folders: the fingerprint covers every file, links are never followed, limits hold,
 //! resources stay inside the folder, and the root scan finds Skills one category deep.
 use aura_skills::{
-    FileHashCache, MAX_RESOURCE_BYTES, SkillPackageError, SkillResourceError, SkillSetting,
-    SkillSource, SkillState, read_resource, scan_root, scan_skill, skill_id, view,
+    FileHashCache, MAX_RESOURCE_BYTES, SkillLimits, SkillPackageError, SkillResourceError,
+    SkillSetting, SkillSource, SkillState, read_resource, scan_root, scan_root_with_link_roots,
+    scan_skill, scan_skill_with_limits, skill_id, view,
 };
 use std::path::Path;
 
@@ -88,7 +89,85 @@ fn links_limits_and_bad_skill_files_are_refused() {
     );
     let large = skill(temp.path(), "large");
     std::fs::write(large.join("blob.bin"), vec![0_u8; 9 * 1024 * 1024]).expect("blob");
-    assert_eq!(scan_skill(&large, &cache).expect_err("too large"), SkillPackageError::TooLarge);
+    assert!(scan_skill(&large, &cache).is_ok(), "9 MiB succeeds under default real-world limits");
+    let tight = SkillLimits { max_bytes: 4 * 1024 * 1024, ..SkillLimits::DEFAULT };
+    assert!(
+        matches!(
+            scan_skill_with_limits(&large, &cache, tight),
+            Err(SkillPackageError::TooLarge(msg)) if msg.contains("总大小") && msg.contains("4 MB")
+        ),
+        "byte limit gives a specific reason"
+    );
+    let many_files = SkillLimits { max_files: 1, ..SkillLimits::DEFAULT };
+    assert!(
+        matches!(
+            scan_skill_with_limits(&large, &cache, many_files),
+            Err(SkillPackageError::TooLarge(msg)) if msg.contains("文件数") && msg.contains('1')
+        ),
+        "file count limit gives a specific reason"
+    );
+    let deep = skill(temp.path(), "deep");
+    write(&deep.join("a/b/c/d.md"), "deep");
+    let shallow = SkillLimits { max_depth: 2, ..SkillLimits::DEFAULT };
+    assert!(
+        matches!(
+            scan_skill_with_limits(&deep, &cache, shallow),
+            Err(SkillPackageError::TooLarge(msg)) if msg.contains("目录层级") && msg.contains('2')
+        ),
+        "depth limit gives a specific reason"
+    );
+}
+
+#[test]
+fn markdown_links_inside_code_spans_and_fences_are_not_missing_references() {
+    let temp = tempfile::tempdir().expect("temp");
+    let directory = temp.path().join("code-links");
+    write(
+        &directory.join("SKILL.md"),
+        "---\nname: code-links\ndescription: d\n---\n\n\
+Example inline: `1. [名称](url)（updatedAtText）` and ``[foo](bar/baz.md)``.\n\n\
+```markdown\n[ignored](references/in-fence.md)\n```\n\n\
+~~~\n[ignored2](references/in-tilde.md)\n~~~\n\n\
+Stray bracket foo](references/not-a-link.md).\n\n\
+Real link: [missing](references/real-missing.md) and [ok](references/present.md).\n",
+    );
+    write(&directory.join("references/present.md"), "# Present\n");
+    let package = scan_skill(&directory, &FileHashCache::default()).expect("valid");
+    assert_eq!(package.missing_references, ["references/real-missing.md"]);
+}
+
+#[test]
+fn allowed_link_roots_follow_safe_junctions_and_still_block_escapes_cycles_and_inner_links() {
+    let temp = tempfile::tempdir().expect("temp");
+    let agents_root = temp.path().join(".agents/skills");
+    let claude_root = temp.path().join(".claude/skills");
+    let outside = tempfile::tempdir().expect("outside");
+    std::fs::create_dir_all(&agents_root).expect("agents");
+    std::fs::create_dir_all(&claude_root).expect("claude");
+    let real_skill = skill(&agents_root, "shared");
+    skill(outside.path(), "external");
+    junction::create(&real_skill, claude_root.join("shared")).expect("safe junction");
+    junction::create(outside.path().join("external"), claude_root.join("escape"))
+        .expect("escape junction");
+    junction::create(&claude_root, claude_root.join("self-cycle")).expect("cycle junction");
+
+    let allowed = vec![agents_root.clone(), claude_root.clone()];
+    let found = scan_root_with_link_roots(&claude_root, &FileHashCache::default(), &allowed);
+    let by_name = |name: &str| found.iter().find(|f| f.relative == name).expect(name);
+    let shared = by_name("shared");
+    assert!(shared.linked);
+    assert!(shared.canonical_root.is_some());
+    assert!(shared.scanned.is_ok(), "{:?}", shared.scanned);
+    assert!(matches!(by_name("escape").scanned, Err(SkillPackageError::Linked(_))));
+    assert!(matches!(by_name("self-cycle").scanned, Err(SkillPackageError::Linked(_))));
+
+    // Even when the outer junction is allowed, a reparse point inside the target is still refused.
+    let inner_parent = skill(&agents_root, "has-inner-link");
+    junction::create(outside.path(), inner_parent.join("inner")).expect("inner junction");
+    junction::create(&inner_parent, claude_root.join("has-inner-link")).expect("outer junction");
+    let found = scan_root_with_link_roots(&claude_root, &FileHashCache::default(), &allowed);
+    let inner = found.iter().find(|f| f.relative == "has-inner-link").expect("inner");
+    assert!(matches!(inner.scanned, Err(SkillPackageError::Linked(_))));
 }
 
 #[test]

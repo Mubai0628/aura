@@ -76,6 +76,43 @@ pub fn validate_maintenance_output(output: &MemoryMaintenanceOutput) -> MemoryRe
     Ok(())
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AppliedMemoryKind {
+    Created,
+    Updated,
+    Superseded,
+    Conflicted,
+    Event,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AppliedMemoryItem {
+    pub kind: AppliedMemoryKind,
+    pub scope: MemoryScope,
+    pub title: String,
+    pub path: Option<String>,
+    pub summary: String,
+}
+
+fn note_title(body: &str, path: &WorkspacePath) -> String {
+    if let Some(heading) = body
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("# ").map(str::trim))
+        .filter(|s| !s.is_empty())
+    {
+        return heading.chars().take(120).collect();
+    }
+    path.as_str().rsplit('/').next().unwrap_or(path.as_str()).trim_end_matches(".md").to_owned()
+}
+
+fn brief_summary(text: &str) -> String {
+    let trimmed = text.trim();
+    let mut chars = trimmed.chars();
+    let head: String = chars.by_ref().take(160).collect();
+    if chars.next().is_some() { format!("{head}…") } else { head }
+}
+
 impl MemoryService {
     pub fn apply_maintenance(
         &self,
@@ -86,11 +123,32 @@ impl MemoryService {
         retention_days: u32,
         may_write: impl Fn() -> bool,
     ) -> MemoryResult<MemoryMaintenanceResult> {
+        let (result, _) = self.apply_maintenance_with_items(
+            output,
+            workspace,
+            actor,
+            run_id,
+            retention_days,
+            may_write,
+        )?;
+        Ok(result)
+    }
+
+    pub fn apply_maintenance_with_items(
+        &self,
+        output: &MemoryMaintenanceOutput,
+        workspace: &MemoryWorkspace,
+        actor: &WriteActor,
+        run_id: &str,
+        retention_days: u32,
+        may_write: impl Fn() -> bool,
+    ) -> MemoryResult<(MemoryMaintenanceResult, Vec<AppliedMemoryItem>)> {
         validate_maintenance_output(output)?;
         if !(1..=3650).contains(&retention_days) {
             return Err(MemoryError::Invalid("event retention bound"));
         }
         let mut result = MemoryMaintenanceResult::default();
+        let mut items = Vec::new();
         let mut prepared = vec![];
         for scope in [MemoryScope::Global, MemoryScope::Project] {
             let candidates =
@@ -111,8 +169,16 @@ impl MemoryService {
                             result.ignored += 1;
                             continue;
                         }
+                        let chosen_path = free_path(&vault, path, None, &writes)?;
+                        items.push(AppliedMemoryItem {
+                            kind: AppliedMemoryKind::Created,
+                            scope,
+                            title: note_title(&content.body, &chosen_path),
+                            path: Some(chosen_path.as_str().to_owned()),
+                            summary: brief_summary(&content.basis),
+                        });
                         writes.push(MemoryWrite {
-                            path: free_path(&vault, path, None, &writes)?,
+                            path: chosen_path,
                             note: structure(
                                 make_note(scope, content, actor),
                                 &vault,
@@ -136,6 +202,13 @@ impl MemoryService {
                             continue;
                         }
                         patch(&mut old.note, content, actor);
+                        items.push(AppliedMemoryItem {
+                            kind: AppliedMemoryKind::Updated,
+                            scope,
+                            title: note_title(&content.body, &old.path),
+                            path: Some(old.path.as_str().to_owned()),
+                            summary: brief_summary(&content.basis),
+                        });
                         writes.push(MemoryWrite {
                             path: old.path,
                             note: structure(old.note, &vault, content, run_id, &mut result),
@@ -147,6 +220,18 @@ impl MemoryService {
                     | MemoryCandidate::Conflict { target, expected_hash, path, .. } => {
                         let mut old = checked(&vault, *target, expected_hash)?;
                         let path = free_path(&vault, path, Some(&old.path), &writes)?;
+                        let is_supersede = matches!(candidate, MemoryCandidate::Supersede { .. });
+                        items.push(AppliedMemoryItem {
+                            kind: if is_supersede {
+                                AppliedMemoryKind::Superseded
+                            } else {
+                                AppliedMemoryKind::Conflicted
+                            },
+                            scope,
+                            title: note_title(&content.body, &path),
+                            path: Some(path.as_str().to_owned()),
+                            summary: brief_summary(&content.basis),
+                        });
                         let mut note = structure(
                             make_note(scope, content, actor),
                             &vault,
@@ -154,7 +239,7 @@ impl MemoryService {
                             run_id,
                             &mut result,
                         );
-                        if matches!(candidate, MemoryCandidate::Supersede { .. }) {
+                        if is_supersede {
                             note.metadata.supersedes_ids.push(*target);
                             old.note.metadata.status = MemoryStatus::Superseded;
                         } else {
@@ -205,6 +290,15 @@ impl MemoryService {
             } else if !writes.is_empty() {
                 prepared.push(PreparedScope { vault, writes });
             }
+            for event in &output.events {
+                items.push(AppliedMemoryItem {
+                    kind: AppliedMemoryKind::Event,
+                    scope: MemoryScope::Project,
+                    title: event.title.clone(),
+                    path: None,
+                    summary: brief_summary(&event.summary),
+                });
+            }
             result.events = events.len() as u32;
         }
         for scope in &prepared {
@@ -216,7 +310,7 @@ impl MemoryService {
             }
             scope.vault.write(&scope.writes, actor)?;
         }
-        Ok(result)
+        Ok((result, items))
     }
 }
 
@@ -312,4 +406,148 @@ fn patch(note: &mut MemoryDocument, content: &MemoryCandidateContent, actor: &Wr
     }
     note.metadata.updated_at = UtcTimestamp::now();
     actor.stamp(note);
+}
+
+#[cfg(test)]
+mod apply_items_tests {
+    use super::*;
+    use aura_domain_common::WorkspaceId;
+
+    #[test]
+    fn apply_maintenance_with_items_reports_exact_created_and_event_items() {
+        let temp = tempfile::tempdir().expect("temp");
+        let service = MemoryService::new(VaultRoots::new(
+            temp.path().join("global"),
+            temp.path().join("cache"),
+        ));
+        let workspace_root = temp.path().join("workspace");
+        std::fs::create_dir_all(&workspace_root).expect("workspace");
+        let workspace = MemoryWorkspace { workspace_id: WorkspaceId::new(), root: workspace_root };
+        let output = MemoryMaintenanceOutput {
+            schema_version: MEMORY_MAINTENANCE_OUTPUT_VERSION,
+            candidates: vec![
+                MemoryCandidate::Create {
+                    scope: MemoryScope::Project,
+                    path: WorkspacePath::parse("notes/testing.md").expect("path"),
+                    content: MemoryCandidateContent {
+                        category: "convention".into(),
+                        body: "# 测试约定\n使用 cargo xtask test。\n".into(),
+                        basis: "用户在本轮确认了测试命令".into(),
+                        structured_evidence: None,
+                        tags: vec!["test".into()],
+                        confidence: Some(0.9),
+                        importance: Some(4),
+                    },
+                },
+                MemoryCandidate::Ignore {
+                    scope: MemoryScope::Project,
+                    basis: "临时调试输出无需长期记录".into(),
+                },
+            ],
+            events: vec![MemoryEventCandidate {
+                title: "切换压缩阈值".into(),
+                summary: "默认改为 85%".into(),
+                basis: "用户在本轮明确要求".into(),
+            }],
+        };
+        let (result, items) = service
+            .apply_maintenance_with_items(
+                &output,
+                &workspace,
+                &WriteActor::default(),
+                "run-1",
+                30,
+                || true,
+            )
+            .expect("apply");
+        assert_eq!(result.created, 1);
+        assert_eq!(result.updated, 0);
+        assert_eq!(result.events, 1);
+        assert_eq!(result.ignored, 1);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].kind, AppliedMemoryKind::Created);
+        assert_eq!(items[0].scope, MemoryScope::Project);
+        assert_eq!(items[0].title, "测试约定");
+        assert_eq!(items[0].path.as_deref(), Some("notes/testing.md"));
+        assert_eq!(items[1].kind, AppliedMemoryKind::Event);
+        assert_eq!(items[1].title, "切换压缩阈值");
+        assert!(items[1].path.is_none());
+    }
+
+    #[test]
+    fn maintenance_update_persists_upgraded_importance_on_native_created_note() {
+        let temp = tempfile::tempdir().expect("temp");
+        let service = MemoryService::new(VaultRoots::new(
+            temp.path().join("global"),
+            temp.path().join("cache"),
+        ));
+        let workspace_root = temp.path().join("workspace");
+        std::fs::create_dir_all(&workspace_root).expect("workspace");
+        let workspace =
+            MemoryWorkspace { workspace_id: WorkspaceId::new(), root: workspace_root.clone() };
+        let vault = service.vault(MemoryScope::Project, &workspace).expect("vault");
+        let path = WorkspacePath::parse("experience/format-rule.md").expect("path");
+        let metadata = MemoryMetadata::new(MemoryScope::Project, "experience".into());
+        let id = metadata.id;
+        let body = "# 格式约定\n\n- 严禁使用 Markdown 表格。\n".to_owned();
+        let hash = vault
+            .write_native(
+                MemoryWrite {
+                    path: path.clone(),
+                    note: MemoryDocument { metadata, body: body.clone() },
+                    expected_hash: None,
+                },
+                &WriteActor { kind: "model_tool".into(), ..Default::default() },
+                None,
+            )
+            .expect("native write");
+        let raw_before =
+            std::fs::read_to_string(workspace_root.join(".memories").join(path.as_str()))
+                .expect("raw before");
+        assert!(!raw_before.contains("importance:"), "native write omits importance");
+
+        let output = MemoryMaintenanceOutput {
+            schema_version: MEMORY_MAINTENANCE_OUTPUT_VERSION,
+            candidates: vec![MemoryCandidate::Update {
+                scope: MemoryScope::Project,
+                target: id,
+                expected_hash: hash,
+                content: MemoryCandidateContent {
+                    category: "conventions".into(),
+                    body,
+                    basis: "升级为高优先级约定".into(),
+                    structured_evidence: None,
+                    tags: vec!["format".into()],
+                    confidence: None,
+                    importance: Some(5),
+                },
+            }],
+            events: vec![],
+        };
+        let (result, _) = service
+            .apply_maintenance_with_items(
+                &output,
+                &workspace,
+                &WriteActor::default(),
+                "run-upgrade",
+                30,
+                || true,
+            )
+            .expect("apply upgrade");
+        assert_eq!(result.updated, 1);
+
+        let raw_after =
+            std::fs::read_to_string(workspace_root.join(".memories").join(path.as_str()))
+                .expect("raw after");
+        assert!(raw_after.contains("importance: 5"), "missing importance: 5 in:\n{raw_after}");
+        assert!(
+            raw_after.contains("category: \"conventions\""),
+            "missing conventions category in:\n{raw_after}"
+        );
+        let prefs = vault.high_priority_preferences(6).expect("prefs");
+        assert!(
+            prefs.iter().any(|p| p.id == id && p.importance == 5),
+            "upgraded note missing from high_priority_preferences: {prefs:?}"
+        );
+    }
 }

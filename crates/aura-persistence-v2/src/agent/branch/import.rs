@@ -23,6 +23,7 @@ pub struct BranchImport {
     pub source: SessionId,
     pub source_title: String,
     pub turn_task_id: TurnTaskId,
+    pub before_user_event_id: Option<EventId>,
     pub command_invocation_id: CommandInvocationId,
     pub at: UtcTimestamp,
 }
@@ -70,6 +71,7 @@ pub fn begin(
         if existing.command_invocation_id != request.command_invocation_id
             || existing.origin.source_session_id != source
             || existing.origin.source_turn_task_id != request.turn_task_id
+            || existing.origin.before_user_event_id != request.before_user_event_id
         {
             return Err(Error::Conflict);
         }
@@ -110,21 +112,31 @@ pub fn begin(
         Place::Carried(i) => i + 1,
         Place::Own(i) => carried_ids.len() + i + 1,
     };
-    // Every turn the branch carries, oldest first: the source's carried turns up to the branch
-    // point, then its own.
+    // Split the persisted sequence, not the visible page. An edited first
+    // question produces an empty prefix that still has a link to the source.
+    let include = usize::from(request.before_user_event_id.is_none());
     let (shared, own_chosen) = match place {
-        Place::Carried(i) => (i + 1, Vec::new()),
-        Place::Own(last) => (carried_ids.len(), own_ids[..=last].to_vec()),
-    };
-    match place {
         Place::Carried(i) => {
             let source_branch = source_branch.as_ref().ok_or(Error::Conflict)?;
             let display: record::CarriedDisplay =
                 record::read_json(tx, source, source_branch.turns[i].display_artifact_id)?;
-            ensure_finished(&display.view.turn)?;
+            if let Some(event) = request.before_user_event_id {
+                ensure_editable(&display.view, event)?;
+            } else {
+                ensure_finished(&display.view.turn)?;
+            }
+            (i + include, Vec::new())
         }
-        Place::Own(_) => ensure_finished(&turns::load(tx, request.turn_task_id)?)?,
-    }
+        Place::Own(i) => {
+            if let Some(event) = request.before_user_event_id {
+                let view = crate::agent::desktop::full_turn_view(tx, request.turn_task_id)?;
+                ensure_editable(&view, event)?;
+            } else {
+                ensure_finished(&turns::load(tx, request.turn_task_id)?)?;
+            }
+            (carried_ids.len(), own_ids[..i + include].to_vec())
+        }
+    };
     let plan: Vec<PendingTurn> = carried_ids[..shared]
         .iter()
         .map(|id| PendingTurn { turn_task_id: *id, shared: true })
@@ -134,6 +146,7 @@ pub fn begin(
         source_session_id: source,
         source_title: request.source_title.clone(),
         source_turn_task_id: request.turn_task_id,
+        before_user_event_id: request.before_user_event_id,
         turn_number: u32::try_from(turn_number).map_err(|_| Error::Conflict)?,
         created_at: at,
     };
@@ -264,6 +277,27 @@ pub(super) fn carry(
     };
     *timing.phases.entry("write.turn").or_default() += started.elapsed().as_micros();
     Ok(carried)
+}
+
+pub(in crate::agent) fn ensure_editable(
+    view: &aura_projection_contract::AgentTurnView,
+    event: EventId,
+) -> StoreResult<()> {
+    if view.turn.root_user_event_id != event
+        || view.peer_input.is_some()
+        || view.auto_continued.is_some()
+        || !view.user_messages.iter().any(|m| {
+            m.event_id == event
+                && m.sender.is_none()
+                && matches!(m.origin, UserMessageOrigin::UserInput)
+        })
+    {
+        return Err(Error::Invalid("agent.branch_turn_unknown"));
+    }
+    if !view.turn.state.terminal() {
+        return Err(Error::Invalid("agent.branch_turn_unfinished"));
+    }
+    Ok(())
 }
 
 /// Only a turn that finished with an answer can be branched from.

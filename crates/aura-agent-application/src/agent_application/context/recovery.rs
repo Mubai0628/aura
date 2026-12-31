@@ -1,8 +1,16 @@
 //! Fit a recoverable view of the session without marking omitted events as summarized.
 use super::*;
 use std::collections::BTreeSet;
+mod tool_results;
+pub(super) use tool_results::prefer_history;
 
 pub(super) fn has_gap(input: &ContextPreparationInput) -> bool {
+    has_group_gap(input) || input.recent_history_items.iter().any(|item| {
+        matches!(item, LogicalConversationItem::ToolResult { content, .. } if is_cleared_tool_result(content))
+    })
+}
+
+pub(super) fn has_group_gap(input: &ContextPreparationInput) -> bool {
     input.section_inputs.iter().flat_map(|s| &s.fragments)
         .any(|f| matches!(&f.source_ref, ContextSourceRef::RuntimeState { state_kind,.. } if state_kind == ON_DEMAND_HISTORY_STATE))
 }
@@ -133,27 +141,15 @@ pub(super) fn fit(
     deferred_images: &mut BTreeSet<ArtifactId>,
 ) -> anyhow::Result<bool> {
     let extra = budget.estimated_input_tokens.saturating_sub(budget.request_input_budget_tokens);
-    let byte_total = budget.item_estimates.iter().map(|i| i.byte_length).sum::<u64>();
-    let needed = extra
-        .saturating_add(256)
-        .saturating_mul(byte_total)
-        .div_ceil(budget.estimated_input_tokens.max(1))
-        .max(256);
+    let (rate_tokens, rate_bytes) =
+        aura_context_runtime::text_token_rate(budget, &input.attachments);
+    let needed =
+        extra.saturating_add(256).saturating_mul(rate_bytes).div_ceil(rate_tokens).max(256);
     let image_sources: BTreeSet<_> =
         input.attachments.iter().map(|image| image.source_event_id).collect();
-    let mut results = BTreeSet::new();
-    for item in &input.recent_history_items {
-        if let LogicalConversationItem::ToolResult {
-            source_event_id, tool_call_id, content, ..
-        } = item
-            && !image_sources.contains(source_event_id)
-            && !is_cleared_tool_result(content)
-            && content.len() as u64 >= needed.min(4096)
-        {
-            results.insert(*tool_call_id);
-        }
-    }
-    let mut changed = clear_tool_results(&mut input.recent_history_items, &results) > 0;
+    let results = tool_results::select(input, budget, &image_sources);
+    let only_references = clear_tool_results(&mut input.recent_history_items, &results) > 0;
+    let mut changed = only_references;
     if !changed {
         let mut keep = image_sources;
         if let Some(LogicalConversationItem::User { source_event_id, content, .. }) = input
@@ -261,10 +257,14 @@ pub(super) fn fit(
     if changed {
         super::clearing::rebuild(input)?;
         clear_continuation(input);
-        record_gap(
-            input,
-            "Older details remain in the session. Use history.list_turns, history.search, history.read or context.read_tool_result for exact material; continue from the current request and recorded outcomes.",
-        );
+        // Each reference already identifies the original and its paging tool.
+        // A transient state notice would change the leading checkpoint twice.
+        if !only_references {
+            record_gap(
+                input,
+                "Older details remain in the session. Use history.list_turns, history.search, history.read or context.read_tool_result for exact material; continue from the current request and recorded outcomes.",
+            );
+        }
     }
     Ok(changed)
 }
@@ -364,6 +364,8 @@ pub(super) fn no_progress(
     })
 }
 
+#[cfg(test)]
+mod pressure_tests;
 #[cfg(test)]
 #[path = "recovery_tests.rs"]
 mod tests;

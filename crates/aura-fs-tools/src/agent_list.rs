@@ -32,9 +32,10 @@ impl FsToolService {
         }
         let after = input.cursor.as_ref().map(|cursor| cursor.after_path.relative().clone());
         let catalog = self.catalog(workspace_id)?;
-        let page = input.limit as usize + 1;
+        // Reserve the look-ahead entry even when the Vault directory sits on the page boundary.
+        let page = input.limit as usize + 1 + usize::from(directory.is_root());
         // A folder the index stops above (an ignored one, or one below it) is read from disk.
-        let (entries, catalog_revision, directory_revision) =
+        let (mut entries, catalog_revision, directory_revision) =
             match aura_workspace::children_beyond_index(
                 &catalog,
                 &resolver,
@@ -52,6 +53,11 @@ impl FsToolService {
             return Err(FsToolError::InvalidRequest(
                 "cursor must belong to this directory and its current contents; restart with cursor=null".into(),
             ));
+        }
+        if directory.is_root() {
+            entries.retain(|entry| {
+                aura_workspace::project_search_includes(&entry.path, &directory, None)
+            });
         }
         let truncated = entries.len() > input.limit as usize;
         let after_examined =

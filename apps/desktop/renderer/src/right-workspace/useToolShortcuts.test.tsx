@@ -1,9 +1,17 @@
 import { cleanup, renderHook } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { resetShortcutsForTests, setShortcut } from '../shortcuts/shortcut-store';
 import { useToolShortcuts } from './useToolShortcuts';
 
-// Every shortcut the tool menu shows works — not only Ctrl+Shift+G.
-afterEach(cleanup);
+// Every shortcut the tool menu shows works — including custom rebindings.
+beforeEach(() => {
+  localStorage.clear();
+  resetShortcutsForTests();
+});
+afterEach(() => {
+  cleanup();
+  resetShortcutsForTests();
+});
 
 const press = (init: KeyboardEventInit) => {
   const event = new KeyboardEvent('keydown', { cancelable: true, ...init });
@@ -46,4 +54,15 @@ test('shortcuts respect modal ownership, composition, repeats and other modifier
   press({ key: 'p', ctrlKey: true, altKey: true });
   press({ key: 's', ctrlKey: true });
   expect(show).not.toHaveBeenCalled();
+});
+
+test('supports Alt+P, Alt+A, and respects customized tool shortcuts', () => {
+  const show = vi.fn();
+  renderHook(() => useToolShortcuts(show));
+  press({ key: 'p', code: 'KeyP', altKey: true });
+  press({ key: 'a', code: 'KeyA', altKey: true });
+  expect(setShortcut('toolFiles', 'Alt+F')).toEqual({ ok: true });
+  press({ key: 'p', code: 'KeyP', ctrlKey: true });
+  press({ key: 'f', code: 'KeyF', altKey: true });
+  expect(show.mock.calls.map(([kind]) => kind)).toEqual(['process', 'agents', 'files']);
 });

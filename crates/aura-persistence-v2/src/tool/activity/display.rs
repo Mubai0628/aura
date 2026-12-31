@@ -648,6 +648,10 @@ pub(crate) fn title(name: &str) -> &str {
         "todo.get" => "查看待办",
         "todo.replace" => "写待办清单",
         "todo.update" => "更新待办",
+        aura_agent_domain::TASK_BRIEF_UPSERT => "更新任务账本",
+        aura_agent_domain::TASK_BRIEF_CLOSE => "归档任务账本",
+        aura_agent_domain::TASK_BRIEF_HISTORY => "查看历史任务",
+        aura_agent_domain::TASK_BRIEF_REOPEN => "恢复历史任务",
         "git.status" => "查看 Git 状态",
         "git.diff" => "查看改动",
         "git.log" => "查看提交记录",
@@ -706,5 +710,6 @@ pub(crate) fn title(name: &str) -> &str {
 pub(crate) fn internal(name: &str) -> bool {
     name.starts_with("tools.")
         || name.starts_with("task_lineage.")
+        || name == aura_agent_domain::TASK_BRIEF_HISTORY
         || matches!(name, "normal.complete" | "plan.complete" | "goal.check" | "goal.complete")
 }

@@ -58,7 +58,10 @@ pub(super) fn instructions(
     let mut content = Vec::new();
     for module in frozen.modules.iter().filter(|m| m.module_id.starts_with("compaction.")) {
         let major = module.module_version.as_str().split('.').next();
-        if module.module_id == "compaction.system" && matches!(major, Some("1" | "2")) {
+        if module.module_id == "compaction.system"
+            && (matches!(major, Some("1" | "2"))
+                || matches!(module.module_version.as_str(), "3.0.0" | "3.1.0"))
+        {
             let current = aura_prompt_runtime::ValidatedPromptBundle::embedded()?;
             let reviewed = current
                 .modules
@@ -140,5 +143,19 @@ mod prompt_compatibility {
             super::instructions(&current).expect("current suffix")
         );
         assert!(legacy.modules.iter().any(|m| m.normalized_content == "Write one paragraph"));
+
+        let mut prev_minor = current.clone();
+        let old_minor = prev_minor
+            .modules
+            .iter_mut()
+            .find(|m| m.module_id == "compaction.system")
+            .expect("summary module");
+        old_minor.module_version =
+            aura_domain_common::CanonicalSemVer::new("3.1.0").expect("previous minor version");
+        old_minor.normalized_content = "Previous 3.1.0 instruction".into();
+        assert_eq!(
+            super::instructions(&prev_minor).expect("upgraded 3.1.0 suffix"),
+            super::instructions(&current).expect("current suffix")
+        );
     }
 }

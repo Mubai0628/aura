@@ -118,6 +118,7 @@ define_error_domain!(ToolBatchErrorCode, {
 });
 
 define_error_domain!(ToolResourceErrorCode, {
+    PriorEffect => "tool.resource.prior_effect",
     HttpModelAuthenticationForbidden => "tool.resource.http_model_authentication_forbidden",
     HttpRequestInvalid => "tool.resource.http_request_invalid",
     HttpCredentialUnavailable => "tool.resource.http_credential_unavailable",

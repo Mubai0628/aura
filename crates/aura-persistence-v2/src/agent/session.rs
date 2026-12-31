@@ -37,6 +37,9 @@ pub fn save(
     next: &AgentSessionState,
     at: UtcTimestamp,
 ) -> StoreResult<()> {
+    if next.active_turn.is_some() && previous.active_turn != next.active_turn {
+        super::resumption::FileRestoreClaim::ensure_idle(next.session_id)?;
+    }
     if load(tx, previous.session_id)? != *previous
         || previous.session_id != next.session_id
         || next.revision.value()

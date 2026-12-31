@@ -21,6 +21,11 @@ export class MemoryRequestFailed extends Error {
 export const failureOf = (cause: unknown): unknown =>
   cause instanceof MemoryRequestFailed ? cause.failure : cause;
 
+export const codeOf = (failure: unknown): unknown =>
+  typeof failure === 'object' && failure !== null
+    ? (failure as { code?: unknown }).code
+    : undefined;
+
 /** What one failed memory action says. */
 export type MemoryFailure = (cause: unknown) => string;
 

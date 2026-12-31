@@ -141,12 +141,18 @@ async fn a_model_writes_memory_and_the_next_real_session_finds_it() {
     assert_eq!(read["note"]["metadata"]["source_sessions"][0], first.turn.session_id.to_string());
     assert!(read["note"]["body"].as_str().expect("body").contains("离线测试"));
     let search = first.additional_session(PermissionMode::ReadOnly, TOOLS);
-    let batch = search.admit(&[("memory.search", json!({"scope":"project","query":"经验"}))]);
+    let batch = search.admit(&[(
+        "memory.search",
+        json!({"scope":"project","queries":[{"fields":["body"],"query":"经验"}]}),
+    )]);
     let call = batch.batch.calls[0].tool_call_id;
     search.execute(batch).await;
     assert_eq!(read["reference"], "n1");
-    assert_eq!(search.output(call)["hits"][0]["metadata"]["id"], read["note"]["metadata"]["id"]);
-    assert_eq!(search.output(call)["hits"][0]["reference"], "n1");
+    assert_eq!(
+        search.output(call)["results"][0]["hits"][0]["metadata"]["id"],
+        read["note"]["metadata"]["id"]
+    );
+    assert_eq!(search.output(call)["results"][0]["hits"][0]["reference"], "n1");
 }
 
 #[tokio::test]

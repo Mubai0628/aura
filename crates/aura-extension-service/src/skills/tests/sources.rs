@@ -108,3 +108,60 @@ fn withdrawing_a_workspaces_trust_also_withdraws_an_earlier_trust_of_one_of_its_
     .expect("untrusted");
     assert_eq!(f.view_in(&workspace, "workspace", "style")["state"], "not_trusted");
 }
+
+#[test]
+fn user_junctions_deduplicate_preferring_real_folders_and_block_escapes_and_workspace_links() {
+    let (f, workspace) = Fixture::with_workspace();
+    let foo = skill(&f.global(), "foo");
+    let bar = skill(&f.claude(), "bar");
+    let codex_root =
+        f.global().parent().expect(".agents").parent().expect("profile").join(".codex/skills");
+    let only_linked = skill(&codex_root, "only-linked");
+    let outside = tempfile::tempdir().expect("outside");
+    skill(outside.path(), "escape");
+
+    std::fs::create_dir_all(f.claude()).expect("claude dir");
+    std::fs::create_dir_all(f.global()).expect("agents dir");
+    junction::create(&foo, f.claude().join("foo")).expect("claude->agents junction");
+    junction::create(&bar, f.global().join("bar")).expect("agents->claude junction");
+    junction::create(&only_linked, f.claude().join("only-linked")).expect("claude->codex junction");
+    junction::create(outside.path().join("escape"), f.claude().join("escape"))
+        .expect("escape junction");
+
+    let ws_agents = workspace.folder.join(".agents/skills");
+    std::fs::create_dir_all(&ws_agents).expect("ws agents");
+    junction::create(&foo, ws_agents.join("ws-link")).expect("workspace junction");
+
+    let listed = f.listed_in(&workspace);
+    let skills = listed["skills"].as_array().expect("skills");
+    let matching = |name: &str| {
+        skills.iter().filter(|s| s["name"] == name || s["relative"] == name).collect::<Vec<_>>()
+    };
+
+    let foos = matching("foo");
+    assert_eq!(foos.len(), 1, "deduplicated: {foos:?}");
+    assert_eq!(foos[0]["source"], "agent_global");
+    assert_eq!(foos[0]["state"], "ready");
+
+    let bars = matching("bar");
+    assert_eq!(bars.len(), 1, "deduplicated preferring real folder: {bars:?}");
+    assert_eq!(bars[0]["source"], "claude_global");
+    assert_eq!(bars[0]["state"], "ready");
+
+    let only = matching("only-linked");
+    assert_eq!(only.len(), 1, "{only:?}");
+    assert_eq!(only[0]["source"], "claude_global");
+    assert_eq!(only[0]["state"], "ready");
+    let usable = crate::skills::loading::usable_folders(&f.runtime, Some(workspace.id))
+        .expect("usable folders");
+    let expected_canonical = std::fs::canonicalize(&only_linked).expect("canonical");
+    assert!(usable.iter().any(|p| p == &expected_canonical), "{usable:?}");
+
+    let esc = matching("escape");
+    assert_eq!(esc.len(), 1, "{esc:?}");
+    assert_eq!(esc[0]["state"], "unavailable");
+
+    let ws_link = matching("ws-link");
+    assert_eq!(ws_link.len(), 1, "{ws_link:?}");
+    assert_eq!(ws_link[0]["state"], "unavailable");
+}

@@ -97,3 +97,20 @@ fn a_tool_match_without_tool_events_is_refused() {
     );
     assert!(parse_manifest(&text).expect_err("pointless match").join("").contains("match.tools"));
 }
+
+#[test]
+fn bom_and_hyphenated_mcp_tool_patterns_are_accepted() {
+    let bom = format!(
+        "\u{feff}{}",
+        VALID.replace(
+            "tools = [\"fs.write\", \"shell.*\"]",
+            "tools = [\"mcp.my-server.*\", \"mcp.other.run-check\"]"
+        )
+    );
+    let parsed = parse_manifest(&bom).expect("bom and hyphens accepted");
+    assert!(parsed.matches_tool("mcp.my-server.search"));
+    assert!(parsed.matches_tool("mcp.my-server.run-check"));
+    assert!(!parsed.matches_tool("mcp.my-server2.search"));
+    assert!(parsed.matches_tool("mcp.other.run-check"));
+    assert!(!parsed.matches_tool("mcp.other.other"));
+}

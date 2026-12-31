@@ -1,3 +1,5 @@
+mod field_batch;
+mod fields;
 mod rank;
 mod references;
 mod retrieval;
@@ -13,6 +15,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub(crate) use references::References;
+
+const WITHHELD: &str = "Notes that may contain credentials were withheld. Ask the user to inspect them in Memory settings.";
 
 impl MemoryService {
     pub fn tool_scope_for_session(
@@ -66,6 +70,12 @@ impl MemoryService {
         let session = actor
             .session_id
             .ok_or(MemoryError::Invalid("memory tool requires an active conversation"))?;
+        if action == "memory.search" {
+            let args: MemorySearchInput = decode(input)?;
+            fields::validate(&args)?;
+            let vault = self.vault(args.scope, workspace)?;
+            return encode(&self.search_fields(&vault, workspace, session, &args)?);
+        }
         let used = self.tool_scope_for_session(action, input, workspace, session)?;
         let vault = self.vault(used, workspace)?;
         match action {
@@ -125,25 +135,12 @@ impl MemoryService {
                 self.record_direct_memory(vault.scope(), &[id]);
                 Ok(shown)
             }
-            "memory.search" | "memory.list_recent" => {
-                let mut value = if action == "memory.search"
-                    && let Some(tag) =
-                        input["query"].as_str().and_then(|q| q.trim().strip_prefix("tag:"))
-                {
-                    encode(&retrieval::tagged(&vault, &decode(input)?, tag.trim())?)?
-                } else {
-                    self.invoke(action, input, workspace, actor)?
-                };
+            "memory.list_recent" => {
+                let mut value = self.invoke(action, input, workspace, actor)?;
                 if value["withheld_for_credentials"].as_u64().is_some_and(|count| count > 0) {
-                    value["notice"] = Value::String("Notes that may contain credentials were withheld. Ask the user to inspect them in Memory settings.".into());
+                    value["notice"] = Value::String(WITHHELD.into());
                 }
-                self.annotate_search(
-                    &vault,
-                    workspace,
-                    session,
-                    action == "memory.search",
-                    &mut value,
-                )?;
+                self.number_recent(&vault, session, &mut value)?;
                 Ok(value)
             }
             _ => self.invoke(action, input, workspace, actor),

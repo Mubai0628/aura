@@ -1,8 +1,11 @@
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { MessageText } from './MessageText';
+import { openProcessSections } from './process-test-helpers';
 import { TurnProcess } from './TurnProcess';
 import {
+  PAGE_CACHE_ENTRY_BYTES,
+  PAGE_CACHE_TOTAL_BYTES,
   clearMessageTextCache,
   pageCacheKey,
   readPageCache,
@@ -86,15 +89,14 @@ test('an over-budget body is not retained by the global cache', () => {
 });
 
 test('the cache evicts the oldest page once the total UTF-8 budget is full', () => {
-  const page = 'x'.repeat(1024 * 1024);
-  writePageCache('session-a', page);
-  writePageCache('session-b', page);
-  writePageCache('session-c', page);
-  writePageCache('session-d', page);
-  writePageCache('session-e', page);
-  expect(readPageCache('session-a')).toBeUndefined();
-  expect(readPageCache('session-e')).toBe(page);
-  expect(readPageCache('session-b')).toBe(page);
+  const page = 'x'.repeat(PAGE_CACHE_ENTRY_BYTES);
+  const count = Math.floor(PAGE_CACHE_TOTAL_BYTES / PAGE_CACHE_ENTRY_BYTES) + 1;
+  for (let i = 0; i < count; i += 1) {
+    writePageCache(`session-${i}`, page);
+  }
+  expect(readPageCache('session-0')).toBeUndefined();
+  expect(readPageCache(`session-${count - 1}`)).toBe(page);
+  expect(readPageCache('session-1')).toBe(page);
 });
 
 test('an interrupted turn still auto-loads every persisted byte of its unsealed process body', async () => {
@@ -142,10 +144,12 @@ test('an interrupted turn still auto-loads every persisted byte of its unsealed 
   const host = render(
     <TurnProcess item={item as never} calls={new Map()} awaitingContext={false} />,
   );
+  fireEvent.click(screen.getByRole('button', { name: /任务中断/u }));
   await waitFor(() => expect(read).toHaveBeenCalled());
   await waitFor(() =>
     expect(host.container.querySelector('.agent-interim-reply')?.textContent?.length).toBe(4096),
   );
+  openProcessSections();
   await waitFor(() =>
     expect(host.container.querySelector('.agent-reasoning')?.textContent?.length).toBe(4096),
   );

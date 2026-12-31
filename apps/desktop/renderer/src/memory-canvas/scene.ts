@@ -94,7 +94,55 @@ function rankOf(node: GraphNode, most: number): number {
   return node.id.kind === 'workspace' ? Math.max(0.65, rank) : rank;
 }
 
+const projections = new WeakMap<
+  GraphState['nodes'],
+  {
+    readonly positions: GraphState['positions'];
+    readonly links: GraphState['links'];
+    readonly scene: Scene;
+  }
+>();
+
+/** A layout-only transaction preserves node order, tiers, adjacency and label priority. */
+function reposition(scene: Scene, state: GraphState): Scene | undefined {
+  if (scene.nodes.length !== state.nodes.size) return undefined;
+  const nodes = scene.nodes.slice();
+  for (let i = 0; i < nodes.length; i++) {
+    const entry = nodes[i]!;
+    const position = state.positions.get(entry.key);
+    if (!position) return undefined;
+    const { x, y, home, placed, fixed, pin_revision: pinRevision } = position;
+    if (
+      entry.x !== x ||
+      entry.y !== y ||
+      entry.home !== home ||
+      entry.placed !== placed ||
+      entry.fixed !== fixed ||
+      entry.pinRevision !== pinRevision
+    ) {
+      nodes[i] = { ...entry, x, y, home, placed, fixed, pinRevision };
+    }
+  }
+  return {
+    ...scene,
+    version: state.version,
+    nodes,
+    grid: new Grid(nodes),
+    extent: extentOf(nodes),
+  };
+}
+
 export function buildScene(state: GraphState): Scene {
+  const previous = projections.get(state.nodes);
+  if (previous?.links === state.links && previous.positions === state.positions)
+    return previous.scene;
+  const updated = previous?.links === state.links ? reposition(previous.scene, state) : undefined;
+  const scene = updated ?? project(state);
+  projections.set(state.nodes, { scene, links: state.links, positions: state.positions });
+  return scene;
+}
+
+function project(state: GraphState): Scene {
   let most = 0;
   for (const node of state.nodes.values())
     if (node.id.kind !== 'workspace') most = Math.max(most, node.neighbors_total);
@@ -179,13 +227,25 @@ function extentOf(nodes: readonly SceneNode[]): Scene['extent'] {
   return { x, y, reach: Math.max(1, far) };
 }
 
-/** Node indices in title order, numbers compared by value so 笔记 3 comes before 笔记 23. */
+// The list and search use the same numeric Chinese order. Constructing the
+// collator with options for every comparison is expensive on large results.
+const titles = new Intl.Collator('zh-CN', { numeric: true });
 export function byTitle(scene: Scene, nodes: Iterable<number>): number[] {
   return [...nodes].sort((a, b) =>
-    scene.nodes[a]!.node.title.localeCompare(scene.nodes[b]!.node.title, 'zh-CN', {
-      numeric: true,
-    }),
+    titles.compare(scene.nodes[a]!.node.title, scene.nodes[b]!.node.title),
   );
+}
+
+/** Sort only when a user steps through this particular search. Typing, hovering
+ * and selecting an already ranked match do not sort the entire vault. */
+export function titleCursor(scene: Scene, matches: ReadonlySet<number> | undefined) {
+  let ordered: number[] | undefined;
+  return (selected?: number) => {
+    if (!matches?.size) return undefined;
+    ordered ??= byTitle(scene, matches);
+    const at = selected === undefined ? -1 : ordered.indexOf(selected);
+    return ordered[(at + 1) % ordered.length];
+  };
 }
 
 /** Whether a line belongs on screen at this tier, given the current selection. */

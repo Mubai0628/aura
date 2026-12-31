@@ -113,3 +113,39 @@ test('a list that could not be read is asked for again by itself', async () => {
     vi.useRealTimers();
   }
 });
+
+test('a skipped projection revision preserves the current sidebar projection while refetching', async () => {
+  let push: ((value: unknown) => void) | undefined;
+  let resolveRefetch!: (value: unknown) => void;
+  const get = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, value: change('1', ['甲']) })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRefetch = resolve;
+        }),
+    );
+  Object.defineProperty(window, 'aura', {
+    configurable: true,
+    value: {
+      v1: {
+        onWorkspaceSessions: vi.fn((listener: (value: unknown) => void) => {
+          push = listener;
+          return () => undefined;
+        }),
+        getWorkspaceSessions: get,
+      },
+    },
+  });
+  render(<Titles label="sidebar" />);
+  await waitFor(() => expect(screen.getByLabelText('sidebar').textContent).toBe('甲'));
+  act(() => push?.(change('3', ['甲', '丙'])));
+  // While refetching after revision gap 1 -> 3, sidebar must NOT blank out.
+  expect(screen.getByLabelText('sidebar').textContent).toBe('甲');
+  await act(async () => {
+    resolveRefetch({ ok: true, value: change('3', ['甲', '丙']) });
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(screen.getByLabelText('sidebar').textContent).toBe('甲,丙'));
+});

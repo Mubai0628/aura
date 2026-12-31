@@ -56,7 +56,18 @@ pub(crate) fn canvas_vectors(vault: &Vault) -> CanvasVectorSnapshot {
         }
     };
     let space = source.space().id();
-    let Some(calibration) = released_calibration(&space.to_string()) else {
+    #[cfg(not(test))]
+    let calibration = released_calibration(&space.to_string());
+    #[cfg(test)]
+    let calibration = released_calibration(&space.to_string()).or_else(|| {
+        (source.space().spec().source == "fixture:calibrated-canvas").then_some(Calibration {
+            association_on: 0.7,
+            association_off: 0.65,
+            update_on: 0.75,
+            cluster_join: 0.65,
+        })
+    });
+    let Some(calibration) = calibration else {
         return CanvasVectorSnapshot {
             degraded: VectorEvidence::Uncalibrated,
             ..Default::default()
@@ -88,6 +99,113 @@ pub(super) fn raw_offset(excluded: &[Utf8Span], offset: usize, upper: bool) -> u
 impl CanvasVectorSnapshot {
     pub fn has_vectors(&self) -> bool {
         self.matrix.is_some()
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        self.topic.is_some() && !self.complete
+    }
+
+    pub fn has_current_row(&self, path: &str, content_hash: &str) -> bool {
+        self.matrix
+            .as_ref()
+            .and_then(|matrix| matrix.canvas_row(path))
+            .is_some_and(|row| row.revision == content_hash)
+    }
+
+    pub fn expected_state_matches(
+        &self,
+        path: &str,
+        content_hash: &str,
+        current: &VectorEvidence,
+    ) -> bool {
+        let Some(topic) = &self.topic else {
+            return *current == self.degraded;
+        };
+        let Some(matrix) = &self.matrix else {
+            return matches!(current, VectorEvidence::Pending);
+        };
+        let Some(row) = matrix.canvas_row(path) else {
+            return if self.complete {
+                matches!(current, VectorEvidence::Missing)
+            } else {
+                matches!(current, VectorEvidence::Pending)
+            };
+        };
+        if row.revision != content_hash {
+            return matches!(current, VectorEvidence::Stale);
+        }
+        if matches!(current, VectorEvidence::Incompatible) {
+            return true;
+        }
+        let expected_rev =
+            ContentHash::blake3(format!("{}:{content_hash}", topic.space).as_bytes()).to_string();
+        matches!(
+            current,
+            VectorEvidence::Current { space, revision, .. }
+                if space == &topic.space && revision == &expected_rev
+        )
+    }
+
+    pub fn lightweight_evidence(
+        &self,
+        path: &str,
+        content_hash: &str,
+        incompatible: bool,
+    ) -> VectorEvidence {
+        let Some(topic) = &self.topic else { return self.degraded.clone() };
+        if incompatible {
+            return VectorEvidence::Incompatible;
+        }
+        if self.has_current_row(path, content_hash) {
+            let revision =
+                ContentHash::blake3(format!("{}:{content_hash}", topic.space).as_bytes())
+                    .to_string();
+            VectorEvidence::Current {
+                space: topic.space.clone(),
+                unit: Vec::new(),
+                segments: Vec::new().into(),
+                revision,
+            }
+        } else if self.complete {
+            VectorEvidence::Missing
+        } else {
+            VectorEvidence::Pending
+        }
+    }
+
+    pub fn feed_digest(&self, write: &mut impl FnMut(&[u8])) {
+        write(&[u8::from(self.complete)]);
+        write(&(self.input_bytes as u64).to_le_bytes());
+        match &self.topic {
+            None => write(&[0]),
+            Some(topic) => {
+                write(&[1]);
+                write(&(topic.space.len() as u64).to_le_bytes());
+                write(topic.space.as_bytes());
+                write(&topic.calibration.association_on.to_le_bytes());
+                write(&topic.calibration.association_off.to_le_bytes());
+                write(&topic.calibration.update_on.to_le_bytes());
+                write(&topic.calibration.cluster_join.to_le_bytes());
+            }
+        }
+        let degraded = match self.degraded {
+            VectorEvidence::Missing => 0u8,
+            VectorEvidence::Pending => 1,
+            VectorEvidence::Stale => 2,
+            VectorEvidence::Uncalibrated => 3,
+            VectorEvidence::Incompatible => 4,
+            VectorEvidence::Failed => 5,
+            VectorEvidence::Current { .. } => 6,
+            VectorEvidence::Disabled => 7,
+        };
+        write(&[degraded]);
+        match &self.matrix {
+            None => write(&[0]),
+            Some(matrix) => {
+                write(&[1]);
+                matrix.feed_digest(write);
+            }
+        }
     }
 
     pub fn update_candidates(&self, unit: &[f32]) -> Result<Vec<String>, EmbeddingError> {

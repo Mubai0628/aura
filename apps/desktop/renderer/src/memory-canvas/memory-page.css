@@ -153,7 +153,7 @@
 .memory-right {
   right: var(--memory-gap);
   width: var(--memory-side);
-  align-items: stretch;
+  align-items: flex-end;
 }
 
 .memory-tool.icon-button {
@@ -223,11 +223,21 @@
 .memory-list {
   flex: 1;
   width: 100%;
+  min-width: 0;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   border: 1px solid var(--line-strong);
   background: var(--surface);
   pointer-events: auto;
+  animation: memory-list-in 200ms var(--ease-out) backwards;
+}
+
+@keyframes memory-list-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 .memory-list ul {

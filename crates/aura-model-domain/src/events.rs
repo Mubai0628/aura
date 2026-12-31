@@ -57,6 +57,16 @@ pub struct ModelProviderConnectionsChangedPayload {
     pub models_revision: Revision,
 }
 
+/// The provider's per-minute upload limit changed.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelProviderUploadLimitChangedPayload {
+    pub provider_id: ProviderId,
+    pub previous_upload_limit_mib_per_minute: u32,
+    pub upload_limit_mib_per_minute: u32,
+    pub models_revision: Revision,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelProviderDeletedPayload {

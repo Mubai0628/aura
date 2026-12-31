@@ -1,5 +1,6 @@
 //! Execution facts in the existing V2 Tool-owned tables. No second current
 //! Registry/mode authority and no legacy execution/result dual write.
+mod signals;
 use aura_domain_common::{
     SecurityOperationId, ToolBatchId, ToolCallId, ToolExecutionAttemptId, ToolId, TurnTaskId,
     UtcTimestamp, WorkspaceId, WorkspacePath,
@@ -9,6 +10,9 @@ use aura_persistence_core::{PersistenceCoreError as Error, StoreResult, event, r
 use aura_tool_contract::*;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
+pub use signals::{
+    CallCommandDetail, RecentCallSignals, call_command_detail, recent_call_signals, run_call_ids,
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,8 +101,10 @@ pub fn unsuccessful_in_turn(
     tool: ToolId,
 ) -> StoreResult<usize> {
     let mut query = connection.prepare(concat!(
-        "SELECT c.payload FROM tool_calls c JOIN tool_batches b ON b.id=c.batch_id ",
-        "WHERE json_extract(b.payload,'$.batch.invocation_identity.turn_task_id')=?1 ",
+        "SELECT c.payload FROM tool_batches b ",
+        "JOIN tool_calls c ON c.batch_id=b.id ",
+        "WHERE b.session_id=(SELECT session_id FROM turn_tasks WHERE id=?1) ",
+        "AND json_extract(b.payload,'$.batch.invocation_identity.turn_task_id')=?1 ",
         "AND json_extract(c.payload,'$.call.definition_ref.tool_id')=?2"
     ))?;
     let rows = query.query_map([turn.to_string(), tool.to_string()], |r| r.get::<_, String>(0))?;

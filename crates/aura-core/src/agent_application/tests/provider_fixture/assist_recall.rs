@@ -2,7 +2,10 @@ use super::{Value, flat_call, json};
 
 pub(super) fn reply(body: &Value, ordinal: usize) -> Value {
     let (name, args) = match ordinal {
-        0 | 2 | 3 => ("memory.search", json!({"scope":"project","query":"题名规范","limit":3})),
+        0 | 2 | 3 => (
+            "memory.search",
+            json!({"scope":"project","queries":[{"fields":["body"],"query":"题名规范","limit":3}]}),
+        ),
         1 => (
             "memory.read",
             json!({"target":{"kind":"path","scope":"project","path":"rules/report-b.md"}}),
@@ -10,10 +13,8 @@ pub(super) fn reply(body: &Value, ordinal: usize) -> Value {
         _ => return json!({"role":"assistant","content":"Finished reading the project rule."}),
     };
     let release = aura_tool_registry::agent_release::release().expect("release");
-    let wire = aura_model_domain::provider_wire_tool_name(
-        name,
-        release.entry(name).expect("memory tool").definition.tool_id,
-    );
+    let _ = release.entry(name).expect("memory tool");
+    let wire = aura_model_domain::provider_clean_wire_tool_name(name);
     assert!(
         body["tools"]
             .as_array()

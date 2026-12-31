@@ -404,13 +404,29 @@ impl ProviderToolNameBinding {
         provider_wrapped_schema_hash: CanonicalHashV1,
     ) -> Self {
         let canonical_name = snapshot.canonical_name.to_string();
+        let provider_wire_name = provider_wire_tool_name(&canonical_name, snapshot.tool_id);
+        Self::from_snapshot_with_wire_name(
+            registry_snapshot_ref,
+            snapshot,
+            provider_wrapped_schema_hash,
+            provider_wire_name,
+        )
+    }
+
+    pub fn from_snapshot_with_wire_name(
+        registry_snapshot_ref: &aura_tool_contract::ToolRegistrySnapshotRef,
+        snapshot: &aura_tool_contract::ToolSchemaSnapshotV1,
+        provider_wrapped_schema_hash: CanonicalHashV1,
+        provider_wire_name: String,
+    ) -> Self {
+        let canonical_name = snapshot.canonical_name.to_string();
         Self {
             tool_definition: ToolDefinitionSnapshotRef {
                 tool_id: snapshot.tool_id,
                 tool_version: snapshot.tool_version.clone(),
                 registry_snapshot_ref: registry_snapshot_ref.clone(),
             },
-            provider_wire_name: provider_wire_tool_name(&canonical_name, snapshot.tool_id),
+            provider_wire_name,
             canonical_name,
             package_schema_hash: snapshot.schema_hash.clone(),
             provider_wrapped_schema_hash,
@@ -426,13 +442,15 @@ impl ProviderToolNameBinding {
             .tool_version
             .validate()
             .map_err(|_| LogicalModelRequestError::InvalidToolVersion)?;
+        let valid_wire_name = self.provider_wire_name
+            == provider_wire_tool_name(&self.canonical_name, self.tool_definition.tool_id)
+            || self.provider_wire_name == provider_clean_wire_tool_name(&self.canonical_name);
         if !matches!(
             self.provider_arguments_envelope_version,
             PROVIDER_ARGUMENTS_ENVELOPE_VERSION_V1
                 | PROVIDER_ARGUMENTS_ENVELOPE_VERSION_V2
                 | PROVIDER_ARGUMENTS_ENVELOPE_VERSION_V3
-        ) || self.provider_wire_name
-            != provider_wire_tool_name(&self.canonical_name, self.tool_definition.tool_id)
+        ) || !valid_wire_name
         {
             return Err(LogicalModelRequestError::InvalidToolName);
         }
@@ -481,25 +499,72 @@ pub fn provider_arguments_envelope_schema_v3(
     Ok(crate::provider_schema::compiled_flat_envelope(package_arguments_schema)?.as_ref().clone())
 }
 
-#[must_use]
-pub fn provider_wire_tool_name(canonical_name: &str, tool_id: ToolId) -> String {
-    let mut stem = String::with_capacity(36);
+fn sanitize_wire_stem(canonical_name: &str, max_bytes: usize) -> String {
+    let mut stem = String::with_capacity(max_bytes);
     let mut previous_replaced = false;
     for character in canonical_name.chars() {
         if character.is_ascii_alphanumeric() || matches!(character, '_' | '-') {
-            if stem.len() == 36 {
+            if stem.len() == max_bytes {
                 break;
             }
             stem.push(character);
             previous_replaced = false;
-        } else if !previous_replaced && stem.len() < 36 {
+        } else if !previous_replaced && stem.len() < max_bytes {
             stem.push('_');
             previous_replaced = true;
         }
     }
     let stem = stem.trim_matches(['_', '-']);
-    let stem = if stem.is_empty() { "tool" } else { stem };
+    if stem.is_empty() { "tool".to_owned() } else { stem.to_owned() }
+}
+
+/// Clean sanitized tool wire name (up to 64 ASCII bytes), used when unique within one request.
+#[must_use]
+pub fn provider_clean_wire_tool_name(canonical_name: &str) -> String {
+    sanitize_wire_stem(canonical_name, 64)
+}
+
+/// Collision-safe tool wire name carrying the 26-character lowercase `ToolId` ULID payload.
+#[must_use]
+pub fn provider_wire_tool_name(canonical_name: &str, tool_id: ToolId) -> String {
+    let stem = sanitize_wire_stem(canonical_name, 36);
     format!("{stem}__{}", tool_id.ulid().to_string().to_ascii_lowercase())
+}
+
+/// Deterministically assigns wire tool names for one frozen request: each tool uses its clean
+/// sanitized stem when unique in the request, and falls back to the full `ToolId` ULID suffix
+/// whenever two tools share a sanitized stem or collide with another tool's fallback name.
+#[must_use]
+pub fn assign_provider_wire_tool_names(tools: &[(&str, ToolId)]) -> Vec<String> {
+    let mut clean_counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::with_capacity(tools.len());
+    let clean_names: Vec<String> = tools
+        .iter()
+        .map(|(canonical_name, _)| {
+            let clean = provider_clean_wire_tool_name(canonical_name);
+            *clean_counts.entry(clean.clone()).or_default() += 1;
+            clean
+        })
+        .collect();
+    let mut fallback_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for ((canonical_name, tool_id), clean) in tools.iter().zip(&clean_names) {
+        if clean_counts.get(clean).copied().unwrap_or_default() > 1 {
+            fallback_names.insert(provider_wire_tool_name(canonical_name, *tool_id));
+        }
+    }
+    tools
+        .iter()
+        .zip(clean_names)
+        .map(|((canonical_name, tool_id), clean)| {
+            if clean_counts.get(&clean).copied().unwrap_or_default() == 1
+                && !fallback_names.contains(&clean)
+            {
+                clean
+            } else {
+                provider_wire_tool_name(canonical_name, *tool_id)
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -519,7 +584,7 @@ mod tests {
     use super::{
         CompiledInstructionEnvelope, LogicalConversationItem, LogicalInstructionBlock,
         LogicalInstructionKind, LogicalModelRequest, ModelOutputFormat, ModelOutputRequest,
-        provider_wire_tool_name,
+        assign_provider_wire_tool_names, provider_clean_wire_tool_name, provider_wire_tool_name,
     };
 
     fn hash() -> ContentHash {
@@ -634,6 +699,33 @@ mod tests {
         let wire_name = provider_wire_tool_name(long_name, tool_id);
         assert_eq!(wire_name, format!("abcdefghijklmnopqrstuvwxyz0123456789__{expected_payload}"));
         assert_eq!(wire_name.len(), 64);
+    }
+
+    #[test]
+    fn wire_tool_name_assignment_uses_clean_names_and_falls_back_on_collisions() {
+        let a = ToolId::from_bytes([1; 16]);
+        let b = ToolId::from_bytes([2; 16]);
+        let c = ToolId::from_bytes([3; 16]);
+        assert_eq!(provider_clean_wire_tool_name("fs.read"), "fs_read");
+        assert_eq!(provider_clean_wire_tool_name("--图..fs/read???"), "fs_read");
+
+        let unique = assign_provider_wire_tool_names(&[
+            ("fs.read", a),
+            ("shell.powershell", b),
+            ("todo.update", c),
+        ]);
+        assert_eq!(unique, vec!["fs_read", "shell_powershell", "todo_update"]);
+
+        let colliding =
+            assign_provider_wire_tool_names(&[("fs.read", a), ("fs_read", b), ("todo.update", c)]);
+        assert_eq!(
+            colliding,
+            vec![
+                provider_wire_tool_name("fs.read", a),
+                provider_wire_tool_name("fs_read", b),
+                "todo_update".to_owned(),
+            ]
+        );
     }
 
     #[test]

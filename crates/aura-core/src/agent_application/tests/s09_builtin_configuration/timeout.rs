@@ -30,11 +30,11 @@ async fn s09_saved_timeout_override_bounds_a_real_http_execution() {
             let (mut socket, _) = provider.accept().await.expect("real model request");
             let request = read_request(&mut socket).await;
             let call = |name: &str, args: Value, index: usize| {
-                let entry = aura_tool_registry::agent_release::release()
+                let _entry = aura_tool_registry::agent_release::release()
                     .expect("release")
                     .entry(name)
                     .expect("requested tool");
-                json!({"index":index,"id":format!("s09-timeout-{index}"),"type":"function","function":{"name":aura_model_domain::provider_wire_tool_name(name,entry.definition.tool_id),"arguments":crate::agent_application::tests::provider_fixture::flat_call("Test saved HTTP timeout", args)}})
+                json!({"index":index,"id":format!("s09-timeout-{index}"),"type":"function","function":{"name":aura_model_domain::provider_clean_wire_tool_name(name),"arguments":crate::agent_application::tests::provider_fixture::flat_call("Test saved HTTP timeout", args)}})
             };
             let delta = if ordinal == 0 {
                 json!({"role":"assistant","tool_calls":[call("http.request",json!({"url":target_url}),0)]})

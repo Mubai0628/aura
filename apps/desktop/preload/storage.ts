@@ -15,6 +15,8 @@ export function storageBridge(
 ): StorageApiV1 {
   return {
     overview: () => invoke('storage.overview', {}),
+    checkpoints: (query) => invoke('storage.checkpoints.list', query),
+    updateCheckpoints: (command) => invoke('storage.checkpoints.apply', command),
     check: (request) => invoke('storage.check', request),
     requestMove: (request) => invoke('storage.move.request', request),
     withdrawMove: () => invoke('storage.move.withdraw', {}),

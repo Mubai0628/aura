@@ -29,7 +29,9 @@ pub(crate) fn freeze_candidates(
         if entry.kind != CatalogEntryKind::File || entry.hidden_from_search {
             continue;
         }
-        if !under_root(&entry.path, root) {
+        if !under_root(&entry.path, root)
+            || !aura_workspace::project_search_includes(&entry.path, root, path_glob)
+        {
             continue;
         }
         if glob.as_ref().is_some_and(|glob| !glob.matches(&entry.path, root)) {

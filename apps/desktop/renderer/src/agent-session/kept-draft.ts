@@ -20,6 +20,7 @@ class DraftCell<T extends Items> {
   private snapshot: Snapshot<T>;
   private queued: Update<T>[] = [];
   private hydration?: Promise<void>;
+  private writing: Promise<void> | undefined;
   private revision = 0;
   private epoch = 0;
 
@@ -95,9 +96,27 @@ class DraftCell<T extends Items> {
     if (!setDraftExtraPresent(id, this.kind, value.length > 0, workspaceId))
       this.notify({ error: SAVE_ERROR });
     if (typeof indexedDB === 'undefined') return;
-    void saveDraftExtra(this.storageKey, value).catch(() => {
+    this.writing = saveDraftExtra(this.storageKey, value).catch(() => {
       if (this.revision === revision) this.notify({ error: SAVE_ERROR });
     });
+  }
+
+  async flush(): Promise<void> {
+    await this.hydration;
+    if (this.snapshot.loading || this.snapshot.pending || this.snapshot.error === LOAD_ERROR)
+      throw new Error('附件读取尚未完成');
+    if (this.snapshot.error === SAVE_ERROR) {
+      this.notify({ error: undefined });
+      this.persist(this.snapshot.value);
+    }
+    const writing = this.writing;
+    await writing;
+    if (
+      this.writing !== writing ||
+      this.snapshot.error ||
+      (typeof indexedDB === 'undefined' && this.revision > 0)
+    )
+      throw new Error(SAVE_ERROR);
   }
 
   begin(workspaceId?: string) {
@@ -166,4 +185,10 @@ export async function moveKeptDrafts(from: string, to: string) {
 
 export function resetKeptDraftsForTests(): void {
   kept.clear();
+}
+
+export async function flushKeptDrafts(): Promise<void> {
+  const cells = [...kept.values()];
+  await Promise.all(cells.map((entry) => entry.flush()));
+  if (kept.size !== cells.length) throw new Error(SAVE_ERROR);
 }

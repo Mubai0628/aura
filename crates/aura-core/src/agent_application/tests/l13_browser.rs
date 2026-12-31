@@ -587,6 +587,7 @@ async fn a_click_at_a_whole_number_point_reaches_the_page() {
     waiting::wait(runtime, request, completed).await;
     let commands = seen.lock().expect("seen").clone();
     assert_eq!(commands.len(), 1, "the click ran: {}", returned(provider));
+    assert_eq!(commands[0].expected_document_id.as_deref(), Some("fixture-document"));
     assert!(
         matches!(commands[0].action, BrowserHostActionV1::Click { x: Some(x), y: Some(y), .. } if x == 280.0 && y == 330.0),
         "{:?}",

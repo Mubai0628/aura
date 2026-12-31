@@ -1,0 +1,282 @@
+[
+  {
+    "id": "blind-reading",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "reading/guide.md",
+        "body": "鸢尾读书会对外发布的摘录一律隐去参与者姓名，保留页码和版本号。"
+      },
+      {
+        "vault": "project-a",
+        "path": "reading/earlier.md",
+        "body": "鸢尾读书会公开摘录曾按实名列名。",
+        "status": "superseded"
+      },
+      {
+        "vault": "project-b",
+        "path": "reading/guide.md",
+        "body": "鸢尾读书会登记借阅顺序一律写在橙色卡片上。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "blind-reading-purpose",
+        "query": "要把 Iris 读书会里大家的发言节选贴到公开论坛，怎么处理署名和出处？",
+        "expected": [
+          "project-a/reading/guide.md"
+        ]
+      },
+      {
+        "id": "blind-reading-other",
+        "query": "鸢尾读书会只在内部登记下次借阅的顺序，用哪个表？",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  },
+  {
+    "id": "blind-nursery",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "nursery/guide.md",
+        "body": "青篱苗圃的夜间滴灌已改到日落后九十分钟，阴雨天整晚跳过。"
+      },
+      {
+        "vault": "project-a",
+        "path": "nursery/earlier.md",
+        "body": "青篱苗圃原先无论天气每晚八点滴灌。",
+        "status": "superseded"
+      }
+    ],
+    "cases": [
+      {
+        "id": "blind-nursery-purpose",
+        "query": "今晚下雨，青篱的幼苗入夜还要自动浇水吗？",
+        "expected": [
+          "project-a/nursery/guide.md"
+        ]
+      },
+      {
+        "id": "blind-nursery-other",
+        "query": "青篱取消了所有浇水安排，现在只想给苗圃的值班室换窗帘，选什么布？",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  },
+  {
+    "id": "blind-studio",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "studio/guide.md",
+        "body": "潮声录制间交给译员的人声素材必须是独立的 dry track，禁止混入伴奏。"
+      },
+      {
+        "vault": "project-b",
+        "path": "studio/guide.md",
+        "body": "潮声录制间的墙面改造要求配十厘米吸音棉。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "blind-studio-purpose",
+        "query": "给做外语配音的人导出潮声的歌声时，要不要带乐器声和混响？",
+        "expected": [
+          "project-a/studio/guide.md"
+        ]
+      },
+      {
+        "id": "blind-studio-other",
+        "query": "潮声录制间的吸音棉要多厚才能减轻低频驻波？",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  },
+  {
+    "id": "blind-archives",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "archives/guide.md",
+        "body": "白塔口述史的研究访谈转为可公开档案时，只允许使用受访人签署的化名。"
+      },
+      {
+        "vault": "project-a",
+        "path": "archives/earlier.md",
+        "body": "白塔口述史曾允许公开访谈使用受访人全名。",
+        "status": "superseded"
+      }
+    ],
+    "cases": [
+      {
+        "id": "blind-archives-purpose",
+        "query": "白塔项目的 oral history 要在网上开放了，采访对象那一栏怎么填？",
+        "expected": [
+          "project-a/archives/guide.md"
+        ]
+      },
+      {
+        "id": "blind-archives-other",
+        "query": "白塔口述史取消对外开放，只统计内部采访次数，季度报表放哪里？",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  },
+  {
+    "id": "blind-textile",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "textile/guide.md",
+        "body": "松石织物样册复印前一定要夹入中性灰参照卡，防止布料颜色失真。"
+      },
+      {
+        "vault": "project-b",
+        "path": "textile/guide.md",
+        "body": "松石样册封面背脊留四厘米。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "blind-textile-purpose",
+        "query": "扫描松石的面料手册时，旁边搁什么能让成品的色调更准？",
+        "expected": [
+          "project-a/textile/guide.md"
+        ]
+      },
+      {
+        "id": "blind-textile-other",
+        "query": "给松石织物样册的封面压花，手册背脊要留多宽？",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  },
+  {
+    "id": "blind-library",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "library/guide.md",
+        "body": "临江分馆的自助归还箱遇到 oversized 图册时，改由服务台人工签收。"
+      },
+      {
+        "vault": "project-a",
+        "path": "library/earlier.md",
+        "body": "临江分馆早先让超大图册放在还书箱旁的篮子里。",
+        "status": "superseded"
+      }
+    ],
+    "cases": [
+      {
+        "id": "blind-library-purpose",
+        "query": "临江那边的大开本画册塞不进还书口，应该找谁办理？",
+        "expected": [
+          "project-a/library/guide.md"
+        ]
+      },
+      {
+        "id": "blind-library-other",
+        "query": "临江分馆准备采购一套新的图册，找哪家书商询价？",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  },
+  {
+    "id": "blind-trail",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "trail/guide.md",
+        "body": "赤杉步道巡护记录中，连续两次看见同一只带环鸟时只计首次，第二次写入备注。"
+      },
+      {
+        "vault": "project-b",
+        "path": "trail/guide.md",
+        "body": "赤杉步道标志牌放在右侧。"
+      }
+    ],
+    "cases": [
+      {
+        "id": "blind-trail-purpose",
+        "query": "在赤杉的 census walk 上又遇到刚才那个脚环编号，数量要加一吗？",
+        "expected": [
+          "project-a/trail/guide.md"
+        ]
+      },
+      {
+        "id": "blind-trail-other",
+        "query": "赤杉步道的鸟类标志牌要放在路口哪一侧？",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  },
+  {
+    "id": "blind-ceramics",
+    "notes": [
+      {
+        "vault": "project-a",
+        "path": "ceramics/guide.md",
+        "body": "冬青陶艺课釉色试片入窑前要把批号刻在背面，不得用纸贴。"
+      },
+      {
+        "vault": "project-a",
+        "path": "ceramics/earlier.md",
+        "body": "冬青班的釉色试片之前要求粘纸签标注批次。",
+        "status": "superseded"
+      }
+    ],
+    "cases": [
+      {
+        "id": "blind-ceramics-purpose",
+        "query": "Holly 班的小瓷片马上要烧了，在哪里做记号才能追到是哪一批？",
+        "expected": [
+          "project-a/ceramics/guide.md"
+        ]
+      },
+      {
+        "id": "blind-ceramics-other",
+        "query": "冬青陶艺课的入门班取消了，报名费到账需要几天？",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  },
+  {
+    "id": "blind-elsewhere",
+    "notes": [],
+    "cases": [
+      {
+        "id": "blind-noise-1",
+        "query": "台球的 side spin 会怎样改变碰库角度？",
+        "expected": [],
+        "unrelated": true
+      },
+      {
+        "id": "blind-noise-2",
+        "query": "How do leap years work in the Gregorian calendar?",
+        "expected": [],
+        "unrelated": true
+      },
+      {
+        "id": "blind-noise-3",
+        "query": "拉链卡住时如何松开滑块？",
+        "expected": [],
+        "unrelated": true
+      },
+      {
+        "id": "blind-noise-4",
+        "query": "常用的 Unicode 组合字符应该怎么做归一化？",
+        "expected": [],
+        "unrelated": true
+      }
+    ]
+  }
+]

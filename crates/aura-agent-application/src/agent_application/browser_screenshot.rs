@@ -28,22 +28,16 @@ impl AgentApplication {
         &self,
         input: BrowserScreenshotReadRequest,
     ) -> anyhow::Result<BrowserScreenshotImageV1> {
-        let journal = Arc::clone(&self.execution.journal);
         let bytes = self
             .store
-            .run_critical(
-                StoreStep::operation("browser.screenshot.read"),
-                StoreAccess::Read,
-                move || {
-                    let journal = journal.lock()?;
-                    Ok(aura_persistence_core::artifact::read(
-                        journal.database.connection(),
-                        input.artifact_id,
-                        &input.session_id.to_string(),
-                    )
-                    .ok())
-                },
-            )
+            .read(StoreStep::operation("browser.screenshot.read"), move |db| {
+                Ok(aura_persistence_core::artifact::read(
+                    db,
+                    input.artifact_id,
+                    &input.session_id.to_string(),
+                )
+                .ok())
+            })
             .await?
             .ok_or_else(|| anyhow::anyhow!("browser.screenshot_unavailable: 这张截图已不可用。"))?;
         let media_type = image_media_type(&bytes)

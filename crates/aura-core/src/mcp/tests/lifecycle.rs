@@ -136,7 +136,10 @@ fn a_server_that_ends_at_start_fails_with_its_error_output() {
             .any(|l| l.as_str().is_some_and(|l| l.contains("exiting at start")))),
         "{detail}"
     );
-    f.save(f.server("old", &["--version", "2024-11-05"]));
+    f.save(f.server("legacy", &["--version", "2024-11-05"]));
+    let legacy = f.trust("legacy");
+    assert_eq!(legacy["state"], "ready", "protocol version 2024-11-05 is supported: {legacy}");
+    f.save(f.server("old", &["--version", "2023-01-01"]));
     let old = f.trust("old");
     assert_eq!(old["state"], "failed", "an unsupported protocol version is refused: {old}");
 }

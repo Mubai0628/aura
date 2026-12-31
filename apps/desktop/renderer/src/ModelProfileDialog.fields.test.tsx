@@ -48,6 +48,31 @@ test('a number that cannot be saved is marked with its reason', async () => {
   await user.type(window, '8000');
   expect(window.getAttribute('aria-invalid')).toBe('false');
   expect(save().dataset['tip']).toBe('最大输出要大于 0');
+
+  await user.clear(output);
+  await user.type(output, '6401');
+  expect(output.getAttribute('aria-invalid')).toBe('true');
+  expect(
+    screen.getByText('最大输出不能超过上下文窗口的 80%（当前上限 6,400 token）', {
+      selector: 'small',
+    }),
+  ).toBeTruthy();
+
+  await user.clear(output);
+  await user.type(output, '6400');
+  expect(output.getAttribute('aria-invalid')).toBe('false');
+
+  const threshold = screen.getByLabelText('压缩阈值') as HTMLInputElement;
+  await user.clear(threshold);
+  await user.type(threshold, '24');
+  expect(threshold.getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getByText('压缩阈值须在 25% 到 95% 之间', { selector: 'small' })).toBeTruthy();
+  await user.clear(threshold);
+  await user.type(threshold, '25');
+  expect(threshold.getAttribute('aria-invalid')).toBe('false');
+  await user.clear(threshold);
+  await user.type(threshold, '85');
+  expect(threshold.getAttribute('aria-invalid')).toBe('false');
 });
 
 test('a name that was emptied is marked; a new profile says on 保存 what is missing', async () => {

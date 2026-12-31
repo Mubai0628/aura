@@ -72,15 +72,22 @@ class BrowserTabStore {
       this.#put(session, { ...current, shown: page });
   }
 
-  /** Closes a page; its neighbour (the next, else the previous) is shown instead. */
-  close(session: string, page: string): void {
+  /** Main closed a tab during site cleanup. Never send a second close to the native host. */
+  removed(session: string, page: string): void {
     const current = this.get(session);
     const index = current.pages.indexOf(page);
     if (index < 0) return;
-    this.#close(session, page);
-    const pages = current.pages.filter((other) => other !== page);
+    if (page !== MODEL_PAGE_ID) this.#closed.add(pageKey(session, page));
+    const pages = current.pages.filter((p) => p !== page);
     const shown = current.shown === page ? (pages[index] ?? pages[index - 1]) : current.shown;
     this.#put(session, { pages, shown });
+  }
+
+  /** Closes a page; its neighbour (the next, else the previous) is shown instead. */
+  close(session: string, page: string): void {
+    if (!this.get(session).pages.includes(page)) return;
+    this.#close(session, page);
+    this.removed(session, page);
   }
 
   /** The sidebar's 浏览器 tab closed: every page of the conversation ends with it. */

@@ -12,12 +12,89 @@ export const NOTIFICATION_OPEN_CHANNEL = 'aura:v1:notification-open';
  * sent to it whenever they change.
  */
 export const NOTIFICATION_UNSEEN_CHANNEL = 'aura:v1:notification-unseen';
+/**
+ * Detailed unseen notifications (including each conversation's notice kind), sent whenever they
+ * change.
+ */
+export const NOTIFICATION_UNSEEN_DETAILS_CHANNEL = 'aura:v1:notification-unseen-details';
+/** In-app alert delivered while Aura is focused on a different screen or conversation. */
+export const NOTIFICATION_IN_APP_CHANNEL = 'aura:v1:notification-in-app';
+
+export type SessionNoticeKind = 'approval' | 'question' | 'input' | 'completed' | 'failed';
+export type UnseenNoticeKind = SessionNoticeKind | 'updates';
+
+const UNSEEN_NOTICE_KINDS = new Set<UnseenNoticeKind>([
+  'approval',
+  'question',
+  'input',
+  'completed',
+  'failed',
+  'updates',
+]);
+
+const SESSION_NOTICE_KINDS = new Set<SessionNoticeKind>([
+  'approval',
+  'question',
+  'input',
+  'completed',
+  'failed',
+]);
+
+export interface UnseenSessionNotice {
+  sessionId: string;
+  kind: UnseenNoticeKind;
+}
+
+export interface InAppSessionNotice {
+  sessionId: string;
+  kind: SessionNoticeKind;
+  title: string;
+  body: string;
+}
 
 /** A list of conversation ids; anything else in it is left out. */
 export function readUnseen(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string')
     : [];
+}
+
+/** A list of typed unseen notifications; malformed entries are dropped. */
+export function readUnseenDetails(value: unknown): UnseenSessionNotice[] {
+  if (!Array.isArray(value)) return [];
+  const entries: UnseenSessionNotice[] = [];
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) continue;
+    const record = item as Record<string, unknown>;
+    if (
+      typeof record.sessionId === 'string' &&
+      typeof record.kind === 'string' &&
+      UNSEEN_NOTICE_KINDS.has(record.kind as UnseenNoticeKind)
+    ) {
+      entries.push({ sessionId: record.sessionId, kind: record.kind as UnseenNoticeKind });
+    }
+  }
+  return entries;
+}
+
+export function readInAppNotice(value: unknown): InAppSessionNotice | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.sessionId === 'string' &&
+    typeof record.kind === 'string' &&
+    SESSION_NOTICE_KINDS.has(record.kind as SessionNoticeKind) &&
+    typeof record.title === 'string' &&
+    typeof record.body === 'string'
+  ) {
+    return {
+      sessionId: record.sessionId,
+      kind: record.kind as SessionNoticeKind,
+      title: record.title,
+      body: record.body,
+    };
+  }
+  return undefined;
 }
 
 export interface NotificationPreferences {
@@ -109,4 +186,11 @@ export interface NotificationsApiV1 {
    * time they change.
    */
   onUnseenSessions(listener: (sessionIds: string[]) => void): () => void;
+  /**
+   * Typed unseen notification entries (conversation id and notice kind), given at once and each
+   * time they change.
+   */
+  onUnseenDetails?(listener: (entries: UnseenSessionNotice[]) => void): () => void;
+  /** In-app notice shown when Aura is focused on a different screen or conversation. */
+  onInAppNotice?(listener: (notice: InAppSessionNotice) => void): () => void;
 }

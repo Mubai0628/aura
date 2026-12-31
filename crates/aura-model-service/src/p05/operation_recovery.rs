@@ -84,7 +84,8 @@ pub(super) fn cancel_interrupted_model_operations(
             }
             TransportOperationContext::AgentModelAttempt { .. }
             | TransportOperationContext::MemoryEmbedding { .. }
-            | TransportOperationContext::MemoryEmbeddingTarget { .. } => {
+            | TransportOperationContext::MemoryEmbeddingTarget { .. }
+            | TransportOperationContext::MemoryImport { .. } => {
                 unreachable!(
                     "the P05 recovery query only includes discovery and availability attempts"
                 )

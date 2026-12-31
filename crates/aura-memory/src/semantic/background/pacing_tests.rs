@@ -55,6 +55,27 @@ fn both_cpu_and_available_memory_gate_work_and_wakes_do_not_bypass_recovery() {
 }
 
 #[test]
+fn foreground_input_preserves_a_small_budget_and_resumes_after_two_idle_samples() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut pacer = Pacer::new(start);
+    let normal = pacer.next(start, || Pressure::Low).expect("idle");
+    for sample in 1..=3 {
+        let now = at(500 * sample);
+        pacer.interacting();
+        let busy = pacer.next(now, || Pressure::Elevated).expect("foreground work");
+        assert_eq!((busy.notes, busy.segments), (4, 8));
+        assert_eq!(pacer.after_work(now, true), Duration::from_millis(250));
+        assert!(pacer.next(now, || panic!("premature resample")).is_err());
+    }
+    assert_eq!(pacer.next(at(2000), || Pressure::Low).expect("one new sample").notes, 4);
+    assert_eq!(pacer.next(at(2500), || Pressure::Low).expect("resume").notes, normal.notes);
+    assert!(pacer.next(at(3000), || Pressure::High).is_err());
+    pacer.interacting();
+    assert!(pacer.next(at(3010), || panic!("premature resample")).is_err());
+}
+
+#[test]
 fn a_long_note_yields_between_segment_batches_and_resumes_without_duplicate_work() {
     let temp = tempfile::tempdir().expect("private vault");
     let memory =

@@ -81,6 +81,7 @@ pub fn p06_performance_preparation_input(
             model_step_id,
             model_profile_id,
             runtime_effective_window_tokens,
+            compaction_threshold_percent: None,
             output_request: ModelOutputRequest {
                 format: ModelOutputFormat::Text,
                 effective_max_output_tokens: 8_192,

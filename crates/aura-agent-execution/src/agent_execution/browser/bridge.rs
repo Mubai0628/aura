@@ -156,12 +156,18 @@ impl BrowserBridge {
             answer = tokio::time::timeout(wait, receiver) => match answer {
                 Ok(Ok(result)) => {
                     let page = command.page.as_deref().unwrap_or(super::resolve::MODEL_PAGE);
-                    self.record_page(
-                        command.session_id,
-                        page,
-                        &result.page_url,
-                        result.document_id.as_deref(),
-                    );
+                    if matches!(result.outcome, aura_browser_domain::BrowserHostOutcomeV1::Completed { .. }) {
+                        self.record_page(
+                            command.session_id,
+                            page,
+                            &result.page_url,
+                            result.document_id.as_deref(),
+                        );
+                    } else if let Ok(mut pages) = self.pages.lock()
+                        && let Some(old) = pages.get_mut(&(command.session_id,page.to_owned()))
+                    {
+                        old.document_id=None;
+                    }
                     Ok(result)
                 }
                 Ok(Err(_)) => Err(BridgeError::Interrupted),

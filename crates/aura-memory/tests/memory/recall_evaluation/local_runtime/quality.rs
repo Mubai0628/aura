@@ -1,3 +1,5 @@
+#[path = "quality/measurements.rs"]
+mod measurements;
 use super::{
     assets::{Candidate, REPO, StudyResult, requested_candidates},
     fixtures::{Corpus, Location, Probe, Topic, fixture},
@@ -6,14 +8,16 @@ use crate::recall_evaluation::{Metrics, observe_literal};
 use aura_memory::{
     MemorySearch, Vault,
     recall::{
-        self, ASSOCIATION_MAX_CANDIDATES, association_note_fragments, association_query,
-        association_token_budget,
+        self, ASSOCIATION_MAX_CANDIDATES, DeliveryFocus, association_note_fragments,
+        association_query, association_token_budget,
     },
     semantic::{HybridProfile, SegmentAggregation, SemanticEngine},
 };
 use aura_memory_embedding::{
     EmbeddingBatch, EmbeddingError, EmbeddingInput, EmbeddingKind, EmbeddingSource, EmbeddingSpace,
 };
+#[cfg(feature = "test-fixtures")]
+pub(super) use measurements::compare_layers;
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -43,6 +47,7 @@ pub(super) struct Quality {
     unrelated: usize,
     unrelated_zero: usize,
     by_case: BTreeMap<String, Vec<String>>,
+    samples: measurements::Samples,
 }
 
 impl Quality {
@@ -178,6 +183,35 @@ pub(super) fn profile_sweep() -> impl Iterator<Item = HybridProfile> {
             )
         })
     })
+}
+
+/// Compare the installed, already-frozen local profile on the independent corpus.
+/// No sweep or update to the product profile is allowed on these inputs.
+#[test]
+#[ignore = "requires the preinstalled pinned local model and a release worker"]
+fn compare_installed_local_profile_on_independent_tasks() -> StudyResult<()> {
+    let frozen: FrozenProfile = serde_json::from_slice(&committed("frozen.json")?)?;
+    let protocol: serde_json::Value = serde_json::from_slice(&committed("protocol-043.json")?)?;
+    let bytes = committed("holdout-043.json")?;
+    assert_eq!(protocol["holdout_sha256"], aura_domain_common::ContentHash::sha256(&bytes).hex);
+    let topics: Vec<Topic> = serde_json::from_slice(&bytes)?;
+    let literal = evaluate(&Corpus::stage(&topics)?, &topics, true)?;
+    let model = Candidate::open(&frozen.candidate)?;
+    assert_eq!(model.catalog_sha256, frozen.candidate_catalog_sha256);
+    let (corpus, selection, _worker) = ready_candidate_with(&topics, model)?;
+    *selection.lock().expect("frozen selection") = frozen.retrieval.validate()?;
+    let result = evaluate(&corpus, &topics, true)?;
+    print_quality("independent", "literal", None, &literal, None, true);
+    print_quality(
+        "independent",
+        &frozen.candidate,
+        Some(frozen.retrieval),
+        &result,
+        Some(&literal),
+        true,
+    );
+    assert!(result.ranks.iter().all(|rank| rank.wrong_old == 0 && rank.outside == 0));
+    Ok(())
 }
 
 fn run_holdout() -> StudyResult<()> {
@@ -337,7 +371,14 @@ pub(super) fn evaluate_configured(
 ) -> StudyResult<Quality> {
     let mut quality = Quality::default();
     for probe in topics.iter().flat_map(|topic| &topic.cases) {
-        evaluate_probe(&mut quality, probe, corpus, contextual, use_native)?;
+        evaluate_probe(
+            &mut quality,
+            probe,
+            corpus,
+            contextual,
+            use_native,
+            |allowed, request, focus| recall::search_for_task(allowed, request, &[], None, focus),
+        )?;
     }
     Ok(quality)
 }
@@ -348,6 +389,7 @@ fn evaluate_probe(
     corpus: &Corpus,
     contextual: bool,
     use_native: bool,
+    search: impl FnOnce(&[&Vault], &MemorySearch, DeliveryFocus) -> recall::RecallResult,
 ) -> StudyResult<()> {
     let views = corpus.views();
     let vaults = &views;
@@ -383,15 +425,19 @@ fn evaluate_probe(
             (label, path)
         })
         .collect::<Vec<_>>();
-    let mut result = recall::search(
+    let started = Instant::now();
+    let focus = DeliveryFocus::current(
+        Some(&probe.query),
+        probe.task.iter().filter(|_| contextual).map(String::as_str),
+    );
+    let mut result = search(
         &allowed,
         &MemorySearch {
             query: query.clone(),
             limit: Some(ASSOCIATION_MAX_CANDIDATES as u32),
             ..Default::default()
         },
-        &[],
-        None,
+        focus,
     );
     if result.incomplete || !result.failures.is_empty() {
         return Err(
@@ -407,10 +453,13 @@ fn evaluate_probe(
             &query,
             &mut result.hits,
         );
+        result.hits.retain(|hit| !hit.associated || focus.accepts(hit));
     }
+    let elapsed = started.elapsed();
     let rendered = serde_json::to_vec(&association_note_fragments(&result.hits, &result.partners))
         .expect("association payload");
     assert!(rendered.len() as u64 <= association_token_budget(80_000), "roomy fixture");
+    quality.samples.push(elapsed, rendered.len(), result.semantic_requested);
     let found = observe_literal(result, vaults, &query);
     for (rank, cap) in quality.ranks.iter_mut().zip(LIMITS) {
         rank.record(&expected, &ids, &found[..found.len().min(cap)]);
@@ -450,6 +499,7 @@ pub(super) fn print_quality(
             "qualifies":literal.map(|literal| result.qualifies(literal)),
             "metrics":result.observation(),
             "cases":include_cases.then_some(&result.by_case),
+            "measurements":include_cases.then(|| result.samples.report()),
         })
     );
 }

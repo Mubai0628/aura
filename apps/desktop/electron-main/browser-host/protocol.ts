@@ -76,6 +76,7 @@ export function readCommand(value: unknown, runtimeId: string): BrowserHostComma
     runtime !== runtimeId ||
     !isText(session) ||
     !optionalText(value.expected_host) ||
+    !(value.expected_document_id === undefined || isText(value.expected_document_id)) ||
     !handedPage(value.page) ||
     !count(value.timeout_ms, 600_000) ||
     !flag(access.read_only) ||

@@ -419,4 +419,11 @@ pub const PUBLISHED_SHARED: &[PublishedRevision] = &[
         instance: "tin_4JRJSH3063M524KPYGDV3BCEN1",
         fingerprint: "912fba73e3c1dd5e4d5366de3eca48e417fa3b1758f18d8f9aa333083be492e7",
     },
+    PublishedRevision {
+        name: "fs.read",
+        revision: 13,
+        tool: "tol_01M2DG020980080021AN942001",
+        instance: "tin_12M74DMA4E1C7CGE0R5JEPXPDF",
+        fingerprint: "188c7cce6030d2d5276ceebc1260a6591ac8b6dbff5bebd0a56c634a8e0622c2",
+    },
 ];

@@ -1,9 +1,9 @@
 /** The typefaces the pages are set in: weight, size in CSS pixels, and the face's variable. */
 const SET_IN: readonly (readonly [weight: number, sizes: readonly number[], face: string])[] = [
-  [400, [11, 11.5, 12, 12.5, 13, 14, 15], '--font-ui'],
+  [400, [11, 11.5, 12, 12.5, 13, 14, 14.5, 15], '--font-ui'],
   [500, [12, 12.5, 13], '--font-ui'],
   [600, [12, 12.5, 13, 14, 15], '--font-ui'],
-  [400, [11, 12, 12.5, 13], '--font-mono'],
+  [400, [11, 12, 12.5, 13, 14.5], '--font-mono'],
 ];
 
 /**

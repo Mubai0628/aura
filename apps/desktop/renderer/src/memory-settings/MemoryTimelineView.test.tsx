@@ -153,3 +153,67 @@ test('selected notes display unknown fields and the real values of unmarked fiel
   expect(within(originalDetails).getByText('0.62')).toBeTruthy();
   expect(within(originalDetails).queryByText('未知')).toBeNull();
 });
+
+test('same-tick double-click on standing toggle sends only one request', async () => {
+  const path = 'rules/double-click.md';
+  const time = '2026-11-28T08:00:00Z';
+  const id = 'standing-double';
+  const vault = { scope: 'global', workspace_id: null } as const;
+  let resolveSet!: (value: unknown) => void;
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce({
+      entries: [
+        {
+          cursor: 'first',
+          category: 'rules',
+          event: {
+            id,
+            path,
+            title: 'Double',
+            at: time,
+            actor: 'external',
+            action: 'external_create',
+          },
+        },
+      ],
+    })
+    .mockResolvedValueOnce({
+      notes: [
+        {
+          path,
+          hash: 'h1',
+          note: {
+            body: 'Body.',
+            metadata: { id, status: 'active', created_at: time, updated_at: time, confidence: 0.8 },
+          },
+        },
+      ],
+      missing_ids: [],
+    })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSet = resolve;
+        }),
+    );
+  render(
+    <MemoryTimelineView
+      vault={vault}
+      recent={[]}
+      call={call as unknown as ReturnType<typeof useMemory>['call']}
+    />,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('checkbox', { name: '选择 Double' }));
+  await user.click(screen.getByRole('button', { name: '读取所选记忆' }));
+  await user.click(await screen.findByText(path, { selector: 'summary' }));
+  const toggle = screen.getByRole<HTMLButtonElement>('switch', { name: `常驻 ${path}` });
+  const { fireEvent } = await import('@testing-library/react');
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(call.mock.calls.filter(([cmd]) => cmd === 'memory.vault.standing.set')).toHaveLength(1);
+  resolveSet({ id, path, hash: 'h2', enabled: true });
+  await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+});

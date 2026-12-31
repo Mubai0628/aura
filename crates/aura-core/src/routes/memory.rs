@@ -45,12 +45,26 @@ async fn handle(
             "缺少操作标识。",
         ));
     }
-    let memory = services.broker.memory().clone();
-    let settings = services._settings.clone();
-    let workspace = services.p03().ok().map(|s| s.workspace.clone());
-    let command = request.command_invocation_id;
-    let params = request.params.clone();
-    let method = request.method.clone();
+    let (memory, settings) = (services.broker.memory().clone(), services._settings.clone());
+    let (ws, params) = (services.p03().ok().map(|s| s.workspace.clone()), request.params.clone());
+    let (command, method) = (request.command_invocation_id, request.method.clone());
+    if let Ok(agent) = services.agent()
+        && let Some(value) = agent
+            .try_handle_memory_route(
+                services.p05().ok().as_deref(),
+                &memory,
+                ws.as_deref(),
+                authority,
+                command,
+                request.id,
+                &method,
+                &params,
+            )
+            .await
+            .map_err(|cause| classify(request.id, &cause))?
+    {
+        return Ok(value);
+    }
     match state
         .sync
         .run(
@@ -60,7 +74,7 @@ async fn handle(
                 aura_core_broker::memory_management::run(
                     &memory,
                     &settings,
-                    workspace.as_deref(),
+                    ws.as_deref(),
                     aura_core_broker::memory_management::RequestAuthority { authority, command },
                     &method,
                     params,

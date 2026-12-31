@@ -1,24 +1,50 @@
-/* Small icon buttons for a message. A finished turn's answer has them just under the line that ends the turn; a user's message has
-   its 复制 just left of it, shown while the pointer or the keyboard is on the message. */
+/* Leave the full bubble and its text available for selection. All message
+   actions share a small transparent hit target, including while pressed. */
 .agent-reply-actions {
   display: flex;
   align-items: center;
   gap: 2px;
-  color: var(--muted);
+  min-width: 0;
 }
-.agent-reply-action {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-}
-.agent-reply-action:hover,
-.agent-reply-action:focus-visible {
+.agent-conversation .agent-reply-action {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent;
   color: var(--ink);
+  opacity: var(--action-opacity, 0.42);
 }
-.agent-reply-action:disabled {
-  opacity: 0.45;
+.agent-conversation .agent-reply-action:focus-visible {
+  outline: 1px dashed var(--focus);
+  outline-offset: -2px;
+}
+.agent-conversation .agent-reply-action:disabled {
   cursor: default;
+  opacity: 0.3;
+}
+.agent-conversation .agent-reply-action[aria-busy='true'] {
+  cursor: progress;
+}
+@media (hover: none) {
+  .agent-conversation .agent-reply-action:not(:disabled) {
+    opacity: 0.76;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-conversation .agent-reply-action {
+    transition:
+      opacity 105ms ease-out,
+      transform var(--dur-fast) var(--ease-out);
+  }
+  .agent-conversation .agent-reply-action:active:not(:disabled) {
+    transform: scale(0.88);
+  }
 }
 .agent-reply-failure {
   margin-left: 6px;
@@ -33,20 +59,57 @@
 }
 .agent-turn-footer {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
   margin-top: 10px;
   padding: 3px 0 6px;
   border-top: 1px solid var(--line);
+}
+
+.agent-turn-footer-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  column-gap: 12px;
+  min-width: 0;
+}
+
+.agent-turn-footer-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agent-turn-footer-notices:empty {
+  display: none;
+}
+
+.agent-turn-footer-notices .agent-action-notice,
+.agent-turn-footer-notices .agent-reply-failure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--danger-line);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 /* What the turn took, at the right of the line under its answer - a
    completed task's own summary first, then the time. */
 .agent-turn-summary {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   min-width: 0;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 0 0 0 auto;
   color: var(--quiet);
   font-size: 12px;
@@ -54,44 +117,74 @@
 }
 
 .agent-turn-goal {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.agent-turn-goal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  color: var(--quiet);
+  font-size: 11px;
+  line-height: 1.45;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-turn-goal-chip.is-completed {
+  color: var(--success);
+}
+
+.agent-turn-goal-value {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .agent-user-message {
   position: relative;
 }
+.agent-user-message:has(> .agent-user-actions) {
+  margin-bottom: 36px;
+}
 .agent-user-actions {
   position: absolute;
-  right: calc(100% + 4px);
-  bottom: 3px;
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
+  inset: calc(100% + 2px) 0 auto auto;
+  width: max-content;
+  max-width: min(75vw, 480px);
+  line-height: 1;
 }
-.agent-user-message:hover .agent-user-actions,
-.agent-user-message:focus-within .agent-user-actions,
-.agent-user-actions:has([role='alert']) {
-  opacity: 1;
+.agent-steer-message > .agent-user-actions {
+  right: auto;
+  left: 0;
 }
 .agent-user-actions .agent-reply-failure {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  margin: 2px 0 0;
-  white-space: nowrap;
+  margin: 0 4px;
+  order: -1;
+  max-width: 48vw;
+  line-height: 1.2;
 }
-@media (prefers-reduced-motion: reduce) {
-  .agent-user-actions {
-    transition: none;
-  }
+.agent-steer-message .agent-reply-failure {
+  order: 1;
 }
 
 /* How long ago the turn ended; resting on it shows when, in a bubble above it. */
 .agent-ended-ago {
+  flex: none;
   white-space: nowrap;
   cursor: default;
+}
+.agent-turn-summary .agent-elapsed {
+  flex: none;
+  white-space: nowrap;
 }
 .agent-ended-bubble {
   position: fixed;

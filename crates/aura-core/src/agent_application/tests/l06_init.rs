@@ -43,13 +43,13 @@ async fn idle(runtime: &crate::RuntimeState, run: AgentRunId) {
 }
 
 fn offers_init_tool(request: &Value) -> bool {
-    let tool = aura_tool_registry::agent_release::release()
+    let _tool = aura_tool_registry::agent_release::release()
         .expect("release")
         .entry("workspace_init.complete")
         .expect("published")
         .definition
         .tool_id;
-    let wire = aura_model_domain::provider_wire_tool_name("workspace_init.complete", tool);
+    let wire = aura_model_domain::provider_clean_wire_tool_name("workspace_init.complete");
     request["tools"]
         .as_array()
         .is_some_and(|tools| tools.iter().any(|t| t["function"]["name"] == wire))

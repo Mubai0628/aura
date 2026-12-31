@@ -85,6 +85,7 @@ test('host results, attachment lookups and the exit notice reach Core from Main 
     'media.host.read',
     'media.host.result',
     'runtime.prepare_exit',
+    'runtime.installer_exit',
   ]) {
     assert.deepEqual(surfaces(method), ['core'], method);
   }
@@ -92,6 +93,10 @@ test('host results, attachment lookups and the exit notice reach Core from Main 
   assert.equal(exit.idempotency, 'transient_input');
   assert.equal(exit.cancellation, 'none');
   assert.equal(exit.request_type, 'Record<string, never>');
+  const installer = routes().find((route) => route.method === 'runtime.installer_exit');
+  assert.equal(installer.auth, 'authenticated_main');
+  assert.equal(installer.idempotency, 'transient_input');
+  assert.equal(installer.cancellation, 'none');
   const media = routes().filter((route) => route.method.startsWith('media.'));
   assert.deepEqual(media.map((route) => route.method).sort(), [
     'media.host.read',

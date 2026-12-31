@@ -35,10 +35,17 @@ export function GeneralSettings({
         onChange={(global_auto_recall) => set({ global_auto_recall })}
       />
       <SwitchRow
+        name="自动整理"
+        hint="在对话结尾自动让模型总结记忆"
+        checked={settings.auto_organize ?? true}
+        disabled={disabled}
+        onChange={(auto_organize) => set({ auto_organize })}
+      />
+      <SwitchRow
         name="载入动画"
         hint="进入和切换画布时逐步点亮"
         checked={window.settings.memory_entrance ?? true}
-        disabled={window.snapshot?.revision == null}
+        disabled={window.snapshot?.revision == null || window.saving}
         onChange={(memory_entrance) =>
           void window.save({ ...window.settings, memory_entrance }).then(setIssue)
         }

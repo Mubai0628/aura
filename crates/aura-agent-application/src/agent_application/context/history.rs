@@ -12,11 +12,11 @@ pub fn protocol_completion_reminder(mode: AgentTaskMode, disposition: bool) -> s
             "",
         ),
         AgentTaskMode::Plan => (
-            "Plan stays active across turns, so finish this single turn through normal.complete with the user-visible answer.",
+            "Plan stays active across turns; a complete final answer ends this single turn (or you may call normal.complete explicitly).",
             " Call plan.complete only if the entire Plan mode is finished.",
         ),
         AgentTaskMode::Goal => (
-            "Goal stays active across turns, so finish this single turn through normal.complete with the user-visible answer.",
+            "Goal stays active across turns; a complete final answer ends this single turn (or you may call normal.complete explicitly).",
             " Call goal.complete only if the entire Goal mode is finished.",
         ),
     };
@@ -118,6 +118,33 @@ pub(super) fn trailing_addition_index(
         }
     }
     index
+}
+
+/// The answer is recorded as a user event. The worker can consume more user input
+/// before the resumed request is assembled. Bind only the verified suffix of this
+/// turn and let the current-input section emit that batch exactly once.
+pub(super) fn detach_answer_batch(
+    db: &aura_persistence_core::Connection,
+    turn: &TurnTask,
+    answer: EventId,
+    items: &mut Vec<LogicalConversationItem>,
+) -> aura_persistence_core::StoreResult<Vec<EventId>> {
+    let invalid =
+        || aura_persistence_core::PersistenceCoreError::Invalid("agent.query_answer_history");
+    let at = items.iter().rposition(|item| {
+        matches!(item,LogicalConversationItem::User{source_event_id,..} if *source_event_id==answer)
+    }).ok_or_else(invalid)?;
+    let additions = if at + 1 == items.len() {
+        Vec::new()
+    } else {
+        addition_suffix(db, turn, items, at + 1)
+            .map_err(|_| invalid())?
+            .into_iter()
+            .map(|item| item.user_event_id)
+            .collect()
+    };
+    items.truncate(at);
+    Ok(additions)
 }
 
 /// The items after a completed group must be this turn's consumed additions,

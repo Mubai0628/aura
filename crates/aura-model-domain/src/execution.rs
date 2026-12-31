@@ -75,6 +75,8 @@ pub struct ModelExecutionSnapshot {
     pub model_config_revision: u64,
     pub runtime_effective_window_tokens: u64,
     pub historical_snapshot_max_tokens: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_threshold_percent: Option<u8>,
     pub request_options: ResolvedModelRequestOptions,
     pub historical_tool_call_wire_bindings: Vec<ProviderToolCallWireBinding>,
     pub credential_id: Option<CredentialId>,
@@ -83,7 +85,16 @@ pub struct ModelExecutionSnapshot {
     pub context_snapshot_id: ContextProjectionSnapshotId,
     pub prompt_bundle_snapshot_id: PromptBundleSnapshotId,
     pub endpoint_fingerprint: ContentHash,
+    #[serde(default = "crate::default_provider_upload_limit_bytes_per_minute")]
+    pub upload_limit_bytes_per_minute: u64,
     pub created_at: UtcTimestamp,
+}
+
+impl ModelExecutionSnapshot {
+    #[must_use]
+    pub fn effective_compaction_threshold_percent(&self) -> u8 {
+        self.compaction_threshold_percent.unwrap_or(crate::DEFAULT_COMPACTION_THRESHOLD_PERCENT)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

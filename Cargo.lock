@@ -152,7 +152,7 @@ dependencies = [
 
 [[package]]
 name = "aura-agent-application"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-activity-domain",
@@ -194,6 +194,7 @@ dependencies = [
  "aura-secret-scanner",
  "aura-security-contract",
  "aura-security-service",
+ "aura-task-checkpoint",
  "aura-tool-contract",
  "aura-tool-domain",
  "aura-tool-projection",
@@ -204,6 +205,8 @@ dependencies = [
  "aura-workspace-domain",
  "base64 0.22.1",
  "blake3",
+ "jpeg-decoder",
+ "png",
  "schemars",
  "serde_json",
  "sha2",
@@ -216,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "aura-agent-collaboration"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-agent-collaboration-contract",
  "aura-domain-common",
@@ -230,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "aura-agent-collaboration-contract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-agent-team-contract",
  "aura-domain-common",
@@ -241,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "aura-agent-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "schemars",
@@ -252,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "aura-agent-execution"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-activity-domain",
@@ -279,6 +282,7 @@ dependencies = [
  "aura-extension-service",
  "aura-fs-tools",
  "aura-git-service",
+ "aura-image-norm",
  "aura-ipc",
  "aura-mcp",
  "aura-media-container",
@@ -300,6 +304,7 @@ dependencies = [
  "aura-security-contract",
  "aura-security-service",
  "aura-skills",
+ "aura-task-checkpoint",
  "aura-tool-contract",
  "aura-tool-domain",
  "aura-tool-package",
@@ -330,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "aura-agent-team"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-agent-team-contract",
@@ -348,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "aura-agent-team-contract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-security-contract",
@@ -360,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "aura-approval"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-permission-domain",
@@ -374,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "aura-artifact-contract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-workspace-domain",
@@ -385,14 +390,14 @@ dependencies = [
 
 [[package]]
 name = "aura-backend-api"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-execution-contract",
 ]
 
 [[package]]
 name = "aura-backend-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-backend-api",
  "aura-domain-common",
@@ -403,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "aura-backend-windows-user"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-backend-api",
@@ -425,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "aura-browser-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "schemars",
@@ -437,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "aura-chrome-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "schemars",
@@ -448,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "aura-chrome-host"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-chrome-domain",
@@ -459,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "aura-chrome-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-chrome-domain",
@@ -480,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "aura-command-runner"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-backend-windows-user",
@@ -489,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "aura-commands"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-agent-domain",
  "aura-domain-common",
@@ -504,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "aura-config"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-browser-domain",
  "aura-data-location",
@@ -531,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "aura-context-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-activity-domain",
  "aura-domain-common",
@@ -546,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "aura-context-fixtures"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-context-domain",
  "aura-context-runtime",
@@ -560,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "aura-context-runtime"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-config",
  "aura-context-domain",
@@ -580,7 +585,7 @@ dependencies = [
 
 [[package]]
 name = "aura-context-tools"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-artifact-contract",
  "aura-context-domain",
@@ -596,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "aura-contract-schema"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-activity-domain",
@@ -644,7 +649,7 @@ dependencies = [
 
 [[package]]
 name = "aura-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-activity-domain",
@@ -739,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "aura-core-activity"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-activity-domain",
@@ -758,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "aura-core-base"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-agent-domain",
@@ -787,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "aura-core-broker"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-agent-domain",
@@ -820,7 +825,7 @@ dependencies = [
 
 [[package]]
 name = "aura-data-location"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-runtime-contract",
@@ -833,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "aura-data-move"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-data-location",
  "aura-domain-common",
@@ -849,7 +854,7 @@ dependencies = [
 
 [[package]]
 name = "aura-desktop-control"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-desktop-domain",
@@ -862,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "aura-desktop-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "schemars",
@@ -872,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "aura-desktop-pip"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-desktop-domain",
  "serde",
@@ -883,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "aura-desktop-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-backend-windows-user",
@@ -900,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "aura-domain-common"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "blake3",
  "ryu-js",
@@ -917,7 +922,7 @@ dependencies = [
 
 [[package]]
 name = "aura-egress-proxy"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-domain-common",
@@ -935,7 +940,7 @@ dependencies = [
 
 [[package]]
 name = "aura-elevated-helper"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-domain-common",
@@ -954,7 +959,7 @@ dependencies = [
 
 [[package]]
 name = "aura-execution-contract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-security-contract",
@@ -966,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "aura-execution-helper"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-backend-windows-user",
@@ -980,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "aura-execution-maintainer"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-domain-common",
@@ -993,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "aura-execution-orchestrator"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-backend-api",
  "aura-contract-schema",
@@ -1012,7 +1017,7 @@ dependencies = [
 
 [[package]]
 name = "aura-extension-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-agent-domain",
@@ -1056,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "aura-fs-tools"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-artifact-contract",
  "aura-domain-common",
@@ -1085,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "aura-git-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-backend-windows-user",
@@ -1098,6 +1103,7 @@ dependencies = [
  "aura-tool-registry",
  "aura-windows-platform",
  "aura-workspace-domain",
+ "serde",
  "serde_json",
  "tempfile",
  "time",
@@ -1106,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "aura-hooks"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "blake3",
@@ -1120,8 +1126,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-image-norm"
+version = "0.4.3"
+dependencies = [
+ "image",
+ "thiserror",
+]
+
+[[package]]
 name = "aura-ipc"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-runtime-contract",
@@ -1136,7 +1150,7 @@ dependencies = [
 
 [[package]]
 name = "aura-launcher"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-data-location",
@@ -1156,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "aura-mcp"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "blake3",
@@ -1169,11 +1183,11 @@ dependencies = [
 
 [[package]]
 name = "aura-media-container"
-version = "0.4.2"
+version = "0.4.3"
 
 [[package]]
 name = "aura-memory"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-config",
  "aura-domain-common",
@@ -1201,7 +1215,7 @@ dependencies = [
 
 [[package]]
 name = "aura-memory-association-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -1211,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "aura-memory-canvas-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-memory-association-core",
  "serde",
@@ -1220,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "aura-memory-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-secret-scanner",
@@ -1233,7 +1247,7 @@ dependencies = [
 
 [[package]]
 name = "aura-memory-embedding"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-memory-domain",
@@ -1255,7 +1269,7 @@ dependencies = [
 
 [[package]]
 name = "aura-memory-embedding-worker"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-memory-domain",
  "ort",
@@ -1269,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "aura-message-references"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-agent-domain",
@@ -1279,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "aura-model-adapter-anthropic"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-model-domain",
@@ -1290,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "aura-model-adapter-openai-chat"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-model-domain",
@@ -1301,7 +1315,7 @@ dependencies = [
 
 [[package]]
 name = "aura-model-adapter-openai-responses"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-model-domain",
@@ -1312,7 +1326,7 @@ dependencies = [
 
 [[package]]
 name = "aura-model-catalog"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-artifact-contract",
  "aura-domain-common",
@@ -1333,7 +1347,7 @@ dependencies = [
 
 [[package]]
 name = "aura-model-config"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-config",
  "aura-domain-common",
@@ -1351,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "aura-model-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-permission-domain",
@@ -1364,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "aura-model-fixtures"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-model-adapter-anthropic",
@@ -1385,7 +1399,7 @@ dependencies = [
 
 [[package]]
 name = "aura-model-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-artifact-contract",
@@ -1433,7 +1447,7 @@ dependencies = [
 
 [[package]]
 name = "aura-model-transport"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-model-adapter-anthropic",
@@ -1458,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "aura-net-tools"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-domain-common",
@@ -1473,7 +1487,7 @@ dependencies = [
 
 [[package]]
 name = "aura-network-control"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "async-compression",
  "aura-artifact-contract",
@@ -1503,6 +1517,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "socket2",
  "tempfile",
  "thiserror",
  "time",
@@ -1515,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "aura-old-data"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-data-location",
  "aura-data-move",
@@ -1531,7 +1546,7 @@ dependencies = [
 
 [[package]]
 name = "aura-package-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-backend-windows-user",
@@ -1559,7 +1574,7 @@ dependencies = [
 
 [[package]]
 name = "aura-permission-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-artifact-contract",
  "aura-domain-common",
@@ -1574,7 +1589,7 @@ dependencies = [
 
 [[package]]
 name = "aura-permission-engine"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-contract-schema",
  "aura-domain-common",
@@ -1588,7 +1603,7 @@ dependencies = [
 
 [[package]]
 name = "aura-persistence"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-artifact-contract",
  "aura-context-domain",
@@ -1624,7 +1639,7 @@ dependencies = [
 
 [[package]]
 name = "aura-persistence-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "blake3",
@@ -1639,7 +1654,7 @@ dependencies = [
 
 [[package]]
 name = "aura-persistence-v2"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-agent-collaboration",
  "aura-agent-domain",
@@ -1657,6 +1672,7 @@ dependencies = [
  "aura-permission-engine",
  "aura-persistence-core",
  "aura-projection-contract",
+ "aura-provider-profile",
  "aura-security-contract",
  "aura-tool-contract",
  "aura-tool-domain",
@@ -1671,11 +1687,12 @@ dependencies = [
  "serde_json",
  "tempfile",
  "time",
+ "url",
 ]
 
 [[package]]
 name = "aura-personal-instructions"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-fs-tools",
@@ -1689,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "aura-pixel-window"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "windows",
  "windows-core",
@@ -1697,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "aura-plugin-host"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-agent-domain",
@@ -1714,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "aura-plugin-session"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-agent-application",
@@ -1749,7 +1766,7 @@ dependencies = [
 
 [[package]]
 name = "aura-plugins"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-agent-domain",
  "aura-commands",
@@ -1770,7 +1787,7 @@ dependencies = [
 
 [[package]]
 name = "aura-projection-contract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-agent-domain",
  "aura-context-domain",
@@ -1789,7 +1806,7 @@ dependencies = [
 
 [[package]]
 name = "aura-prompt-runtime"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-config",
  "aura-context-domain",
@@ -1809,7 +1826,7 @@ dependencies = [
 
 [[package]]
 name = "aura-provider-profile"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-model-domain",
  "url",
@@ -1817,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "aura-restricted-user-spike"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-backend-windows-user",
@@ -1831,7 +1848,7 @@ dependencies = [
 
 [[package]]
 name = "aura-runtime-contract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "blake3",
@@ -1845,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "aura-sandbox"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-permission-domain",
@@ -1867,7 +1884,7 @@ dependencies = [
 
 [[package]]
 name = "aura-sandbox-host"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-config",
@@ -1891,14 +1908,14 @@ dependencies = [
 
 [[package]]
 name = "aura-secret-scanner"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "aura-security-contract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "schemars",
@@ -1909,7 +1926,7 @@ dependencies = [
 
 [[package]]
 name = "aura-security-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-activity-domain",
@@ -1953,7 +1970,7 @@ dependencies = [
 
 [[package]]
 name = "aura-setup"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-chrome-domain",
@@ -1971,12 +1988,13 @@ dependencies = [
  "sha2",
  "tempfile",
  "time",
+ "tokio",
  "zip",
 ]
 
 [[package]]
 name = "aura-skills"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "blake3",
@@ -1991,7 +2009,7 @@ dependencies = [
 
 [[package]]
 name = "aura-store-maintenance"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-persistence",
@@ -2005,15 +2023,40 @@ dependencies = [
 
 [[package]]
 name = "aura-system-proxy"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-tool-contract",
  "aura-windows-platform",
 ]
 
 [[package]]
+name = "aura-task-checkpoint"
+version = "0.4.3"
+dependencies = [
+ "anyhow",
+ "aura-agent-domain",
+ "aura-domain-common",
+ "aura-fs-tools",
+ "aura-git-service",
+ "aura-persistence",
+ "aura-secret-scanner",
+ "aura-windows-platform",
+ "aura-workspace",
+ "aura-workspace-domain",
+ "blake3",
+ "diffy",
+ "getrandom 0.3.4",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zeroize",
+ "zstd",
+]
+
+[[package]]
 name = "aura-tool-contract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-execution-contract",
@@ -2029,7 +2072,7 @@ dependencies = [
 
 [[package]]
 name = "aura-tool-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-security-contract",
@@ -2045,7 +2088,7 @@ dependencies = [
 
 [[package]]
 name = "aura-tool-eval"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-domain-common",
@@ -2073,7 +2116,7 @@ dependencies = [
 
 [[package]]
 name = "aura-tool-fixtures"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-config",
  "aura-domain-common",
@@ -2095,7 +2138,7 @@ dependencies = [
 
 [[package]]
 name = "aura-tool-package"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-data-location",
  "aura-domain-common",
@@ -2117,7 +2160,7 @@ dependencies = [
 
 [[package]]
 name = "aura-tool-projection"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-agent-domain",
  "aura-domain-common",
@@ -2133,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "aura-tool-registry"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-activity-domain",
  "aura-agent-collaboration-contract",
@@ -2160,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "aura-tool-runtime"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-execution-contract",
@@ -2177,7 +2220,7 @@ dependencies = [
 
 [[package]]
 name = "aura-tool-scheduler"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-execution-contract",
@@ -2194,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "aura-tool-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-activity-domain",
  "aura-artifact-contract",
@@ -2225,7 +2268,7 @@ dependencies = [
 
 [[package]]
 name = "aura-v2-importer"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-config",
  "aura-contract-schema",
@@ -2249,7 +2292,7 @@ dependencies = [
 
 [[package]]
 name = "aura-web-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "schemars",
@@ -2259,7 +2302,7 @@ dependencies = [
 
 [[package]]
 name = "aura-web-runtime"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-web-domain",
@@ -2272,7 +2315,7 @@ dependencies = [
 
 [[package]]
 name = "aura-windows-platform"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-runtime-contract",
@@ -2292,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "aura-windows-user-contract"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-execution-contract",
@@ -2305,7 +2348,7 @@ dependencies = [
 
 [[package]]
 name = "aura-workspace"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "aura-persistence",
@@ -2330,7 +2373,7 @@ dependencies = [
 
 [[package]]
 name = "aura-workspace-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aura-domain-common",
  "junction",
@@ -2342,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "aura-workspace-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-activity-runtime",
@@ -2507,6 +2550,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
 
 [[package]]
+name = "byteorder-lite"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
+
+[[package]]
 name = "bytes"
 version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2564,6 +2613,12 @@ checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
 dependencies = [
  "cc",
 ]
+
+[[package]]
+name = "color_quant"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
 
 [[package]]
 name = "combine"
@@ -3154,6 +3209,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gif"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
+dependencies = [
+ "color_quant",
+ "weezl",
+]
+
+[[package]]
 name = "globset"
 version = "0.4.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3481,6 +3546,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "image"
+version = "0.25.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
+dependencies = [
+ "bytemuck",
+ "byteorder-lite",
+ "color_quant",
+ "gif",
+ "image-webp",
+ "moxcms",
+ "num-traits",
+ "png",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "image-webp"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
+dependencies = [
+ "byteorder-lite",
+ "quick-error",
+]
+
+[[package]]
 name = "imagesize"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3595,6 +3688,12 @@ dependencies = [
  "getrandom 0.4.3",
  "libc",
 ]
+
+[[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
 
 [[package]]
 name = "js-sys"
@@ -3873,6 +3972,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "moxcms"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
+dependencies = [
+ "num-traits",
+ "pxfm",
 ]
 
 [[package]]
@@ -4246,6 +4355,18 @@ dependencies = [
  "memchr",
  "unicase",
 ]
+
+[[package]]
+name = "pxfm"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
+
+[[package]]
+name = "quick-error"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
 
 [[package]]
 name = "quinn"
@@ -5736,6 +5857,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "weezl"
+version = "0.1.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
+
+[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6048,7 +6175,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "aura-contract-schema",
@@ -6215,4 +6342,19 @@ checksum = "91e19ebc2adc8f83e43039e79776e3fda8ca919132d68a1fed6a5faca2683748"
 dependencies = [
  "cc",
  "pkg-config",
+]
+
+[[package]]
+name = "zune-core"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3514e5fd6f1c692bc739bae3db0800e91556c305919b06c4d757f69be1da4453"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6eb1cee40a2340f6da285a47e41ff72a40a3a62b23ded56a1612683014489165"
+dependencies = [
+ "zune-core",
 ]

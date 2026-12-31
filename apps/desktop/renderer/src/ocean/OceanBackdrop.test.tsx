@@ -1,11 +1,12 @@
 import { cleanup, render } from '@testing-library/react';
 import type { BackgroundMotion } from '@aura/contracts/generated';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { SPLASH_LEAVING_EVENT } from '../startup-splash';
 import { resetUiSettingsForTests } from '../ui-settings-store';
 import { OceanBackdrop } from './OceanBackdrop';
 
-// The ocean moves only while it can be seen, holds still for less motion, and stops when
-// the empty conversation goes.
+// The pixel wind field moves only while it can be seen, holds still for less motion, and stops
+// when the empty conversation goes.
 
 /** A 2D context that accepts every call: jsdom has no canvas. */
 function fakeContext() {
@@ -73,14 +74,14 @@ function chooseMotion(background_motion: BackgroundMotion) {
   });
 }
 
-test('set to 开启, the sea moves even while less motion is asked for', async () => {
+test('set to 开启, the wind field moves even while less motion is asked for', async () => {
   chooseMotion('on');
   prefersLessMotion(true);
   render(<OceanBackdrop />);
   await vi.waitFor(() => expect(requestAnimationFrame).toHaveBeenCalledTimes(1));
 });
 
-test('set to 关闭, the sea holds still whatever the system asks', async () => {
+test('set to 关闭, the wind field holds still whatever the system asks', async () => {
   chooseMotion('off');
   const setLessMotion = prefersLessMotion(false);
   render(<OceanBackdrop />);
@@ -91,7 +92,7 @@ test('set to 关闭, the sea holds still whatever the system asks', async () => 
   expect(requestAnimationFrame).toHaveBeenCalledTimes(started);
 });
 
-test('the sea is decoration screen readers skip, and it starts moving', () => {
+test('the backdrop is decoration screen readers skip, and it starts moving', () => {
   prefersLessMotion(false);
   const { container, unmount } = render(<OceanBackdrop />);
   const backdrop = container.querySelector('.ocean-backdrop');
@@ -108,7 +109,7 @@ test('for less motion it draws one still picture and never animates', () => {
   expect(requestAnimationFrame).not.toHaveBeenCalled();
 });
 
-test('asking for less motion later stops the sea, and no longer asking starts it again', () => {
+test('asking for less motion later stops the backdrop, and no longer asking starts it again', () => {
   const setLessMotion = prefersLessMotion(false);
   render(<OceanBackdrop />);
   setLessMotion(true);
@@ -117,7 +118,7 @@ test('asking for less motion later stops the sea, and no longer asking starts it
   expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
 });
 
-test('a sea opened while less motion was asked for starts once it no longer is', () => {
+test('a backdrop opened while less motion was asked for starts once it no longer is', () => {
   const setLessMotion = prefersLessMotion(true);
   const { unmount } = render(<OceanBackdrop />);
   setLessMotion(false);
@@ -128,7 +129,7 @@ test('a sea opened while less motion was asked for starts once it no longer is',
   expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
 });
 
-test('a hidden window stops the sea and a shown one starts it again', () => {
+test('a hidden window stops the backdrop and a shown one starts it again', () => {
   prefersLessMotion(false);
   render(<OceanBackdrop />);
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
@@ -137,6 +138,14 @@ test('a hidden window stops the sea and a shown one starts it again', () => {
   hidden.mockReturnValue(false);
   document.dispatchEvent(new Event('visibilitychange'));
   expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
+});
+
+test('splash leaving event triggers the entrance gust cleanly', () => {
+  prefersLessMotion(false);
+  render(<OceanBackdrop />);
+  expect(() =>
+    window.dispatchEvent(new CustomEvent(SPLASH_LEAVING_EVENT, { detail: { x: 400, y: 260 } })),
+  ).not.toThrow();
 });
 
 test('without a canvas to draw on nothing runs', () => {

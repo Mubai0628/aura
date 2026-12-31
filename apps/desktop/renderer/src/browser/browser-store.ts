@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 import { MODEL_PAGE_ID, type BrowserPageState } from '../../../shared/browser-api';
 import { browserApi } from './bridge';
-import { adoptModelPage, browserTabs } from './browser-tabs';
+import { adoptModelPage, browserTabs, reveal } from './browser-tabs';
 
 export { browserApi } from './bridge';
 
@@ -38,12 +38,18 @@ class BrowserStore {
    */
   put = (state: BrowserPageState, held = false): void => {
     const fresh = !this.#pages.has(key(state.sessionId, state.pageId));
-    if (!state.closed && state.pageId === MODEL_PAGE_ID) {
+    if (!state.closed && state.recovery) {
+      if (browserTabs.adopt(state.sessionId, state.pageId) && state.recovery === 'active') {
+        reveal(state.sessionId, state.pageId);
+      }
+    } else if (!state.closed && state.pageId === MODEL_PAGE_ID) {
       if (fresh) adoptModelPage(state.sessionId);
     } else if (!state.closed && held) browserTabs.adopt(state.sessionId, state.pageId);
     const next = new Map(this.#pages);
-    if (state.closed && state.notice === undefined) next.delete(key(state.sessionId, state.pageId));
-    else next.set(key(state.sessionId, state.pageId), state);
+    if (state.closed && state.notice === undefined) {
+      browserTabs.removed(state.sessionId, state.pageId);
+      next.delete(key(state.sessionId, state.pageId));
+    } else next.set(key(state.sessionId, state.pageId), state);
     this.#pages = next;
     for (const listener of this.#listeners) listener();
   };

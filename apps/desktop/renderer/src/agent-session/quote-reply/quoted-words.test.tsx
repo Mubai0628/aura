@@ -31,7 +31,9 @@ test('the message being sent shows its quote as a quote', () => {
   const { container } = render(
     <SendingMessage sending={{ text: QUOTED, files: [], accepted: false }} />,
   );
-  expect(container.querySelector('blockquote')?.textContent).toBe('第一段\n\n第二段');
+  expect(
+    Array.from(container.querySelectorAll('blockquote p'), (paragraph) => paragraph.textContent),
+  ).toEqual(['第一段', '第二段']);
   expect(container.textContent).toContain('这里改一下');
   expect(container.textContent).not.toContain('>');
 });
@@ -54,7 +56,9 @@ test('an addition waiting for the model shows its quote as a quote', () => {
   const { container } = render(
     <PendingAdditions inbox={inbox} turnTaskId="trn_1" onChanged={vi.fn()} />,
   );
-  expect(container.querySelector('blockquote')?.textContent).toBe('第一段\n\n第二段');
+  expect(
+    Array.from(container.querySelectorAll('blockquote p'), (paragraph) => paragraph.textContent),
+  ).toEqual(['第一段', '第二段']);
   expect(container.textContent).not.toContain('>');
 });
 

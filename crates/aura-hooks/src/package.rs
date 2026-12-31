@@ -3,10 +3,12 @@
 use crate::manifest::{HOOK_MANIFEST_FILE, HookDefinition, package_relative, parse_manifest};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const MAX_PACKAGE_FILES: usize = 200;
 pub const MAX_PACKAGE_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: u64 = 16 * 1024;
 const MAX_DEPTH: usize = 8;
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -48,6 +50,12 @@ pub enum HookPackageError {
     Io(String),
 }
 
+struct ScannedFile {
+    path: String,
+    bytes: u64,
+    file_hash: String,
+}
+
 /// Reads and checks the whole package. Nothing outside `root` is followed or read.
 pub fn scan_package(root: &Path) -> Result<HookPackage, HookPackageError> {
     let metadata = std::fs::symlink_metadata(root).map_err(|_| HookPackageError::NotAFolder)?;
@@ -58,45 +66,73 @@ pub fn scan_package(root: &Path) -> Result<HookPackage, HookPackageError> {
         return Err(HookPackageError::NotAFolder);
     }
     let mut files = Vec::new();
-    collect(root, root, 0, &mut files)?;
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    if files.iter().map(|(_, bytes, _)| *bytes).sum::<u64>() > MAX_PACKAGE_BYTES {
-        return Err(HookPackageError::TooLarge);
-    }
-    let manifest = files
-        .iter()
-        .find(|(path, _, _)| path == HOOK_MANIFEST_FILE)
-        .ok_or(HookPackageError::MissingManifest)?;
-    let text = std::str::from_utf8(&manifest.2)
+    let mut manifest_bytes = None;
+    let mut total_bytes = 0_u64;
+    collect(root, root, 0, &mut total_bytes, &mut files, &mut manifest_bytes)?;
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let manifest_raw = manifest_bytes.ok_or(HookPackageError::MissingManifest)?;
+    let text = std::str::from_utf8(&manifest_raw)
         .map_err(|_| HookPackageError::Invalid(format!("{HOOK_MANIFEST_FILE} 必须是 UTF-8")))?;
     let definition = parse_manifest(text).map_err(|p| HookPackageError::Invalid(p.join("；")))?;
     let command = definition.command.path().replace('\\', "/");
-    if !package_relative(&command) || !files.iter().any(|(path, _, _)| *path == command) {
+    if !package_relative(&command) || !files.iter().any(|f| f.path == command) {
         return Err(HookPackageError::Invalid(format!("包里没有命令文件 {command}")));
     }
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"aura.hook.package.v1\n");
-    for (path, bytes, content) in &files {
-        hasher.update(path.as_bytes());
+    for file in &files {
+        hasher.update(file.path.as_bytes());
         hasher.update(b"\0");
-        hasher.update(bytes.to_string().as_bytes());
+        hasher.update(file.bytes.to_string().as_bytes());
         hasher.update(b"\0");
-        hasher.update(blake3::hash(content).to_hex().as_bytes());
+        hasher.update(file.file_hash.as_bytes());
         hasher.update(b"\n");
     }
     Ok(HookPackage {
         root: root.to_path_buf(),
         definition,
-        files: files.into_iter().map(|(path, bytes, _)| HookPackageFile { path, bytes }).collect(),
+        files: files
+            .into_iter()
+            .map(|f| HookPackageFile { path: f.path, bytes: f.bytes })
+            .collect(),
         fingerprint: hasher.finalize().to_hex().to_string(),
     })
+}
+
+fn stream_hash_file(
+    path: &Path,
+    limit: u64,
+    keep_bytes: bool,
+) -> Result<(u64, String, Option<Vec<u8>>), HookPackageError> {
+    let mut file = std::fs::File::open(path).map_err(|e| HookPackageError::Io(e.to_string()))?;
+    let mut hasher = blake3::Hasher::new();
+    let mut kept = keep_bytes.then(Vec::new);
+    let mut buffer = [0_u8; 64 * 1024];
+    let mut read_total = 0_u64;
+    loop {
+        let n = file.read(&mut buffer).map_err(|e| HookPackageError::Io(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        read_total = read_total.saturating_add(n as u64);
+        if read_total > limit {
+            return Err(HookPackageError::TooLarge);
+        }
+        hasher.update(&buffer[..n]);
+        if let Some(buf) = &mut kept {
+            buf.extend_from_slice(&buffer[..n]);
+        }
+    }
+    Ok((read_total, hasher.finalize().to_hex().to_string(), kept))
 }
 
 fn collect(
     root: &Path,
     directory: &Path,
     depth: usize,
-    files: &mut Vec<(String, u64, Vec<u8>)>,
+    total_bytes: &mut u64,
+    files: &mut Vec<ScannedFile>,
+    manifest_bytes: &mut Option<Vec<u8>>,
 ) -> Result<(), HookPackageError> {
     if depth > MAX_DEPTH {
         return Err(HookPackageError::TooLarge);
@@ -116,13 +152,35 @@ fn collect(
             return Err(HookPackageError::Linked(relative));
         }
         if metadata.is_dir() {
-            collect(root, &path, depth + 1, files)?;
+            collect(root, &path, depth + 1, total_bytes, files, manifest_bytes)?;
         } else if metadata.is_file() {
-            if files.len() >= MAX_PACKAGE_FILES || metadata.len() > MAX_PACKAGE_BYTES {
+            if files.len() >= MAX_PACKAGE_FILES
+                || total_bytes.saturating_add(metadata.len()) > MAX_PACKAGE_BYTES
+            {
                 return Err(HookPackageError::TooLarge);
             }
-            let content = std::fs::read(&path).map_err(|e| HookPackageError::Io(e.to_string()))?;
-            files.push((relative, content.len() as u64, content));
+            let is_manifest = relative == HOOK_MANIFEST_FILE;
+            if is_manifest && metadata.len() > MAX_MANIFEST_BYTES {
+                return Err(HookPackageError::Invalid(format!(
+                    "{HOOK_MANIFEST_FILE} 超过 {MAX_MANIFEST_BYTES} 字节"
+                )));
+            }
+            let remaining = MAX_PACKAGE_BYTES.saturating_sub(*total_bytes);
+            let limit = if is_manifest { remaining.min(MAX_MANIFEST_BYTES) } else { remaining };
+            let (actual_len, file_hash, kept) = match stream_hash_file(&path, limit, is_manifest) {
+                Ok(result) => result,
+                Err(HookPackageError::TooLarge) if is_manifest => {
+                    return Err(HookPackageError::Invalid(format!(
+                        "{HOOK_MANIFEST_FILE} 超过 {MAX_MANIFEST_BYTES} 字节"
+                    )));
+                }
+                Err(error) => return Err(error),
+            };
+            *total_bytes = total_bytes.saturating_add(actual_len);
+            if let Some(bytes) = kept {
+                *manifest_bytes = Some(bytes);
+            }
+            files.push(ScannedFile { path: relative, bytes: actual_len, file_hash });
         }
     }
     Ok(())

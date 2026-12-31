@@ -136,6 +136,22 @@ pub(crate) fn reasoning_loop_failure(attempt_id: TransportAttemptId) -> Normaliz
     }
 }
 
+/// Assistant text leaked raw internal tool-call protocol markup instead of structured tool calls.
+/// Ends the attempt without committing partial output or tool batches so the step is asked again.
+pub(crate) fn leaked_tool_markup_failure(attempt_id: TransportAttemptId) -> NormalizedModelFailure {
+    NormalizedModelFailure {
+        category: ModelFailureCategory::StreamInterrupted,
+        code: crate::LEAKED_TOOL_MARKUP.to_owned(),
+        message: "the response leaked raw tool-call markup into plain text".to_owned(),
+        retry_class: ModelRetryClass::NotRetryable,
+        provider_status: None,
+        provider_request_id: None,
+        provider_error_ref: None,
+        partial_output_ref: None,
+        transport_attempt_id: Some(attempt_id),
+    }
+}
+
 pub(crate) fn transport_error_failure(
     error: ModelTransportError,
     attempt_id: TransportAttemptId,
@@ -168,6 +184,23 @@ pub(crate) fn transport_error_failure(
             aura_network_control::NetworkControlError::ResponseTooLarge
             | aura_network_control::NetworkControlError::DownloadLimitExceeded,
         ) => Some("transport.response_too_large"),
+        ModelTransportError::Network(
+            aura_network_control::NetworkControlError::UploadLimitExceeded,
+        ) => Some("transport.request_too_large"),
+        ModelTransportError::Network(aura_network_control::NetworkControlError::RateLimited(
+            exceeded,
+        )) => Some(match exceeded.kind {
+            aura_network_control::RateLimitKind::PerOriginUploadBytes => {
+                "network.upload_rate_limited"
+            }
+            _ => "network.local_rate_limited",
+        }),
+        _ => None,
+    };
+    let rate_limit_retry_after = match &error {
+        ModelTransportError::Network(aura_network_control::NetworkControlError::RateLimited(
+            exceeded,
+        )) => Some(exceeded.retry_after_ms),
         _ => None,
     };
     let retryable = !emitted_valid_event
@@ -175,20 +208,29 @@ pub(crate) fn transport_error_failure(
             &error,
             ModelTransportError::Network(
                 aura_network_control::NetworkControlError::Timeout
-                    | aura_network_control::NetworkControlError::RateLimited
-                    | aura_network_control::NetworkControlError::Transport(_)
+                    | aura_network_control::NetworkControlError::RateLimited(_)
             ) | ModelTransportError::Timeout(_)
-        );
+        )
+        || (!emitted_valid_event
+            && matches!(
+                &error,
+                ModelTransportError::Network(aura_network_control::NetworkControlError::Transport(
+                    reason
+                )) if reason != aura_network_control::connect_failure::TLS_FAILED
+            ));
+    let category = if emitted_valid_event {
+        ModelFailureCategory::StreamInterrupted
+    } else if rate_limit_retry_after.is_some() {
+        ModelFailureCategory::RateLimit
+    } else {
+        ModelFailureCategory::Transport
+    };
     Ok(NormalizedModelFailure {
-        category: if emitted_valid_event {
-            ModelFailureCategory::StreamInterrupted
-        } else {
-            ModelFailureCategory::Transport
-        },
+        category,
         code: stable_code.unwrap_or("model_transport_failed").to_owned(),
         message: error.to_string(),
         retry_class: if retryable {
-            ModelRetryClass::TransparentRetry { retry_after_ms: None }
+            ModelRetryClass::TransparentRetry { retry_after_ms: rate_limit_retry_after.flatten() }
         } else {
             ModelRetryClass::NotRetryable
         },
@@ -358,4 +400,69 @@ pub(crate) fn header(headers: &[(String, String)], name: &str) -> Option<String>
         .iter()
         .find(|(header_name, _)| header_name.eq_ignore_ascii_case(name))
         .map(|(_, value)| value.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_network_control::{NetworkControlError, RateLimitExceeded, RateLimitKind};
+
+    #[test]
+    fn maps_local_upload_rate_limit_with_retry_after_and_distinct_code() {
+        let failure = transport_error_failure(
+            ModelTransportError::Network(NetworkControlError::RateLimited(RateLimitExceeded {
+                kind: RateLimitKind::PerOriginUploadBytes,
+                retry_after_ms: Some(42_500),
+            })),
+            TransportAttemptId::new(),
+            false,
+            None,
+        )
+        .expect("classified");
+        assert_eq!(failure.code, "network.upload_rate_limited");
+        assert_eq!(failure.category, ModelFailureCategory::RateLimit);
+        assert_eq!(
+            failure.retry_class,
+            ModelRetryClass::TransparentRetry { retry_after_ms: Some(42_500) }
+        );
+    }
+
+    #[test]
+    fn maps_single_request_upload_overflow_as_non_retryable_request_too_large() {
+        let failure = transport_error_failure(
+            ModelTransportError::Network(NetworkControlError::UploadLimitExceeded),
+            TransportAttemptId::new(),
+            false,
+            None,
+        )
+        .expect("classified");
+        assert_eq!(failure.code, "transport.request_too_large");
+        assert_eq!(failure.category, ModelFailureCategory::Transport);
+        assert_eq!(failure.retry_class, ModelRetryClass::NotRetryable);
+    }
+
+    #[test]
+    fn marks_deterministic_tls_failure_non_retryable_and_tls_eof_retryable() {
+        let tls_failed = transport_error_failure(
+            ModelTransportError::Network(NetworkControlError::Transport(
+                aura_network_control::connect_failure::TLS_FAILED.to_owned(),
+            )),
+            TransportAttemptId::new(),
+            false,
+            None,
+        )
+        .expect("tls failed");
+        assert_eq!(tls_failed.retry_class, ModelRetryClass::NotRetryable);
+
+        let tls_eof = transport_error_failure(
+            ModelTransportError::Network(NetworkControlError::Transport(
+                aura_network_control::connect_failure::TLS_EOF.to_owned(),
+            )),
+            TransportAttemptId::new(),
+            false,
+            None,
+        )
+        .expect("tls eof");
+        assert_eq!(tls_eof.retry_class, ModelRetryClass::TransparentRetry { retry_after_ms: None });
+    }
 }

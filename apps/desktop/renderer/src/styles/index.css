@@ -15,5 +15,6 @@
 @import './session-tools.css';
 @import './notifications.css';
 @import './motion.css';
+@import '../motion/view-transition.css';
 @import './responsive.css';
 @import './shell-execution.css';

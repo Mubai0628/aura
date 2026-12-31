@@ -78,6 +78,7 @@ impl HopClient {
                     super::user_proxy::HopSendError {
                         error: map_reqwest_error(error),
                         request_not_started,
+                        fallback_to_direct: false,
                     }
                 }),
         }
@@ -129,6 +130,13 @@ pub(super) fn build_pinned_client(
         .no_brotli()
         .no_zstd()
         .no_deflate()
+        .tcp_nodelay(true)
+        .tcp_keepalive(Some(Duration::from_secs(15)))
+        .http2_keep_alive_interval(Some(Duration::from_secs(15)))
+        .http2_keep_alive_timeout(Duration::from_secs(20))
+        .http2_keep_alive_while_idle(true)
+        .pool_idle_timeout(Some(Duration::from_secs(90)))
+        .pool_max_idle_per_host(2)
         .connect_timeout(Duration::from_millis(connect_timeout_ms))
         .resolve_to_addrs(&destination.host, &addresses)
         .resolve_to_addrs(&format!("{}.", destination.host), &addresses);

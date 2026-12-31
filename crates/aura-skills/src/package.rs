@@ -10,11 +10,45 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const SKILL_FILE: &str = "SKILL.md";
-pub const MAX_SKILL_MD_BYTES: u64 = 256 * 1024;
-pub const MAX_SKILL_FILES: usize = 500;
-pub const MAX_SKILL_BYTES: u64 = 8 * 1024 * 1024;
-pub const MAX_RESOURCE_BYTES: u64 = 1024 * 1024;
-const MAX_DEPTH: usize = 8;
+pub const MAX_SKILL_MD_BYTES: u64 = 512 * 1024;
+pub const MAX_SKILL_FILES: usize = 5_000;
+pub const MAX_SKILL_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_RESOURCE_BYTES: u64 = 2 * 1024 * 1024;
+pub const MAX_SKILL_DEPTH: usize = 16;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SkillLimits {
+    pub max_skill_md_bytes: u64,
+    pub max_files: usize,
+    pub max_bytes: u64,
+    pub max_depth: usize,
+}
+
+impl SkillLimits {
+    pub const DEFAULT: Self = Self {
+        max_skill_md_bytes: MAX_SKILL_MD_BYTES,
+        max_files: MAX_SKILL_FILES,
+        max_bytes: MAX_SKILL_BYTES,
+        max_depth: MAX_SKILL_DEPTH,
+    };
+}
+
+impl Default for SkillLimits {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+fn format_limit_bytes(bytes: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    if bytes >= MIB && bytes.is_multiple_of(MIB) {
+        format!("{} MB", bytes / MIB)
+    } else if bytes >= 1024 && bytes.is_multiple_of(1024) {
+        format!("{} KB", bytes / 1024)
+    } else {
+        format!("{bytes} 字节")
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct SkillFile {
@@ -49,8 +83,8 @@ pub enum SkillPackageError {
     NotAFolder,
     #[error("文件夹或其中的内容是链接或挂载点：{0}")]
     Linked(String),
-    #[error("超过 {MAX_SKILL_FILES} 个文件或 {MAX_SKILL_BYTES} 字节，或层级太深")]
-    TooLarge,
+    #[error("{0}")]
+    TooLarge(String),
     #[error("缺少 {SKILL_FILE}")]
     MissingSkillFile,
     #[error("{}", .0.join("；"))]
@@ -88,6 +122,7 @@ pub fn resource_path(relative: &str) -> Option<String> {
 struct Walk<'a> {
     root: &'a Path,
     cache: &'a FileHashCache,
+    limits: SkillLimits,
     wanted: Option<&'a str>,
     files: Vec<(String, u64, String)>,
     skill_md: Option<String>,
@@ -116,23 +151,30 @@ impl Walk<'_> {
         relative: String,
         metadata: &std::fs::Metadata,
     ) -> Result<(), SkillPackageError> {
-        if self.files.len() >= MAX_SKILL_FILES {
-            return Err(SkillPackageError::TooLarge);
+        if self.files.len() >= self.limits.max_files {
+            return Err(SkillPackageError::TooLarge(format!(
+                "文件数超过 {} 个上限",
+                self.limits.max_files
+            )));
         }
-        self.bytes += metadata.len();
-        if self.bytes > MAX_SKILL_BYTES {
-            return Err(SkillPackageError::TooLarge);
+        self.bytes = self.bytes.saturating_add(metadata.len());
+        if self.bytes > self.limits.max_bytes {
+            return Err(SkillPackageError::TooLarge(format!(
+                "文件夹总大小超过 {} 上限",
+                format_limit_bytes(self.limits.max_bytes)
+            )));
         }
         let is_skill = relative == SKILL_FILE;
         let wanted = self.wanted.is_some_and(|w| w.eq_ignore_ascii_case(&relative));
         let hash = if is_skill || wanted {
-            let limit = if is_skill { MAX_SKILL_MD_BYTES } else { MAX_RESOURCE_BYTES };
+            let limit = if is_skill { self.limits.max_skill_md_bytes } else { MAX_RESOURCE_BYTES };
             let content = Self::read_whole(path, limit)?;
             if content.len() as u64 > limit {
                 // Too large to hand out: the fingerprint still covers the whole file.
                 if is_skill {
                     return Err(SkillPackageError::Invalid(vec![format!(
-                        "{SKILL_FILE} 超过 {MAX_SKILL_MD_BYTES} 字节"
+                        "{SKILL_FILE} 超过 {} 上限",
+                        format_limit_bytes(self.limits.max_skill_md_bytes)
                     )]));
                 }
                 self.resource = Some(Err(SkillResourceError::TooLarge(relative.clone())));
@@ -164,8 +206,11 @@ impl Walk<'_> {
     }
 
     fn directory(&mut self, directory: &Path, depth: usize) -> Result<(), SkillPackageError> {
-        if depth > MAX_DEPTH {
-            return Err(SkillPackageError::TooLarge);
+        if depth > self.limits.max_depth {
+            return Err(SkillPackageError::TooLarge(format!(
+                "目录层级超过 {} 层上限",
+                self.limits.max_depth
+            )));
         }
         for entry in std::fs::read_dir(directory).map_err(reading)? {
             let path = entry.map_err(reading)?.path();
@@ -188,23 +233,151 @@ impl Walk<'_> {
     }
 }
 
+/// Strips fenced code blocks and inline code spans while preserving line boundaries so
+/// example Markdown snippets are never reported as missing Skill files.
+fn strip_code(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut fence: Option<(char, usize)> = None;
+    for line in body.split('\n') {
+        let trimmed = line.trim_start_matches(' ');
+        let leading_spaces = line.len() - trimmed.len();
+        if leading_spaces <= 3 {
+            let marker = trimmed.chars().next();
+            if let Some(ch @ ('`' | '~')) = marker {
+                let count = trimmed.chars().take_while(|c| *c == ch).count();
+                if count >= 3 {
+                    match fence {
+                        None => {
+                            let rest = &trimmed[count..];
+                            if ch == '~' || !rest.contains('`') {
+                                fence = Some((ch, count));
+                                out.push('\n');
+                                continue;
+                            }
+                        }
+                        Some((open_ch, open_count))
+                            if open_ch == ch
+                                && count >= open_count
+                                && trimmed[count..].trim().is_empty() =>
+                        {
+                            fence = None;
+                            out.push('\n');
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if fence.is_some() {
+            out.push('\n');
+            continue;
+        }
+        // Strip CommonMark inline code spans: a run of N backticks closes at the next exact run of N.
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'`' && (i == 0 || bytes[i - 1] != b'\\') {
+                let mut n = 0;
+                while i + n < bytes.len() && bytes[i + n] == b'`' {
+                    n += 1;
+                }
+                let mut j = i + n;
+                let mut closed = None;
+                while j < bytes.len() {
+                    if bytes[j] == b'`' {
+                        let mut m = 0;
+                        while j + m < bytes.len() && bytes[j + m] == b'`' {
+                            m += 1;
+                        }
+                        if m == n {
+                            closed = Some(j + m);
+                            break;
+                        }
+                        j += m;
+                    } else {
+                        j += 1;
+                    }
+                }
+                if let Some(end) = closed {
+                    out.push(' ');
+                    i = end;
+                    continue;
+                }
+                out.push_str(&line[i..i + n]);
+                i += n;
+                continue;
+            }
+            let ch = line[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Checks whether the `](` at `close_bracket` belongs to a real Markdown link on the same line
+/// (`[label](target)` with an unescaped `[` and no unescaped `]` between `[` and `](`).
+fn has_link_open(line_before: &str) -> bool {
+    let bytes = line_before.as_bytes();
+    let mut i = bytes.len();
+    while i > 0 {
+        i -= 1;
+        let escaped = {
+            let mut slashes = 0;
+            let mut k = i;
+            while k > 0 && bytes[k - 1] == b'\\' {
+                slashes += 1;
+                k -= 1;
+            }
+            slashes % 2 == 1
+        };
+        if escaped {
+            continue;
+        }
+        if bytes[i] == b']' {
+            return false;
+        }
+        if bytes[i] == b'[' {
+            return true;
+        }
+    }
+    false
+}
+
 /// Relative Markdown links in the instructions (`[text](references/a.md)`).
 fn links(body: &str) -> Vec<String> {
+    let cleaned = strip_code(body);
     let mut found = Vec::new();
-    let mut rest = body;
-    while let Some(start) = rest.find("](") {
-        rest = &rest[start + 2..];
-        let Some(end) = rest.find(')') else { break };
-        let target = rest[..end].split(['#', '?', ' ']).next().unwrap_or_default().trim();
-        if !target.is_empty()
-            && !target.contains(':')
-            && !target.starts_with('/')
-            && !target.contains('%')
-            && let Some(path) = resource_path(target)
-        {
-            found.push(path);
+    for line in cleaned.split('\n') {
+        let mut search_from = 0;
+        while let Some(offset) = line[search_from..].find("](") {
+            let close_bracket = search_from + offset;
+            if has_link_open(&line[..close_bracket]) {
+                let after = &line[close_bracket + 2..];
+                let Some(end) = after.find(')') else { break };
+                let raw = after[..end].trim();
+                let target =
+                    if let Some(inner) = raw.strip_prefix('<').and_then(|s| s.split('>').next()) {
+                        inner
+                    } else {
+                        raw.split(['#', '?', ' ']).next().unwrap_or_default()
+                    }
+                    .trim();
+                if !target.is_empty()
+                    && !target.contains(':')
+                    && !target.starts_with('/')
+                    && !target.contains('%')
+                    && let Some(path) = resource_path(target)
+                {
+                    found.push(path);
+                }
+                search_from = close_bracket + 2 + end;
+            } else {
+                search_from = close_bracket + 2;
+            }
         }
-        rest = &rest[end..];
     }
     found.sort();
     found.dedup();
@@ -214,6 +387,7 @@ fn links(body: &str) -> Vec<String> {
 fn scan(
     root: &Path,
     cache: &FileHashCache,
+    limits: SkillLimits,
     wanted: Option<&str>,
 ) -> Result<(SkillPackage, Option<Result<String, SkillResourceError>>), SkillPackageError> {
     let metadata = std::fs::symlink_metadata(root).map_err(|_| SkillPackageError::NotAFolder)?;
@@ -223,8 +397,16 @@ fn scan(
     if !metadata.is_dir() {
         return Err(SkillPackageError::NotAFolder);
     }
-    let mut walk =
-        Walk { root, cache, wanted, files: Vec::new(), skill_md: None, resource: None, bytes: 0 };
+    let mut walk = Walk {
+        root,
+        cache,
+        limits,
+        wanted,
+        files: Vec::new(),
+        skill_md: None,
+        resource: None,
+        bytes: 0,
+    };
     walk.directory(root, 0)?;
     let skill_md = walk.skill_md.take().ok_or(SkillPackageError::MissingSkillFile)?;
     let parsed = parse_skill_markdown(&skill_md).map_err(SkillPackageError::Invalid)?;
@@ -276,9 +458,18 @@ fn scan(
     Ok((package, resource))
 }
 
-/// Reads and checks the whole Skill.
+/// Reads and checks the whole Skill with default limits.
 pub fn scan_skill(root: &Path, cache: &FileHashCache) -> Result<SkillPackage, SkillPackageError> {
-    scan(root, cache, None).map(|(package, _)| package)
+    scan_skill_with_limits(root, cache, SkillLimits::DEFAULT)
+}
+
+/// Reads and checks the whole Skill with explicit size, file-count, and depth limits.
+pub fn scan_skill_with_limits(
+    root: &Path,
+    cache: &FileHashCache,
+    limits: SkillLimits,
+) -> Result<SkillPackage, SkillPackageError> {
+    scan(root, cache, limits, None).map(|(package, _)| package)
 }
 
 /// Reads one resource in the same pass that fingerprints the Skill, so the text returned is
@@ -289,7 +480,7 @@ pub fn read_resource(
     relative: &str,
 ) -> Result<SkillPackage, SkillResourceError> {
     let wanted = resource_path(relative).ok_or(SkillResourceError::Path)?;
-    let (mut package, resource) = scan(root, cache, Some(&wanted))?;
+    let (mut package, resource) = scan(root, cache, SkillLimits::DEFAULT, Some(&wanted))?;
     match resource {
         None => Err(SkillResourceError::NotFound(wanted)),
         Some(Err(error)) => Err(error),

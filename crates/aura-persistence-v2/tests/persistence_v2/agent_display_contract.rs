@@ -305,3 +305,86 @@ fn a_step_after_its_compaction_says_when_the_compaction_ended() {
             .expect("assistant wire");
     assert!(wire.get("compacted_until").is_some());
 }
+
+#[test]
+fn a_failed_auto_compaction_is_visible_only_when_the_step_proceeded_without_a_summary() {
+    let failed_at: UtcTimestamp = "2026-10-31T01:02:03Z".parse().expect("timestamp");
+    let append_failure = |store: &mut V2Store, f: &support::Fixture| {
+        store
+            .database
+            .unit_of_work(|tx| {
+                aura_persistence_core::event::append(
+                    tx,
+                    &aura_persistence_core::event::EventDraft {
+                        id: EventId::new(),
+                        owner: &f.step.model_step_id.to_string(),
+                        kind: "context.compaction_failure",
+                        version: 1,
+                        payload: &json!({
+                            "session_id": f.turn.session_id,
+                            "agent_run_id": f.turn.agent_run_id,
+                            "code": "context.compaction.model_output_invalid.no_text",
+                        }),
+                        at: failed_at,
+                    },
+                    "context",
+                )
+            })
+            .expect("failure event");
+    };
+
+    // While still Preparing with no snapshot, do not show a duplicate notice.
+    let preflight_root = tempfile::tempdir().expect("directory");
+    let mut preflight_store = V2Store::create(&preflight_root.path().join("v2")).expect("store");
+    let preflight_f = support::Fixture::preflight(&mut preflight_store, AgentTaskMode::Normal);
+    append_failure(&mut preflight_store, &preflight_f);
+    let before_proceed = history_of(&preflight_store, preflight_f.turn.session_id);
+    assert!(
+        before_proceed.turns[0].assistant_messages[0].context_compaction_failed.is_none(),
+        "no notice before the step proceeds"
+    );
+
+    // Once the step completes without a committed summary, surface the notice.
+    let root = tempfile::tempdir().expect("directory");
+    let mut store = V2Store::create(&root.path().join("v2")).expect("store");
+    let f = support::Fixture::new(&mut store, AgentTaskMode::Normal);
+    append_failure(&mut store, &f);
+    seal(&mut store, &f);
+    let after_proceed = history_of(&store, f.turn.session_id);
+    let assistant = &after_proceed.turns[0].assistant_messages[0];
+    let failed = assistant
+        .context_compaction_failed
+        .as_ref()
+        .expect("notice when step proceeded after failure");
+    assert_eq!(failed.code, "context.compaction.model_output_invalid.no_text");
+    assert_eq!(failed.at, failed_at);
+    let wire: Value = serde_json::to_value(assistant).expect("wire");
+    assert_eq!(
+        wire["context_compaction_failed"]["code"],
+        json!("context.compaction.model_output_invalid.no_text")
+    );
+
+    // If a completed compaction row exists for the same step, hide the failure notice.
+    let compaction_payload = json!({
+        "agent_run_id": f.turn.agent_run_id,
+        "source_step_id": f.step.model_step_id,
+        "sequence": 1,
+        "retained_recent_tokens": 1200,
+    })
+    .to_string();
+    store
+        .database
+        .unit_of_work(|tx| -> rusqlite::Result<usize> {
+            tx.execute(
+                "INSERT INTO context_compactions VALUES(?1,?2,'completed',1,?3)",
+                [
+                    ContextProjectionSnapshotId::new().to_string(),
+                    f.turn.session_id.to_string(),
+                    compaction_payload,
+                ],
+            )
+        })
+        .expect("completed compaction");
+    let after_compacted = history_of(&store, f.turn.session_id);
+    assert!(after_compacted.turns[0].assistant_messages[0].context_compaction_failed.is_none());
+}

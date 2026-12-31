@@ -51,6 +51,11 @@ pub(super) fn shorten(
             candidates.push((Reverse(cost), index));
         }
     }
+    let arrival =
+        candidates.iter().fold(0u64, |total, (Reverse(cost), _)| total.saturating_add(*cost));
+    if candidates.is_empty() || super::recovery::prefer_history(input, budget, arrival) {
+        return Ok(reduced);
+    }
     candidates.sort_unstable();
 
     let mut saved = 0;

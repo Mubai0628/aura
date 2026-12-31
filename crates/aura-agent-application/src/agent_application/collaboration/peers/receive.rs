@@ -27,6 +27,7 @@ impl AgentApplication {
     }
 
     async fn receive_peer(self: &Arc<Self>, target: SessionId) -> anyhow::Result<()> {
+        let Some(_permit) = self.installer.scheduling(None)? else { return Ok(()) };
         let pending = self
             .store
             .read(StoreStep::operation("peers.preflight"), move |db| {

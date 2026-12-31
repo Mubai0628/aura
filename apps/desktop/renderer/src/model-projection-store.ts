@@ -12,14 +12,46 @@ interface ProjectionRouteEntry {
   stopCompatibility: () => void;
 }
 
+const MAX_IN_FLIGHT_SUBSCRIPTION_OPS = 4;
+const UNSUBSCRIBE_OVERLOAD_RETRY_MS = 120;
+
+type QueuedSubscriptionOp =
+  | { op: 'subscribe'; route: ModelProjectionRouteRequest; entry: ProjectionRouteEntry }
+  | { op: 'unsubscribe'; route: ModelProjectionRouteRequest };
+
 const routes = new Map<string, ProjectionRouteEntry>();
 const cachedChanges = new Map<string, ModelProjectionChange>();
 const cachedErrors = new Map<string, string>();
 const retries = new SubscriptionRetries();
+const queuedOps = new Map<string, QueuedSubscriptionOp>();
+let inFlightCount = 0;
+let storeEpoch = 0;
 let stopListening: (() => void) | undefined;
 
-/** Asks Main for an entry's route. A refusal is shown until the route is asked again and holds. */
-const ask = (key: string, entry: ProjectionRouteEntry): void => {
+const drainSubscriptionQueue = (): void => {
+  while (inFlightCount < MAX_IN_FLIGHT_SUBSCRIPTION_OPS && queuedOps.size > 0) {
+    const next = queuedOps.entries().next().value;
+    if (next === undefined) break;
+    const [key, item] = next;
+    queuedOps.delete(key);
+    if (item.op === 'subscribe') {
+      if (routes.get(key) !== item.entry) continue;
+      dispatchSubscribe(key, item.entry);
+    } else {
+      if (routes.has(key)) continue;
+      dispatchUnsubscribe(key, item.route, false);
+    }
+  }
+};
+
+const settleOp = (epoch: number): void => {
+  if (epoch !== storeEpoch) return;
+  inFlightCount = Math.max(0, inFlightCount - 1);
+};
+
+const dispatchSubscribe = (key: string, entry: ProjectionRouteEntry): void => {
+  const epoch = storeEpoch;
+  inFlightCount += 1;
   const notify = () => {
     for (const listener of entry.listeners) listener();
   };
@@ -32,15 +64,72 @@ const ask = (key: string, entry: ProjectionRouteEntry): void => {
   void window.aura.v1
     .subscribeModelProjection(entry.route)
     .then((result) => {
+      settleOp(epoch);
+      if (epoch !== storeEpoch) return;
       if (!result.ok) {
         fail(result.error.message);
+        drainSubscriptionQueue();
         return;
       }
-      if (routes.get(key) !== entry) return;
+      if (routes.get(key) !== entry) {
+        drainSubscriptionQueue();
+        return;
+      }
       retries.settled(key);
       if (cachedErrors.delete(key)) notify();
+      drainSubscriptionQueue();
     })
-    .catch(() => fail('模型配置读取失败，请检查连接后重新打开会话。'));
+    .catch(() => {
+      settleOp(epoch);
+      if (epoch !== storeEpoch) return;
+      fail('模型配置读取失败，请检查连接后重新打开会话。');
+      drainSubscriptionQueue();
+    });
+};
+
+const dispatchUnsubscribe = (
+  key: string,
+  route: ModelProjectionRouteRequest,
+  retried: boolean,
+): void => {
+  const epoch = storeEpoch;
+  inFlightCount += 1;
+  void window.aura.v1
+    .unsubscribeModelProjection(route)
+    .then((result) => {
+      settleOp(epoch);
+      if (epoch !== storeEpoch) return;
+      if (!result.ok) {
+        if (!retried && result.error.code === 'ipc.handler_overloaded' && !routes.has(key)) {
+          window.setTimeout(() => {
+            if (epoch !== storeEpoch || routes.has(key)) return;
+            if (inFlightCount < MAX_IN_FLIGHT_SUBSCRIPTION_OPS) {
+              dispatchUnsubscribe(key, route, true);
+            } else {
+              queuedOps.set(key, { op: 'unsubscribe', route });
+            }
+          }, UNSUBSCRIBE_OVERLOAD_RETRY_MS);
+        } else {
+          console.error('Scoped model projection unsubscription failed', result.error.code);
+        }
+      }
+      drainSubscriptionQueue();
+    })
+    .catch(() => {
+      settleOp(epoch);
+      if (epoch !== storeEpoch) return;
+      drainSubscriptionQueue();
+    });
+};
+
+/** Asks Main for an entry's route, bounding simultaneous subscribe/unsubscribe RPCs. */
+const ask = (key: string, entry: ProjectionRouteEntry): void => {
+  if (inFlightCount < MAX_IN_FLIGHT_SUBSCRIPTION_OPS) {
+    queuedOps.delete(key);
+    dispatchSubscribe(key, entry);
+    return;
+  }
+  queuedOps.set(key, { op: 'subscribe', route: entry.route, entry });
 };
 
 const isNewerProjection = (
@@ -111,11 +200,15 @@ export const subscribeScopedModelProjection = (
     routes.delete(key);
     retries.settled(key);
     current.stopCompatibility();
-    void window.aura.v1.unsubscribeModelProjection(current.route).then((result) => {
-      if (!result.ok) {
-        console.error('Scoped model projection unsubscription failed', result.error.code);
-      }
-    });
+    const pending = queuedOps.get(key);
+    if (pending?.op === 'subscribe') {
+      queuedOps.delete(key);
+    } else if (inFlightCount < MAX_IN_FLIGHT_SUBSCRIPTION_OPS) {
+      queuedOps.delete(key);
+      dispatchUnsubscribe(key, current.route, false);
+    } else {
+      queuedOps.set(key, { op: 'unsubscribe', route: current.route });
+    }
     stopProjectionListenerWhenIdle();
   };
 };
@@ -147,6 +240,9 @@ export const useScopedModelProjection = <Kind extends ModelProjectionKind>(
 };
 
 export const resetScopedModelProjectionStoreForTests = () => {
+  storeEpoch += 1;
+  inFlightCount = 0;
+  queuedOps.clear();
   for (const entry of routes.values()) entry.stopCompatibility();
   routes.clear();
   retries.reset();

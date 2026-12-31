@@ -1,5 +1,6 @@
 # Aura 用户文档
 
+- [从中断处继续](continue.md)
 - [会话之间协作](session-collaboration.md)
 - [语音输入和消息预览](voice-and-media.md)
 - [安装、更新与卸载](install-and-update.md)
@@ -7,6 +8,7 @@
 - [权限模式与审批](permissions.md)
 - [工具](tools.md)
 - [记忆](memory.md)
+- [内置浏览器、登录和密码](browser.md)
 - [Chrome 控制](chrome.md)
 - [数据与隐私](data-and-privacy.md)
 - [遇到问题时](troubleshooting.md)

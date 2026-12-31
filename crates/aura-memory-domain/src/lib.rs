@@ -7,6 +7,8 @@ mod desktop;
 pub use canvas::*;
 mod display_title;
 mod document;
+mod field_search;
+pub use field_search::*;
 mod forgotten;
 mod frontmatter;
 mod import;

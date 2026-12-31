@@ -19,6 +19,7 @@ const selector = {
   providers: [],
 } as unknown as SessionModelSelectorProjection;
 const submit = vi.fn();
+const resume = vi.fn();
 const start = vi.fn();
 const stop = vi.fn();
 // The task modes are built-in commands of Core's catalog.
@@ -40,6 +41,7 @@ beforeEach(() => {
   localStorage.clear();
   resetComposerDraftsForTests();
   submit.mockReset().mockResolvedValue({ ok: true, value: {} });
+  resume.mockReset().mockResolvedValue({ ok: true, value: {} });
   start.mockReset().mockResolvedValue({ ok: true, value: {} });
   stop.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(window, 'aura', {
@@ -55,6 +57,7 @@ beforeEach(() => {
           value: { revision: 1, skills: [], roots: [], issue: null },
         }),
         submitAgentMessage: submit,
+        continueAgent: resume,
         startAgent: start,
       },
     },
@@ -72,6 +75,9 @@ function renderComposer(running: boolean, interrupted = false) {
               turn: {
                 session_id: 'session',
                 turn_task_id: 'previous',
+                root_user_event_id: 'original',
+                revision: '3',
+                mode: 'normal',
                 state: { state: 'cancelled' },
               },
             } as import('@aura/contracts/generated').AgentTurnView)
@@ -106,9 +112,14 @@ test('an interrupted turn can be continued once with an empty composer and draft
   fireEvent.change(box, { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
   await waitFor(() =>
-    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '继续' })),
+    expect(resume).toHaveBeenCalledExactlyOnceWith({
+      session_id: 'session',
+      turn_task_id: 'previous',
+      root_user_event_id: 'original',
+      expected_revision: '3',
+    }),
   );
-  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit).not.toHaveBeenCalled();
 });
 
 test('the composer has a microphone without starting capture on mount', () => {
@@ -120,8 +131,6 @@ test('overflowing paste expands until a successful send, including a queued mess
   const area = renderComposer(true);
   const handle = screen.getByRole('separator', { name: '调整消息编辑器高度' });
   const height = () => handle.getAttribute('aria-valuenow');
-  fireEvent.keyDown(handle, { key: 'ArrowUp' });
-  const before = height();
   Object.defineProperties(area, {
     clientHeight: { get: () => Number(height()) },
     scrollHeight: { get: () => (area.value.length > 60 ? 400 : 30) },
@@ -129,7 +138,7 @@ test('overflowing paste expands until a successful send, including a queued mess
   const paste = (value: string) =>
     fireEvent.input(area, { inputType: 'insertFromPaste', data: value, target: { value } });
   paste('short');
-  expect(height()).toBe(before);
+  expect(height()).toBe('68');
   const text = '长文本'.repeat(100);
   paste(text);
   paste(text + '追加');
@@ -141,11 +150,11 @@ test('overflowing paste expands until a successful send, including a queued mess
   expect(height()).toBe(handle.getAttribute('aria-valuemax'));
   expect(area.value).toBe(text + '追加');
   await userEvent.click(send);
-  await waitFor(() => expect(height()).toBe(before));
+  await waitFor(() => expect(height()).toBe('68'));
   expect(area.value).toBe('');
 });
 
-test('manual resizing after a paste wins until the next draft', async () => {
+test('typing and paste expand automatically, and manual resizing wins until send', async () => {
   const area = renderComposer(false);
   const handle = screen.getByRole('separator', { name: '调整消息编辑器高度' });
   Object.defineProperties(area, { clientHeight: { value: 68 }, scrollHeight: { value: 490 } });
@@ -153,15 +162,13 @@ test('manual resizing after a paste wins until the next draft', async () => {
     fireEvent.input(area, { inputType: 'insertFromPaste', data: value, target: { value } });
   const text = '一行\n'.repeat(30);
   fireEvent.input(area, { inputType: 'insertText', target: { value: text } });
-  expect(handle.getAttribute('aria-valuenow')).toBe('68');
-  paste(text + text);
   expect(handle.getAttribute('aria-valuenow')).toBe('260');
   fireEvent.keyDown(handle, { key: 'ArrowDown' });
   paste(text + text + text);
   expect(handle.getAttribute('aria-valuenow')).toBe('248');
   await userEvent.click(screen.getByRole('button', { name: '发送消息' }));
   await waitFor(() => expect(area.value).toBe(''));
-  expect(handle.getAttribute('aria-valuenow')).toBe('248');
+  expect(handle.getAttribute('aria-valuenow')).toBe('68');
   paste(text);
   expect(handle.getAttribute('aria-valuenow')).toBe('260');
 });
@@ -246,7 +253,7 @@ test('/goal chooses Goal, and its budgets open from its chip', async () => {
     ),
   );
 });
-test('Ctrl+Z of the expanding paste restores the prior height without sending and respects manual adjustment', () => {
+test('Ctrl+Z of the expanding paste restores default height without sending and respects manual adjustment', () => {
   const input = renderComposer(false);
   const grip = screen.getByRole('separator', { name: '调整消息编辑器高度' });
   const height = () => Number(grip.getAttribute('aria-valuenow'));
@@ -258,15 +265,14 @@ test('Ctrl+Z of the expanding paste restores the prior height without sending an
     fireEvent.input(input, { inputType, target: { value } });
   const big = '原有' + '段落'.repeat(140);
   apply('insertText', '原有');
-  fireEvent.keyDown(grip, { key: 'ArrowUp' });
-  const before = height();
+  expect(height()).toBe(68);
   apply('insertFromPaste', big);
   expect(height()).toBe(260);
   apply('insertText', big + 'A');
   apply('historyUndo', big);
   expect(height()).toBe(260);
   apply('historyUndo', '原有');
-  expect(height()).toBe(before);
+  expect(height()).toBe(68);
   apply('historyRedo', big);
   expect(height()).toBe(260);
   fireEvent.keyDown(grip, { key: 'ArrowDown' });

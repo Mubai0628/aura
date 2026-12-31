@@ -24,8 +24,9 @@ export function PicturePreview({
   >(undefined);
   useLayoutEffect(() => {
     const previous = document.activeElement;
-    surface.current?.showModal?.();
-    close.current?.focus();
+    const dialog = surface.current;
+    dialog?.showModal?.();
+    close.current?.focus({ preventScroll: true });
     const keyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -39,7 +40,10 @@ export function PicturePreview({
     window.addEventListener('keydown', keyDown, true);
     return () => {
       window.removeEventListener('keydown', keyDown, true);
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      // Other elements remain inert until the dialog leaves the top layer.
+      if (dialog?.open) dialog.close();
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus({ preventScroll: true });
     };
   }, [onClose]);
   useEffect(() => {

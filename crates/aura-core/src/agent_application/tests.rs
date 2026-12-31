@@ -1,5 +1,4 @@
-use super::*;
-use {aura_security_contract::PermissionMode, serde_json::Value, serde_json::json};
+use {super::*, aura_security_contract::PermissionMode, serde_json::Value, serde_json::json};
 mod context_window;
 mod execution_strategy;
 mod fault_routing;
@@ -10,6 +9,7 @@ mod l06_init;
 mod l07_hooks;
 mod l09_skill_choice;
 mod lineage_mode;
+mod memory_import;
 mod provider_binding;
 mod provider_fixture;
 mod r10_cursor_review;

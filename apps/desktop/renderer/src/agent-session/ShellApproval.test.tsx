@@ -45,6 +45,7 @@ test('S08 shows independent Shell authority, soft network and D2 lifetime', asyn
   expect((await screen.findByText('echo test')).tagName).toBe('CODE');
   const facts = await approvalDetails();
   expect(facts.命令).toBe('echo test');
+  expect(facts.回退).toMatch(/命令.*无法.*回退/u);
   expect(facts.身份).toContain('以你的 Windows 用户权限运行，不受系统级只读或目录限制');
   expect(facts.请求).toBe('运行 Shell、Shell 联网；三种批准分别记录，可单独撤销');
   expect(facts.联网).toMatch(/环境变量.*未强制/u);

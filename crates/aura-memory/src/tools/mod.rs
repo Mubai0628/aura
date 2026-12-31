@@ -27,23 +27,12 @@ impl MemoryService {
         workspace: &MemoryWorkspace,
         actor: &WriteActor,
     ) -> MemoryResult<Value> {
+        if action == "memory.search" {
+            return self.invoke_native(action, input, workspace, actor);
+        }
         let scope = self.tool_scope(action, input, workspace)?;
         let vault = self.vault(scope, workspace)?;
         match action {
-            "memory.search" => {
-                let i: MemorySearchInput = decode(input)?;
-                let request = MemorySearch {
-                    query: i.query,
-                    category: i.category,
-                    limit: i.limit,
-                    include_inactive: i.include_inactive,
-                };
-                if request.include_inactive {
-                    encode(&crate::recall::history::search(&vault, &request)?)
-                } else {
-                    encode(&vault.search(&request)?)
-                }
-            }
             "memory.read" => {
                 let i: MemoryReadInput = decode(input)?;
                 encode(&match i.target {

@@ -17,22 +17,16 @@ impl AgentApplication {
         &self,
         input: AttachmentTextRequest,
     ) -> anyhow::Result<AttachmentText> {
-        let journal = Arc::clone(&self.execution.journal);
         let text = self
             .store
-            .run_critical(
-                StoreStep::operation("agent.attachments.text"),
-                StoreAccess::Read,
-                move || {
-                    let journal = journal.lock()?;
-                    Ok(aura_persistence_v2::agent::attachments::text(
-                        journal.database.connection(),
-                        input.session_id,
-                        input.artifact_id,
-                    )
-                    .ok())
-                },
-            )
+            .read(StoreStep::operation("agent.attachments.text"), move |db| {
+                Ok(aura_persistence_v2::agent::attachments::text(
+                    db,
+                    input.session_id,
+                    input.artifact_id,
+                )
+                .ok())
+            })
             .await?
             .ok_or_else(|| anyhow::anyhow!("agent.attachment_unavailable: 这个附件已不可用。"))?;
         Ok(AttachmentText { text })

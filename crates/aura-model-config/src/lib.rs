@@ -30,7 +30,8 @@ pub use crud::{
     create_endpoint, create_provider, delete_endpoint, delete_model_profile, delete_provider,
     learn_chat_output_token_field_alias, rename_model_profile, rename_provider,
     reset_endpoint_compatibility, set_model_subagent_availability, set_provider_connections,
-    set_provider_current_models_subagent_availability, update_endpoint, update_model_profile,
+    set_provider_current_models_subagent_availability, set_provider_upload_limit, update_endpoint,
+    update_model_profile,
 };
 pub use discovery::{
     add_manual_model, apply_catalog_update, create_model_from_catalog, merge_discovery_results,

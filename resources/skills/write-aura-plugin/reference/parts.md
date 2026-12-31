@@ -28,6 +28,7 @@ description: 这个团队怎样审查改动；审查代码时用
 
 - `name`：小写字母、数字和 `-`，最多 64 个字符。
 - `description`：最多 1024 个字符，写清楚什么时候用。
+- 单个 Skill 上限：`SKILL.md` 不超过 512 KB，最多 5000 个文件、512 MB、16 层目录。
 - 同一个文件夹里可以放它要读的文件，用相对链接指向它们。
 
 ## 提示命令：`commands/<名字>/`
@@ -71,6 +72,13 @@ tools = ["fs.write", "shell.*"] # 只对 tool.* 事件有意义；不写就是�
 
 程序读到的 JSON：`{"protocol": "aura.hook.v1", "event": "...", "hook": {"name": "...", "version": "..."}, "session_id": "...", "turn_task_id": "...", "workspace_root": "...", "payload": {...}}`。
 
+PowerShell Hook 脚本开头务必固定 UTF-8 编码（避免中文乱码）：
+
+```powershell
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+```
+
 程序写出的结果只能是其中一种：
 
 - `{"decision": "continue"}`
@@ -109,5 +117,6 @@ tools = ["fs.write", "shell.*"] # 只对 tool.* 事件有意义；不写就是�
 
 - 最多 8 个服务器。每个以 MCP 服务器 `<插件名>-<name>` 运行。
 - `${PLUGIN_ROOT}` 换成插件文件夹；其他 `${...}` 不会展开。
+- stdio 服务器使用按行分隔的 JSON-RPC 2.0：标准输出只能写 JSON-RPC 消息，日志务必写到标准错误（stderr）。
 - 密钥写在 `secret_environment`（环境变量名）或 `auth` 里（`{"type": "secret"}` 默认用 `Authorization: Bearer`，也可以写 `"header"`；或 `{"type": "oauth"}`），值由用户在 Aura 里填。
 - 服务器的标准错误最近几十行会进插件的日志。

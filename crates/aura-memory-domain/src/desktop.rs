@@ -1,6 +1,6 @@
 //! Desktop management contracts. No caller-selected absolute path or Vault root.
 use crate::*;
-use aura_domain_common::{UtcTimestamp, WorkspaceId, WorkspacePath};
+use aura_domain_common::{SessionId, TurnTaskId, UtcTimestamp, WorkspaceId, WorkspacePath};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 /// Schema of the desktop Vault projection, versioned independently of stored Markdown and history.
@@ -111,6 +111,12 @@ pub struct MemoryStandingPage {
 pub struct MemoryDesktopRepairApply {
     pub vault: MemoryVaultRequest,
     pub preview_id: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryMaintenanceRetryRequest {
+    pub session_id: SessionId,
+    pub turn_task_id: TurnTaskId,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

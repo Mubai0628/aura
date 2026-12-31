@@ -2,6 +2,9 @@
 import type {
   ActivityQueryRequestV1,
   ActivityQueryResponseV1,
+  AgentChangePreview,
+  AgentChangeRequest,
+  AgentChangeRestore,
   AgentCompactionRequest,
   AgentCompactionStartRequest,
   AgentCompactionStatus,
@@ -48,7 +51,15 @@ import type {
   AgentSessionsActivity,
   AgentSessionsActivityRequest,
   AgentStartRequest,
+  AgentSubmissionProbe,
+  AgentSubmissionReceipt,
+  AgentSubmissionResolution,
+  AgentSubmissionView,
   AgentSubmitRequest,
+  AgentTaskBriefBoundaryRequest,
+  AgentTaskBriefListRequest,
+  AgentTaskBriefReopenRequest,
+  AgentTaskBriefSessionView,
   AgentTeamAllowanceRevokeRequest,
   AgentTeamChangesRequest,
   AgentTeamChangesView,
@@ -92,6 +103,10 @@ import type {
   BufferOpenCommand,
   BufferSaveCommand,
   BundleRecoveryPlan,
+  CheckpointCommand,
+  CheckpointQuery,
+  CheckpointReport,
+  CheckpointResult,
   ChromeControlStatus,
   ChromeExtensionFolder,
   ChromeHandedTab,
@@ -272,9 +287,11 @@ import type {
   MemoryImportProjects,
   MemoryImportQuery,
   MemoryImportSnapshot,
+  MemoryImportSwitchMode,
   MemoryImportTaskRequest,
   MemoryLocalEmbeddingRequest,
   MemoryLocalEmbeddingStatus,
+  MemoryMaintenanceRetryRequest,
   MemoryRepairResult,
   MemorySessionConsentView,
   MemorySettingsSnapshot,
@@ -332,6 +349,7 @@ import type {
   ModelProviderMutationResult,
   ModelProviderRenameRequest,
   ModelProviderSetAllCurrentModelsSubagentAvailabilityRequest,
+  ModelProviderUploadLimitRequest,
   ModelSettingsGetSnapshotRequest,
   ModelSettingsProjection,
   NativeSessionConsentView,
@@ -852,6 +870,7 @@ export type P05MainParams = {
   'models.provider.delete': ModelProviderDeleteRequest;
   'models.provider.rename': ModelProviderRenameRequest;
   'models.provider.set_connections': ModelProviderConnectionsRequest;
+  'models.provider.set_upload_limit': ModelProviderUploadLimitRequest;
   'models.provider.set_all_current_models_subagent_availability': ModelProviderSetAllCurrentModelsSubagentAvailabilityRequest;
   'models.session.set_binding': SessionModelBindingSetRequest;
   'models.settings.get_snapshot': ModelSettingsGetSnapshotRequest;
@@ -891,6 +910,7 @@ export type P05MainResult = {
   'models.provider.delete': ModelDeletionMutationResult;
   'models.provider.rename': ModelProviderMutationResult;
   'models.provider.set_connections': ModelProviderMutationResult;
+  'models.provider.set_upload_limit': ModelProviderMutationResult;
   'models.provider.set_all_current_models_subagent_availability': ProviderBulkAvailabilityResult;
   'models.session.set_binding': SessionModelBindingMutationResult;
   'models.settings.get_snapshot': ModelSettingsProjection;
@@ -932,6 +952,7 @@ export type P05CoreParams = {
   'models.provider.delete': ModelProviderDeleteRequest;
   'models.provider.rename': ModelProviderRenameRequest;
   'models.provider.set_connections': ModelProviderConnectionsRequest;
+  'models.provider.set_upload_limit': ModelProviderUploadLimitRequest;
   'models.provider.set_all_current_models_subagent_availability': ModelProviderSetAllCurrentModelsSubagentAvailabilityRequest;
   'models.session.set_binding': SessionModelBindingSetRequest;
   'models.settings.get_snapshot': ModelSettingsGetSnapshotRequest;
@@ -972,6 +993,7 @@ export type P05CoreResult = {
   'models.provider.delete': ModelDeletionMutationResult;
   'models.provider.rename': ModelProviderMutationResult;
   'models.provider.set_connections': ModelProviderMutationResult;
+  'models.provider.set_upload_limit': ModelProviderMutationResult;
   'models.provider.set_all_current_models_subagent_availability': ProviderBulkAvailabilityResult;
   'models.session.set_binding': SessionModelBindingMutationResult;
   'models.settings.get_snapshot': ModelSettingsProjection;
@@ -1048,8 +1070,14 @@ export type AgentMainParams = {
   'agent.context.recheck': AgentContextRecheckRequest;
   'agent.compaction.request': AgentCompactionRequest;
   'agent.compaction.status': AgentRunRequest;
+  'agent.task_brief.list': AgentTaskBriefListRequest;
+  'agent.task_brief.boundary': AgentTaskBriefBoundaryRequest;
+  'agent.task_brief.reopen': AgentTaskBriefReopenRequest;
   'agent.message.text': AgentMessageTextRequest;
   'agent.query.select_file': AgentQueryFileRequest;
+  'agent.changes.preview': AgentChangeRequest;
+  'agent.changes.restore': AgentChangeRestore;
+  'agent.submission.resolve': AgentSubmissionResolution;
   'agent.continue': AgentContinueRequest;
   'agent.related.start': AgentRelatedTurnRequest;
   'agent.inspector': AgentInspectorRequest;
@@ -1191,6 +1219,8 @@ export type AgentMainParams = {
   'computer.give_back': ComputerSessionRequest;
   'computer.always_allow': ComputerAlwaysAllowRequest;
   'agent.attachments.text': AttachmentTextRequest;
+  'storage.checkpoints.list': CheckpointQuery;
+  'storage.checkpoints.apply': CheckpointCommand;
   'storage.overview': EmptyToolInput;
   'storage.check': StorageChoice;
   'storage.move.request': StorageChoice;
@@ -1212,8 +1242,14 @@ export type AgentMainResult = {
   'agent.context.recheck': AgentContextRemediationView;
   'agent.compaction.request': AgentCompactionStatus;
   'agent.compaction.status': AgentCompactionStatus;
+  'agent.task_brief.list': AgentTaskBriefSessionView;
+  'agent.task_brief.boundary': AgentTaskBriefSessionView;
+  'agent.task_brief.reopen': AgentTaskBriefSessionView;
   'agent.message.text': AgentMessageTextPage;
   'agent.query.select_file': AgentQueryFileSelection;
+  'agent.changes.preview': AgentChangePreview;
+  'agent.changes.restore': AgentChangePreview;
+  'agent.submission.resolve': AgentSubmissionView;
   'agent.continue': AgentRunProjection;
   'agent.related.start': AgentRunProjection;
   'agent.inspector': AgentPromptInspection;
@@ -1355,6 +1391,8 @@ export type AgentMainResult = {
   'computer.give_back': ComputerControllingResult;
   'computer.always_allow': ComputerControlSettingsSnapshot;
   'agent.attachments.text': AttachmentText;
+  'storage.checkpoints.list': CheckpointReport;
+  'storage.checkpoints.apply': CheckpointResult;
   'storage.overview': StorageOverview;
   'storage.check': StorageCheck;
   'storage.move.request': StorageOverview;
@@ -1431,11 +1469,13 @@ export type MemoryMainParams = {
   'memory.vault.open_directory': MemoryVaultRequest;
   'memory.vault.export': MemoryVaultRequest;
   'memory.import.choose': MemoryImportPick;
+  'memory.import.switch_mode': MemoryImportSwitchMode;
   'memory.import.projects': EmptyToolInput;
   'memory.import.get': MemoryImportQuery;
   'memory.import.confirm': MemoryImportConfirm;
   'memory.import.advance': MemoryImportTaskRequest;
   'memory.import.cancel': MemoryImportTaskRequest;
+  'memory.maintenance.retry': MemoryMaintenanceRetryRequest;
   'memory.vector_model.get': EmptyToolInput;
   'memory.vector_model.update': VectorModelSettingsUpdate;
   'memory.vector_model.endpoints': EmptyToolInput;
@@ -1484,11 +1524,13 @@ export type MemoryMainResult = {
   'memory.vault.open_directory': MemoryDesktopActionResult;
   'memory.vault.export': MemoryDesktopActionResult;
   'memory.import.choose': MemoryImportSnapshot;
+  'memory.import.switch_mode': MemoryImportSnapshot;
   'memory.import.projects': MemoryImportProjects;
   'memory.import.get': MemoryImportSnapshot;
   'memory.import.confirm': MemoryImportSnapshot;
   'memory.import.advance': MemoryImportSnapshot;
   'memory.import.cancel': MemoryImportSnapshot;
+  'memory.maintenance.retry': MemoryDesktopActionResult;
   'memory.vector_model.get': VectorModelSettings;
   'memory.vector_model.update': VectorModelSettings;
   'memory.vector_model.endpoints': VectorEndpoints;
@@ -1526,8 +1568,14 @@ export type AgentCoreParams = {
   'agent.context.recheck': AgentContextRecheckRequest;
   'agent.compaction.request': AgentCompactionRequest;
   'agent.compaction.status': AgentRunRequest;
+  'agent.task_brief.list': AgentTaskBriefListRequest;
+  'agent.task_brief.boundary': AgentTaskBriefBoundaryRequest;
+  'agent.task_brief.reopen': AgentTaskBriefReopenRequest;
   'agent.message.text': AgentMessageTextRequest;
   'agent.query.select_file': AgentQueryFileRequest;
+  'agent.changes.preview': AgentChangeRequest;
+  'agent.changes.restore': AgentChangeRestore;
+  'agent.submission.receipt': AgentSubmissionProbe;
   'agent.continue': AgentContinueRequest;
   'agent.related.start': AgentRelatedTurnRequest;
   'agent.inspector': AgentInspectorRequest;
@@ -1673,6 +1721,8 @@ export type AgentCoreParams = {
   'agent.attachments.locate': AttachmentLocateRequest;
   'agent.attachments.entry': AttachmentEntryRequest;
   'agent.files.mentioned': MentionedFileRequest;
+  'storage.checkpoints.list': CheckpointQuery;
+  'storage.checkpoints.apply': CheckpointCommand;
   'storage.overview': EmptyToolInput;
   'storage.check': StorageChoice;
   'storage.move.request': StorageChoice;
@@ -1690,8 +1740,14 @@ export type AgentCoreResult = {
   'agent.context.recheck': AgentContextRemediationView;
   'agent.compaction.request': AgentCompactionStatus;
   'agent.compaction.status': AgentCompactionStatus;
+  'agent.task_brief.list': AgentTaskBriefSessionView;
+  'agent.task_brief.boundary': AgentTaskBriefSessionView;
+  'agent.task_brief.reopen': AgentTaskBriefSessionView;
   'agent.message.text': AgentMessageTextPage;
   'agent.query.select_file': AgentQueryFileSelection;
+  'agent.changes.preview': AgentChangePreview;
+  'agent.changes.restore': AgentChangePreview;
+  'agent.submission.receipt': AgentSubmissionReceipt;
   'agent.continue': AgentRunProjection;
   'agent.related.start': AgentRunProjection;
   'agent.inspector': AgentPromptInspection;
@@ -1837,6 +1893,8 @@ export type AgentCoreResult = {
   'agent.attachments.locate': AttachmentLocation;
   'agent.attachments.entry': AttachmentLocation;
   'agent.files.mentioned': AttachmentLocation;
+  'storage.checkpoints.list': CheckpointReport;
+  'storage.checkpoints.apply': CheckpointResult;
   'storage.overview': StorageOverview;
   'storage.check': StorageCheck;
   'storage.move.request': StorageOverview;
@@ -1906,11 +1964,13 @@ export type MemoryCoreParams = {
   'memory.vault.repair.preview': MemoryVaultRequest;
   'memory.vault.repair.apply': MemoryDesktopRepairApply;
   'memory.import.prepare': MemoryImportPrepare;
+  'memory.import.switch_mode': MemoryImportSwitchMode;
   'memory.import.projects': EmptyToolInput;
   'memory.import.get': MemoryImportQuery;
   'memory.import.confirm': MemoryImportConfirm;
   'memory.import.advance': MemoryImportTaskRequest;
   'memory.import.cancel': MemoryImportTaskRequest;
+  'memory.maintenance.retry': MemoryMaintenanceRetryRequest;
   'memory.export.prepare': MemoryVaultRequest;
   'memory.export.entry': MemoryExportEntryRequest;
   'memory.export.chunk': MemoryExportChunkRequest;
@@ -1960,11 +2020,13 @@ export type MemoryCoreResult = {
   'memory.vault.repair.preview': MemoryDesktopRepairPreview;
   'memory.vault.repair.apply': MemoryRepairResult;
   'memory.import.prepare': MemoryImportSnapshot;
+  'memory.import.switch_mode': MemoryImportSnapshot;
   'memory.import.projects': MemoryImportProjects;
   'memory.import.get': MemoryImportSnapshot;
   'memory.import.confirm': MemoryImportSnapshot;
   'memory.import.advance': MemoryImportSnapshot;
   'memory.import.cancel': MemoryImportSnapshot;
+  'memory.maintenance.retry': MemoryDesktopActionResult;
   'memory.export.prepare': MemoryExportHandle;
   'memory.export.entry': MemoryExportEntry;
   'memory.export.chunk': MemoryExportChunk;
@@ -3150,6 +3212,17 @@ export const MAIN_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'models.provider.set_upload_limit': {
+    method: 'models.provider.set_upload_limit',
+    owner: 'model',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'ModelProviderUploadLimitRequest',
+    response_type: 'ModelProviderMutationResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
   'models.provider.set_all_current_models_subagent_availability': {
     method: 'models.provider.set_all_current_models_subagent_availability',
     owner: 'model',
@@ -3271,6 +3344,39 @@ export const MAIN_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'agent.task_brief.list': {
+    method: 'agent.task_brief.list',
+    owner: 'agent',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'AgentTaskBriefListRequest',
+    response_type: 'AgentTaskBriefSessionView',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'agent.task_brief.boundary': {
+    method: 'agent.task_brief.boundary',
+    owner: 'agent',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'AgentTaskBriefBoundaryRequest',
+    response_type: 'AgentTaskBriefSessionView',
+    idempotency: 'command_invocation',
+    cancellation: 'domain_operation',
+    test_only: false,
+  },
+  'agent.task_brief.reopen': {
+    method: 'agent.task_brief.reopen',
+    owner: 'agent',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'AgentTaskBriefReopenRequest',
+    response_type: 'AgentTaskBriefSessionView',
+    idempotency: 'command_invocation',
+    cancellation: 'domain_operation',
+    test_only: false,
+  },
   'agent.message.text': {
     method: 'agent.message.text',
     owner: 'agent',
@@ -3291,6 +3397,39 @@ export const MAIN_ROUTES = {
     response_type: 'AgentQueryFileSelection',
     idempotency: 'command_invocation',
     cancellation: 'domain_operation',
+    test_only: false,
+  },
+  'agent.changes.preview': {
+    method: 'agent.changes.preview',
+    owner: 'agent',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'AgentChangeRequest',
+    response_type: 'AgentChangePreview',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'agent.changes.restore': {
+    method: 'agent.changes.restore',
+    owner: 'agent',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'AgentChangeRestore',
+    response_type: 'AgentChangePreview',
+    idempotency: 'command_invocation',
+    cancellation: 'domain_operation',
+    test_only: false,
+  },
+  'agent.submission.resolve': {
+    method: 'agent.submission.resolve',
+    owner: 'agent',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'AgentSubmissionResolution',
+    response_type: 'AgentSubmissionView',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
     test_only: false,
   },
   'agent.continue': {
@@ -4943,6 +5082,17 @@ export const MAIN_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'memory.import.switch_mode': {
+    method: 'memory.import.switch_mode',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryImportSwitchMode',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
   'memory.import.projects': {
     method: 'memory.import.projects',
     owner: 'memory',
@@ -4994,6 +5144,17 @@ export const MAIN_ROUTES = {
     auth: 'trusted_renderer',
     request_type: 'MemoryImportTaskRequest',
     response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.maintenance.retry': {
+    method: 'memory.maintenance.retry',
+    owner: 'memory',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'MemoryMaintenanceRetryRequest',
+    response_type: 'MemoryDesktopActionResult',
     idempotency: 'command_invocation',
     cancellation: 'none',
     test_only: false,
@@ -5897,6 +6058,28 @@ export const MAIN_ROUTES = {
     request_type: 'AttachmentTextRequest',
     response_type: 'AttachmentText',
     idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'storage.checkpoints.list': {
+    method: 'storage.checkpoints.list',
+    owner: 'agent',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'CheckpointQuery',
+    response_type: 'CheckpointReport',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'storage.checkpoints.apply': {
+    method: 'storage.checkpoints.apply',
+    owner: 'agent',
+    surface: 'main',
+    auth: 'trusted_renderer',
+    request_type: 'CheckpointCommand',
+    response_type: 'CheckpointResult',
+    idempotency: 'command_invocation',
     cancellation: 'none',
     test_only: false,
   },
@@ -7161,6 +7344,17 @@ export const CORE_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'models.provider.set_upload_limit': {
+    method: 'models.provider.set_upload_limit',
+    owner: 'model',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'ModelProviderUploadLimitRequest',
+    response_type: 'ModelProviderMutationResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
   'models.provider.set_all_current_models_subagent_availability': {
     method: 'models.provider.set_all_current_models_subagent_availability',
     owner: 'model',
@@ -7282,6 +7476,39 @@ export const CORE_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'agent.task_brief.list': {
+    method: 'agent.task_brief.list',
+    owner: 'agent',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'AgentTaskBriefListRequest',
+    response_type: 'AgentTaskBriefSessionView',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'agent.task_brief.boundary': {
+    method: 'agent.task_brief.boundary',
+    owner: 'agent',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'AgentTaskBriefBoundaryRequest',
+    response_type: 'AgentTaskBriefSessionView',
+    idempotency: 'command_invocation',
+    cancellation: 'domain_operation',
+    test_only: false,
+  },
+  'agent.task_brief.reopen': {
+    method: 'agent.task_brief.reopen',
+    owner: 'agent',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'AgentTaskBriefReopenRequest',
+    response_type: 'AgentTaskBriefSessionView',
+    idempotency: 'command_invocation',
+    cancellation: 'domain_operation',
+    test_only: false,
+  },
   'agent.message.text': {
     method: 'agent.message.text',
     owner: 'agent',
@@ -7302,6 +7529,39 @@ export const CORE_ROUTES = {
     response_type: 'AgentQueryFileSelection',
     idempotency: 'command_invocation',
     cancellation: 'domain_operation',
+    test_only: false,
+  },
+  'agent.changes.preview': {
+    method: 'agent.changes.preview',
+    owner: 'agent',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'AgentChangeRequest',
+    response_type: 'AgentChangePreview',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'agent.changes.restore': {
+    method: 'agent.changes.restore',
+    owner: 'agent',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'AgentChangeRestore',
+    response_type: 'AgentChangePreview',
+    idempotency: 'command_invocation',
+    cancellation: 'domain_operation',
+    test_only: false,
+  },
+  'agent.submission.receipt': {
+    method: 'agent.submission.receipt',
+    owner: 'agent',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'AgentSubmissionProbe',
+    response_type: 'AgentSubmissionReceipt',
+    idempotency: 'read_only',
+    cancellation: 'none',
     test_only: false,
   },
   'agent.continue': {
@@ -8899,6 +9159,17 @@ export const CORE_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'memory.import.switch_mode': {
+    method: 'memory.import.switch_mode',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryImportSwitchMode',
+    response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
   'memory.import.projects': {
     method: 'memory.import.projects',
     owner: 'memory',
@@ -8950,6 +9221,17 @@ export const CORE_ROUTES = {
     auth: 'authenticated_main',
     request_type: 'MemoryImportTaskRequest',
     response_type: 'MemoryImportSnapshot',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'memory.maintenance.retry': {
+    method: 'memory.maintenance.retry',
+    owner: 'memory',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'MemoryMaintenanceRetryRequest',
+    response_type: 'MemoryDesktopActionResult',
     idempotency: 'command_invocation',
     cancellation: 'none',
     test_only: false,
@@ -9401,6 +9683,17 @@ export const CORE_ROUTES = {
     auth: 'authenticated_main',
     request_type: 'Record<string, never>',
     response_type: 'Record<string, boolean>',
+    idempotency: 'transient_input',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'runtime.installer_exit': {
+    method: 'runtime.installer_exit',
+    owner: 'runtime',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'Record<string, string>',
+    response_type: 'Record<string, string>',
     idempotency: 'transient_input',
     cancellation: 'none',
     test_only: false,
@@ -9955,6 +10248,28 @@ export const CORE_ROUTES = {
     cancellation: 'none',
     test_only: false,
   },
+  'storage.checkpoints.list': {
+    method: 'storage.checkpoints.list',
+    owner: 'agent',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'CheckpointQuery',
+    response_type: 'CheckpointReport',
+    idempotency: 'read_only',
+    cancellation: 'none',
+    test_only: false,
+  },
+  'storage.checkpoints.apply': {
+    method: 'storage.checkpoints.apply',
+    owner: 'agent',
+    surface: 'core',
+    auth: 'authenticated_main',
+    request_type: 'CheckpointCommand',
+    response_type: 'CheckpointResult',
+    idempotency: 'command_invocation',
+    cancellation: 'none',
+    test_only: false,
+  },
   'storage.overview': {
     method: 'storage.overview',
     owner: 'agent',
@@ -10038,4 +10353,4 @@ export function coreRoute(method: string) {
     ? CORE_ROUTES[method as keyof typeof CORE_ROUTES]
     : undefined;
 }
-export const ROUTE_COUNTS = { main: 360, core: 364 } as const;
+export const ROUTE_COUNTS = { main: 371, core: 376 } as const;

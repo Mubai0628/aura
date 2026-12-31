@@ -20,6 +20,10 @@ fn lines_frame_messages_and_an_endless_line_is_refused() {
         }
     }
     assert_eq!(result, Err(FrameError::TooLarge));
+    let mut trailing = LineFramer::new();
+    assert!(trailing.push(b"{\"last\":true}\r").expect("buffered").is_empty());
+    assert_eq!(trailing.finish(), Some(b"{\"last\":true}".to_vec()));
+    assert_eq!(trailing.finish(), None);
 }
 
 #[test]
@@ -41,6 +45,9 @@ fn messages_are_routed_by_shape() {
     assert!(matches!(&parsed[3], Message::Error { error, .. } if error.code == -32602));
     assert!(parse_messages(br#"{"id":1,"result":{}}"#).is_err(), "jsonrpc 2.0 is required");
     assert!(parse_messages(b"not json").is_err());
+    let bom = parse_messages("\u{feff}{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}".as_bytes())
+        .expect("utf-8 bom accepted");
+    assert!(matches!(&bom[0], Message::Response { id: RequestId::Number(9), .. }));
     let line = encode_request(&RequestId::Number(3), "tools/list", Some(json!({})));
     assert_eq!(line.last(), Some(&b'\n'));
     assert_eq!(line.iter().filter(|b| **b == b'\n').count(), 1, "one message is one line");
@@ -62,6 +69,11 @@ fn initialize_negotiates_a_known_version_and_declares_no_client_capability() {
     assert_eq!(accepted.server_info.name, "fixture");
     assert!(
         parse_initialize_result(&json!({"protocolVersion": "2024-11-05", "capabilities": {}}))
+            .is_ok(),
+        "2024-11-05 servers are supported"
+    );
+    assert!(
+        parse_initialize_result(&json!({"protocolVersion": "2023-01-01", "capabilities": {}}))
             .is_err()
     );
 }

@@ -38,26 +38,6 @@ pub struct MemorySearchResult {
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct MemorySearchToolResult {
-    #[serde(default, skip_serializing_if = "no_withheld")]
-    pub withheld_for_credentials: u32,
-    pub hits: Vec<MemorySearchToolHit>,
-    pub incomplete: bool,
-}
-
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct MemorySearchToolHit {
-    #[serde(flatten)]
-    pub hit: MemorySearchHit,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub semantic_similarity: Option<f32>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub superseded_by: Vec<MemoryReplacementReference>,
-}
-
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct MemoryReplacementReference {
     pub id: MemoryId,
     pub path: String,

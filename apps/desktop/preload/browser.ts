@@ -1,3 +1,4 @@
+import { privacy } from './browser-privacy.js';
 import { ipcRenderer, type IpcRendererEvent } from 'electron';
 import type {
   AgentMainCommand,
@@ -70,6 +71,13 @@ export function readPageState(value: unknown): BrowserPageState | undefined {
     pageId: value.pageId as string,
     url: value.url as string,
     title: value.title as string,
+    ...(typeof value.loginRevision === 'number' && Number.isSafeInteger(value.loginRevision)
+      ? { loginRevision: value.loginRevision }
+      : {}),
+    ...(value.recovery === 'active' || value.recovery === 'background'
+      ? { recovery: value.recovery }
+      : {}),
+    ...(value.priorHandoff === true ? { priorHandoff: true } : {}),
     loading: value.loading as boolean,
     canGoBack: value.canGoBack as boolean,
     canGoForward: value.canGoForward as boolean,
@@ -129,6 +137,7 @@ export function browserBridge(
   ) => Promise<ResultEnvelope<AgentMainResult[C]>>,
 ): BrowserApiV1 {
   return {
+    privacy,
     command: async (command) => {
       try {
         return readCommandResult(await ipcRenderer.invoke(BROWSER_COMMAND_CHANNEL, command));

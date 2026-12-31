@@ -161,6 +161,66 @@ pub(super) const ROUTES: &[RouteDescriptor] = &[
         None
     ),
     route!(
+        "agent.task_brief.list",
+        Agent,
+        Main,
+        TrustedRenderer,
+        "AgentTaskBriefListRequest",
+        "AgentTaskBriefSessionView",
+        ReadOnly,
+        None
+    ),
+    route!(
+        "agent.task_brief.list",
+        Agent,
+        Core,
+        AuthenticatedMain,
+        "AgentTaskBriefListRequest",
+        "AgentTaskBriefSessionView",
+        ReadOnly,
+        None
+    ),
+    route!(
+        "agent.task_brief.boundary",
+        Agent,
+        Main,
+        TrustedRenderer,
+        "AgentTaskBriefBoundaryRequest",
+        "AgentTaskBriefSessionView",
+        CommandInvocation,
+        DomainOperation
+    ),
+    route!(
+        "agent.task_brief.boundary",
+        Agent,
+        Core,
+        AuthenticatedMain,
+        "AgentTaskBriefBoundaryRequest",
+        "AgentTaskBriefSessionView",
+        CommandInvocation,
+        DomainOperation
+    ),
+    route!(
+        "agent.task_brief.reopen",
+        Agent,
+        Main,
+        TrustedRenderer,
+        "AgentTaskBriefReopenRequest",
+        "AgentTaskBriefSessionView",
+        CommandInvocation,
+        DomainOperation
+    ),
+    route!(
+        "agent.task_brief.reopen",
+        Agent,
+        Core,
+        AuthenticatedMain,
+        "AgentTaskBriefReopenRequest",
+        "AgentTaskBriefSessionView",
+        CommandInvocation,
+        DomainOperation
+    ),
+    route!(
         "agent.message.text",
         Agent,
         Main,
@@ -200,9 +260,66 @@ pub(super) const ROUTES: &[RouteDescriptor] = &[
         CommandInvocation,
         DomainOperation
     ),
-    // The user's 继续 for a turn a restart cut off: a new turn says "继续" ahead of the queue,
-    // which stays paused. Core continues such turns by itself only when Main says Core
-    // restarted while Aura stayed open.
+    route!(
+        "agent.changes.preview",
+        Agent,
+        Main,
+        TrustedRenderer,
+        "AgentChangeRequest",
+        "AgentChangePreview",
+        ReadOnly,
+        None
+    ),
+    route!(
+        "agent.changes.preview",
+        Agent,
+        Core,
+        AuthenticatedMain,
+        "AgentChangeRequest",
+        "AgentChangePreview",
+        ReadOnly,
+        None
+    ),
+    route!(
+        "agent.changes.restore",
+        Agent,
+        Main,
+        TrustedRenderer,
+        "AgentChangeRestore",
+        "AgentChangePreview",
+        CommandInvocation,
+        DomainOperation
+    ),
+    route!(
+        "agent.changes.restore",
+        Agent,
+        Core,
+        AuthenticatedMain,
+        "AgentChangeRestore",
+        "AgentChangePreview",
+        CommandInvocation,
+        DomainOperation
+    ),
+    route!(
+        "agent.submission.receipt",
+        Agent,
+        Core,
+        AuthenticatedMain,
+        "AgentSubmissionProbe",
+        "AgentSubmissionReceipt",
+        ReadOnly,
+        None
+    ),
+    route!(
+        "agent.submission.resolve",
+        Agent,
+        Main,
+        TrustedRenderer,
+        "AgentSubmissionResolution",
+        "AgentSubmissionView",
+        CommandInvocation,
+        None
+    ),
     route!(
         "agent.continue",
         Agent,

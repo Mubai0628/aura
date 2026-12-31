@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, within } from '@testing-library/react';
 import { expect, test, vi, afterEach } from 'vitest';
 import { FileLinkContext } from '../files/file-links';
 import { MarkdownBody, MarkdownBlocks } from '../markdown-body';
@@ -216,6 +216,33 @@ test('expansion, code and Escape retain the original sandbox and file read', asy
   expect(api.readWorkspaceText).toHaveBeenCalledTimes(1);
 });
 
+test('workspace pictures share the attachment viewer without expanding into the conversation', async () => {
+  const api = show('![页面草图](media/picture.png)');
+  const thumbnail = await screen.findByAltText('页面草图');
+  const trigger = thumbnail.closest('button')!;
+  const spot = thumbnail.closest('.message-media');
+  fireEvent.click(thumbnail);
+  const viewer = screen.getByRole('dialog', { name: '图片预览' });
+  expect(spot?.contains(viewer)).toBe(false);
+  expect(spot?.querySelector('[popover]')).toBeNull();
+  expect(spot?.querySelector('.message-demo-actions')).toBeNull();
+  const image = within(viewer).getByRole('img', { name: '页面草图' });
+  expect(image.getAttribute('src')).toBe(thumbnail.getAttribute('src'));
+  fireEvent.wheel(image, { deltaY: -350, clientX: 60, clientY: 30 });
+  expect(image.getAttribute('data-pannable')).toBe('true');
+  fireEvent.click(image);
+  expect(viewer.isConnected).toBe(true);
+  fireEvent.click(viewer);
+  expect(viewer.isConnected).toBe(false);
+  expect(screen.getByAltText('页面草图')).toBe(thumbnail);
+  fireEvent.contextMenu(trigger, { clientX: 10, clientY: 20 });
+  fireEvent.click(screen.getByRole('menuitem', { name: '全屏预览' }));
+  expect(screen.getByRole('dialog', { name: '图片预览' })).toBeTruthy();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: '图片预览' })).toBeNull();
+  expect(api.workspaceMediaUrl).toHaveBeenCalledTimes(1);
+});
+
 test.each(['clip.mp4', 'still.png', 'tone.wav'])(
   'context menu on %s targets the original path',
   async (path) => {
@@ -229,7 +256,10 @@ test.each(['clip.mp4', 'still.png', 'tone.wav'])(
     fireEvent.contextMenu(media, { clientX: 32, clientY: 48 });
     expect(screen.getByRole('menuitem', { name: '在侧边栏打开' })).toBeTruthy();
     expect(!!screen.queryByRole('menuitem', { name: '放大会话区预览' })).toBe(
-      !(media instanceof HTMLAudioElement),
+      media instanceof HTMLVideoElement,
+    );
+    expect(!!screen.queryByRole('menuitem', { name: '全屏预览' })).toBe(
+      media instanceof HTMLImageElement,
     );
     if (media instanceof HTMLMediaElement) {
       expect(screen.getByRole('menuitem', { name: '播放' })).toBeTruthy();

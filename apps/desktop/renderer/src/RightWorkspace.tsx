@@ -29,7 +29,8 @@ import {
   type ToolTab,
 } from './right-workspace/tool-tabs';
 import { ToolTabStrip, type StripTab } from './right-workspace/ToolTabStrip';
-import { TOOL_SHORTCUTS } from './right-workspace/useToolShortcuts';
+import { TOOL_SHORTCUT_IDS } from './right-workspace/useToolShortcuts';
+import { useShortcuts } from './shortcuts/shortcut-store';
 import './right-workspace/right-workspace-tabs.css';
 
 interface RightWorkspaceProps {
@@ -71,12 +72,14 @@ const ICONS: Record<ToolKind, IconName> = {
 };
 
 function ToolChoice({ kind, onPick, role }: { kind: ToolKind; onPick: () => void; role?: string }) {
-  const shortcut = TOOL_SHORTCUTS[kind];
+  const shortcuts = useShortcuts();
+  const id = TOOL_SHORTCUT_IDS[kind];
+  const shortcut = id ? shortcuts[id] : undefined;
   return (
     <button onClick={onPick} role={role} type="button">
       <AppIcon name={ICONS[kind]} />
       <span>{TOOL_NAMES[kind]}</span>
-      {shortcut === undefined ? <span /> : <kbd>{shortcut}</kbd>}
+      {!shortcut ? <span /> : <kbd>{shortcut}</kbd>}
     </button>
   );
 }

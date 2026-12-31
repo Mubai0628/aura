@@ -12,3 +12,13 @@ export async function openProcesses(): Promise<void> {
   ))
     fireEvent.click(toggle);
 }
+
+/**
+ * Inside an open turn, each process section stays closed until the reader expands it.
+ */
+export function openProcessSections(): void {
+  for (const toggle of document.querySelectorAll<HTMLElement>(
+    '.agent-process-toggle[aria-expanded="false"]',
+  ))
+    fireEvent.click(toggle);
+}

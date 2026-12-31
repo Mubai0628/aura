@@ -120,4 +120,32 @@ pub(super) const PUBLISHED_MEMORY: &[PublishedRevision] = &[
         instance: "tin_01M2DG020980080021AN94W303",
         fingerprint: "4e9b3321bef3aa4b1fef4c4a00199f0fbaddf25c202b7b6d4c393ab24cafc593",
     },
+    PublishedRevision {
+        name: "memory.search",
+        revision: 6,
+        tool: "tol_01M2DG020980080021AN94201D",
+        instance: "tin_01M2DG020980080021AN94W400",
+        fingerprint: "94053e0511f95bfbf7abb1cee55af33d5c8770abe0e10b4af96c4be50656b588",
+    },
+    PublishedRevision {
+        name: "fs.search",
+        revision: 13,
+        tool: "tol_01M2DG020980080021AN942002",
+        instance: "tin_01M2DG020980080021AN94W401",
+        fingerprint: "0cfb02f3a53cb3991424bdc34601fddcf3be599d6ffebcc538ff352327138910",
+    },
+    PublishedRevision {
+        name: "fs.find",
+        revision: 8,
+        tool: "tol_01M2DG020980080021AN94200Y",
+        instance: "tin_01M2DG020980080021AN94W402",
+        fingerprint: "7cea399042281448dd006b7de596a8f7709edc11f019147730896aadadbbbb9b",
+    },
+    PublishedRevision {
+        name: "fs.list",
+        revision: 8,
+        tool: "tol_01M2DG020980080021AN94200W",
+        instance: "tin_01M2DG020980080021AN94W403",
+        fingerprint: "f6035eaf20398d3c61c9f45880b93859d5b98cbd362144d3f5033f7372333be4",
+    },
 ];

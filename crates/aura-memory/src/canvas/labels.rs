@@ -6,9 +6,90 @@ use aura_memory_association_core::{
     clustering::{ClusterConfig, Clusterer, TopicChunk, topic_vector},
 };
 use aura_memory_canvas_core::{NoteKey, TopicPolicy, VectorEvidence};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const STAGE: usize = 32;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct CachedLabels {
+    pub auto_tags: bool,
+    pub space: Option<String>,
+    pub corpus_hash: String,
+    pub epoch: Option<String>,
+    pub current: Vec<(NoteKey, GraphTag)>,
+}
+
+pub(super) fn label_corpus_hash(
+    auto_tags: bool,
+    policy: Option<&TopicPolicy>,
+    records: &BTreeMap<String, Record>,
+) -> String {
+    let mut hasher = blake3::Hasher::new();
+    let feed_str = |h: &mut blake3::Hasher, s: &str| {
+        let b = s.as_bytes();
+        h.update(&(b.len() as u64).to_le_bytes());
+        h.update(b);
+    };
+    let active_policy = policy.filter(|_| auto_tags);
+    hasher.update(&[u8::from(auto_tags)]);
+    let config = FrozenConfig::embedded();
+    hasher.update(&config.version.to_le_bytes());
+    hasher.update(&(config.cluster_min_members as u64).to_le_bytes());
+    hasher.update(&(config.topic_max_chunks as u64).to_le_bytes());
+    let Some(policy) = active_policy else {
+        hasher.update(&[0]);
+        return hasher.finalize().to_hex().to_string();
+    };
+    hasher.update(&[1]);
+    feed_str(&mut hasher, &policy.space);
+    hasher.update(&policy.calibration.cluster_join.to_le_bytes());
+    let mut entries: Vec<&Record> = records
+        .values()
+        .filter(|record| {
+            record.note.active
+                && matches!(
+                    &record.note.vector,
+                    VectorEvidence::Current { space, .. } if space == &policy.space
+                )
+        })
+        .collect();
+    entries.sort_by(|a, b| a.note.key.cmp(&b.note.key));
+    hasher.update(&(entries.len() as u64).to_le_bytes());
+    for record in entries {
+        let VectorEvidence::Current { segments, unit, .. } = &record.note.vector else {
+            continue;
+        };
+        match &record.note.key.scope {
+            aura_memory_canvas_core::Scope::Global => {
+                hasher.update(&[0]);
+            }
+            aura_memory_canvas_core::Scope::Project(id) => {
+                hasher.update(&[1]);
+                feed_str(&mut hasher, id);
+            }
+        }
+        feed_str(&mut hasher, &record.note.key.vault);
+        feed_str(&mut hasher, &record.note.key.id);
+        feed_str(&mut hasher, &record.note.content_hash);
+        feed_str(&mut hasher, record.note.vector.revision());
+        hasher.update(&(unit.len() as u64).to_le_bytes());
+        hasher.update(&(segments.len() as u64).to_le_bytes());
+        for segment in segments.iter() {
+            feed_str(&mut hasher, &segment.input_hash);
+        }
+        if let Some(text) = &record.note.text {
+            let terms = text.label_terms();
+            hasher.update(&(terms.len() as u64).to_le_bytes());
+            for term in terms {
+                feed_str(&mut hasher, &term);
+            }
+        } else {
+            hasher.update(&0u64.to_le_bytes());
+        }
+    }
+    hasher.finalize().to_hex().to_string()
+}
 
 #[derive(Default)]
 pub(super) struct Labels {
@@ -29,6 +110,81 @@ impl Labels {
 
     pub fn pending(&self) -> bool {
         !self.work.is_empty()
+    }
+
+    pub fn rebind_source(&mut self, source: (u64, u64)) {
+        if self.source.is_some() {
+            self.source = Some(source);
+        }
+    }
+
+    pub fn rehash_key(&mut self, key: &NoteKey, new_hash: &str) {
+        if let Some(sig) = self.signatures.get_mut(key) {
+            *sig = new_hash.to_owned();
+        }
+    }
+
+    pub fn snapshot_settled(
+        &self,
+        auto_tags: bool,
+        policy: Option<&TopicPolicy>,
+        records: &BTreeMap<String, Record>,
+    ) -> CachedLabels {
+        CachedLabels {
+            auto_tags,
+            space: policy.filter(|_| auto_tags).map(|p| p.space.clone()),
+            corpus_hash: label_corpus_hash(auto_tags, policy, records),
+            epoch: self.epoch.clone(),
+            current: self.current.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+        }
+    }
+
+    pub fn restore_settled_trusted(
+        &mut self,
+        auto_tags: bool,
+        policy: Option<&TopicPolicy>,
+        source: (u64, u64),
+        cached: CachedLabels,
+    ) -> bool {
+        let expected_space = policy.filter(|_| auto_tags).map(|p| p.space.as_str());
+        if cached.auto_tags != auto_tags || cached.space.as_deref() != expected_space {
+            return false;
+        }
+        self.source = Some(source);
+        self.epoch = cached.epoch;
+        self.current = cached.current.into_iter().collect();
+        self.work.clear();
+        self.registry = None;
+        self.ids.clear();
+        self.signatures.clear();
+        self.document_frequency.clear();
+        true
+    }
+
+    pub fn restore_settled(
+        &mut self,
+        auto_tags: bool,
+        policy: Option<&TopicPolicy>,
+        source: (u64, u64),
+        records: &BTreeMap<String, Record>,
+        cached: CachedLabels,
+    ) -> bool {
+        let expected_space = policy.filter(|_| auto_tags).map(|p| p.space.as_str());
+        if cached.auto_tags != auto_tags || cached.space.as_deref() != expected_space {
+            return false;
+        }
+        if cached.corpus_hash != label_corpus_hash(auto_tags, policy, records) {
+            return false;
+        }
+        self.source = Some(source);
+        self.epoch = cached.epoch;
+        self.current = cached.current.into_iter().collect();
+        self.work.clear();
+        self.registry = None;
+        self.ids.clear();
+        self.signatures.clear();
+        self.document_frequency.clear();
+        true
     }
 
     pub fn advance(
@@ -203,6 +359,7 @@ mod tests {
                     Record {
                         note,
                         title: format!("Fixture {i}"),
+                        canonical_title: format!("Fixture {i}"),
                         path: format!("{i}.md"),
                         category: "experience".into(),
                         status: crate::MemoryStatus::Active,

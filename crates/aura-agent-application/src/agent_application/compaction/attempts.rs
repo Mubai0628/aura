@@ -23,21 +23,16 @@ impl CompactionAttemptFactory for Execution {
                 if turn.mode == AgentTaskMode::Goal {
                     // Boundary: the Goal budget guard is one bounded read; the section is
                     // entered from the compaction runtime's own awaitable callback.
-                    let journal = Arc::clone(&self.app.execution.journal);
                     let turn_task_id = turn.turn_task_id;
                     let run_id = self.record.agent_run_id;
                     self.app
                         .store
-                        .run_critical(
+                        .read_anyhow(
                             StoreStep::run(run_id, "agent.compaction.goal_budget"),
-                            StoreAccess::Read,
-                            move || {
+                            move |db| {
                                 anyhow::ensure!(
-                                    !aura_persistence_v2::agent::work::goal(
-                                        journal.lock()?.database.connection(),
-                                        turn_task_id
-                                    )?
-                                    .budget_exhausted(),
+                                    !aura_persistence_v2::agent::work::goal(db, turn_task_id)?
+                                        .budget_exhausted(),
                                     "agent.goal_budget_exhausted"
                                 );
                                 Ok(())
@@ -59,6 +54,42 @@ impl CompactionAttemptFactory for Execution {
                 retryable: false,
                 side_effect_unknown: false,
             })
+        })
+    }
+
+    fn prepare_tool_call_retry<'a>(
+        &'a self,
+        _: &'a ContextCompactionOperationSpec,
+        failed: CompactionToolCallFailure<'a>,
+        ordinal: u8,
+    ) -> CompactionToolRetryFuture<'a> {
+        Box::pin(async move {
+            match self.tool_call_retry_attempt(failed.failed_attempt, failed.output, ordinal).await
+            {
+                Ok(Some(attempt)) => Some(Ok(attempt)),
+                Ok(None) => {
+                    aura_core_base::append_core_log(
+                        "context.compaction.tool_retry_skipped",
+                        serde_json::json!({
+                            "compaction": self.record.id,
+                            "source_step": self.record.source_step_id,
+                            "reason": "ineligible_or_insufficient_room",
+                        }),
+                    );
+                    None
+                }
+                Err(error) => {
+                    aura_core_base::append_core_log(
+                        "context.compaction.tool_retry_skipped",
+                        serde_json::json!({
+                            "compaction": self.record.id,
+                            "source_step": self.record.source_step_id,
+                            "reason": error.to_string(),
+                        }),
+                    );
+                    None
+                }
+            }
         })
     }
 }

@@ -3,7 +3,7 @@ import type {
   AgentMainParams,
   AgentMainResult,
 } from '../shared/generated/routes.js';
-import type { CorrelationId } from '@aura/contracts/generated';
+import type { CommandInvocationId, CorrelationId } from '@aura/contracts/generated';
 import { parseAgentResult } from '../shared/agent-validation.js';
 import { mainRoute } from '../shared/generated/routes.js';
 import { isRequestLocalTimeout } from '../shared/ipc-request-failure.js';
@@ -67,6 +67,7 @@ export function requestAgentCommand<C extends AgentMainCommand>(
   confirm: ConfirmedRequest,
   onRequestId?: (id: CorrelationId) => void,
   onQueuedOpening?: (cancelIfUnsent: () => boolean) => void,
+  submissionId?: CommandInvocationId,
 ): Promise<AgentMainResult[C]> {
   const once = () =>
     confirm({
@@ -81,6 +82,7 @@ export function requestAgentCommand<C extends AgentMainCommand>(
           undefined,
           onRequestId,
           onQueuedOpening,
+          ...(submissionId ? ([submissionId] as const) : []),
         ),
     });
   return mainRoute(command)?.idempotency === 'read_only' ? patiently(once) : once();

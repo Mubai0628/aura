@@ -3,7 +3,8 @@
   max-height: min(34vh, 300px);
   margin-bottom: 4px;
   padding-right: 4px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .active-peer-work > .dock-card {
   margin-bottom: 8px;

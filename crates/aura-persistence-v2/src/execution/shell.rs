@@ -4,7 +4,7 @@ use aura_domain_common::*;
 use aura_execution_contract::*;
 use aura_persistence_core::{PersistenceCoreError as Error, StoreResult, artifact, event};
 use aura_windows_user_contract::*;
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde_json::{Value, json};
 
 pub fn append(
@@ -313,7 +313,12 @@ pub fn query(
                     view.diagnostic = Some(LATE_FACTS.into());
                 }
             }
-            "shell.runtime_stopped" if view.background == Some(BackgroundState::Running) => {
+            "shell.runtime_stopped"
+                if matches!(
+                    view.background,
+                    Some(BackgroundState::Running | BackgroundState::Unknown)
+                ) =>
+            {
                 view.background = Some(if payload["stopped"] == true {
                     BackgroundState::Interrupted
                 } else {
@@ -378,7 +383,8 @@ pub fn request_stop(
 /// A new Core cannot assert that old background children are still running.
 /// The original direct result stays immutable; actual Job reconciliation is separate.
 pub fn runtime_restarted(tx: &Transaction<'_>, at: UtcTimestamp) -> StoreResult<()> {
-    let mut q = tx.prepare("SELECT id FROM operations WHERE json_extract(payload,'$.content.action_kind') IN ('shell.powershell','shell.cmd')")?;
+    let mut q =
+        tx.prepare("SELECT id FROM operations WHERE kind IN ('shell.powershell','shell.cmd')")?;
     let ids = q.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
     for id in ids {
         let running: bool = tx.query_row("SELECT COALESCE((SELECT CASE WHEN kind='shell.background' THEN json_extract(payload,'$.state')='running' WHEN kind='shell.runtime_stopped' OR kind='shell.runtime_lost' THEN 0 ELSE 1 END FROM events WHERE owner=?1 AND kind IN ('shell.started','shell.background','shell.runtime_stopped','shell.runtime_lost') ORDER BY rowid DESC LIMIT 1),0)", [&id], |r|r.get(0))?;
@@ -407,6 +413,75 @@ fn page(bytes: Vec<u8>, offset: u64, limit: u32) -> StoreResult<(Vec<u8>, Option
     }
     let end = start.saturating_add(limit as usize).min(bytes.len());
     Ok((bytes[start..end].to_vec(), (end < bytes.len()).then_some(end as u64)))
+}
+
+/// Latest recorded `shell.started` PID and timestamp for an operation, used when stopping
+/// an orphan process that survived a previous Core restart.
+pub fn recorded_orphan_process(
+    db: &Connection,
+    operation: SecurityOperationId,
+) -> StoreResult<Option<(u32, UtcTimestamp)>> {
+    let payload_raw: Option<String> = db
+        .query_row(
+            "SELECT payload FROM events WHERE owner=?1 AND kind='shell.started' ORDER BY sequence DESC LIMIT 1",
+            [operation.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(raw) = payload_raw else { return Ok(None) };
+    let payload: Value = serde_json::from_str(&raw)?;
+    let Some(pid) =
+        payload["process_id"].as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0)
+    else {
+        return Ok(None);
+    };
+    let Ok(started) = serde_json::from_value::<UtcTimestamp>(payload["at"].clone()) else {
+        return Ok(None);
+    };
+    Ok(Some((pid, started)))
+}
+
+/// Records that the user confirmed stopping a surviving orphan shell process after restart.
+pub fn record_orphan_stopped(
+    tx: &Transaction<'_>,
+    operation: SecurityOperationId,
+    at: UtcTimestamp,
+) -> StoreResult<()> {
+    event::append(
+        tx,
+        &event::EventDraft {
+            id: EventId::new(),
+            owner: &operation.to_string(),
+            kind: "shell.runtime_stopped",
+            version: 2,
+            payload: &json!({"stopped": true, "reason": "user_stopped_after_restart"}),
+            at,
+        },
+        "execution",
+    )?;
+    Ok(())
+}
+
+/// Returns whether a shell call is confirmed stopped, including post-restart orphan shells
+/// stopped by identity-verified process termination.
+pub fn is_stopped(db: &Connection, session: SessionId, call: ToolCallId) -> StoreResult<bool> {
+    let view = query(
+        db,
+        session,
+        &ShellQueryInput { tool_call_id: call, stdout_offset: 0, stderr_offset: 0, max_bytes: 1 },
+    )?;
+    if matches!(view.background, Some(BackgroundState::Interrupted | BackgroundState::Exited)) {
+        return Ok(true);
+    }
+    let Some(op) = operation_for_call(db, session, call)? else { return Ok(false) };
+    let stopped: Option<bool> = db
+        .query_row(
+            "SELECT json_extract(payload,'$.stopped')=1 FROM events WHERE owner=?1 AND kind='shell.runtime_stopped' ORDER BY sequence DESC LIMIT 1",
+            [op.operation_id.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(stopped == Some(true))
 }
 
 /// A lost actual execution observation becomes a terminal indeterminate call,

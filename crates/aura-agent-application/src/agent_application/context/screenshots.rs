@@ -11,6 +11,9 @@ pub use images::media_result;
 
 const SENT: usize = 8;
 const BATCH: usize = 3;
+const SCREENSHOT_POOL_HIGH_BYTES: u64 = 1_536 * 1024;
+const SCREENSHOT_POOL_LOW_BYTES: u64 = 768 * 1024;
+const SCREENSHOT_POOL_MIN_KEEP: usize = 2;
 
 fn carried(count: usize) -> usize {
     if count <= SENT { count } else { SENT + (count - SENT) % BATCH }
@@ -36,12 +39,18 @@ pub struct ImageProjection {
 }
 
 struct MediaPrefix {
+    events: BTreeSet<EventId>,
     positions: BTreeMap<(EventId, ArtifactId), usize>,
 }
 
 impl MediaPrefix {
     fn new(snapshot: &ContextProjectionSnapshot) -> Self {
         Self {
+            events: snapshot
+                .conversation_items
+                .iter()
+                .map(LogicalConversationItem::source_event_id)
+                .collect(),
             positions: snapshot
                 .attachments
                 .iter()
@@ -50,14 +59,56 @@ impl MediaPrefix {
                 .collect(),
         }
     }
+
+    fn admits(&self, event: EventId, artifact: ArtifactId) -> bool {
+        !self.events.contains(&event) || self.positions.contains_key(&(event, artifact))
+    }
 }
 
-fn project_images(images: Vec<Image>, preceding: Option<&MediaPrefix>) -> (Vec<Image>, Vec<Image>) {
+fn active_fs_read_images(
+    items: &[LogicalConversationItem],
+    current: &[EventId],
+    preceding: Option<&MediaPrefix>,
+) -> BTreeSet<(EventId, ArtifactId)> {
+    // Active `fs.read` pictures use an independent 16-slot pool with explicit batch eviction,
+    // separate from the sliding screenshot window. Entries already omitted from an adopted prefix
+    // (such as budget-deferred pictures) are excluded before enforcing the 16-slot ceiling.
+    let extra_user_turns = usize::from(current.iter().any(|id| {
+        !items.iter().any(|item| {
+            matches!(
+                item,
+                LogicalConversationItem::User { source_event_id, .. } if source_event_id == id
+            )
+        })
+    }));
+    let pool = match preceding {
+        Some(prefix) => aura_persistence_v2::model::images::project_fs_read_pool_for_turn(
+            items,
+            extra_user_turns,
+            |event, artifact| prefix.admits(event, artifact),
+        ),
+        None => aura_persistence_v2::model::images::project_fs_read_pool_for_turn(
+            items,
+            extra_user_turns,
+            |_, _| true,
+        ),
+    };
+    pool.slots.into_iter().map(|slot| (slot.source_event_id, slot.artifact_id)).collect()
+}
+
+fn project_images(
+    images: Vec<Image>,
+    active_fs_read: &BTreeSet<(EventId, ArtifactId)>,
+    preceding: Option<&MediaPrefix>,
+) -> (Vec<Image>, Vec<Image>) {
     let count = images.iter().filter(|image| image.picture.uses_slot()).count();
     let mut to_omit = count - carried(count);
     let (mut selected, omitted): (Vec<_>, _) = images.into_iter().partition(|image| {
         if let Picture::Frames { latest, .. } = &image.picture {
             return *latest;
+        }
+        if image.picture.is_file() {
+            return active_fs_read.contains(&(image.event, image.artifact));
         }
         if image.picture.uses_slot() && to_omit > 0 {
             to_omit -= 1;
@@ -73,6 +124,26 @@ fn project_images(images: Vec<Image>, preceding: Option<&MediaPrefix>) -> (Vec<I
         });
     }
     (selected, omitted)
+}
+
+fn enforce_slot_byte_budget(shots: &mut Vec<Shot>, omitted: &mut Vec<Image>) {
+    let mut slot_count = shots.iter().filter(|shot| shot.image.picture.uses_slot()).count();
+    let mut slot_bytes: u64 = shots
+        .iter()
+        .filter(|shot| shot.image.picture.uses_slot())
+        .fold(0_u64, |acc, shot| acc.saturating_add(shot.attachment.snapshot.byte_length));
+    if slot_bytes <= SCREENSHOT_POOL_HIGH_BYTES || slot_count <= SCREENSHOT_POOL_MIN_KEEP {
+        return;
+    }
+    while slot_bytes > SCREENSHOT_POOL_LOW_BYTES && slot_count > SCREENSHOT_POOL_MIN_KEEP {
+        let Some(index) = shots.iter().position(|shot| shot.image.picture.uses_slot()) else {
+            break;
+        };
+        let removed = shots.remove(index);
+        slot_bytes = slot_bytes.saturating_sub(removed.attachment.snapshot.byte_length);
+        slot_count = slot_count.saturating_sub(1);
+        omitted.push(removed.image);
+    }
 }
 
 enum Slot {
@@ -111,18 +182,19 @@ impl AgentApplication {
             return Ok(Screenshots::default());
         }
         let previous = previous.map(MediaPrefix::new);
+        let active_fs_read = if takes_images {
+            active_fs_read_images(items, current, previous.as_ref())
+        } else {
+            BTreeSet::new()
+        };
         let session = turn.session_id;
         let root_message = turn.root_user_event_id;
         let turn_id = turn.turn_task_id;
         let current = current.to_vec();
-        let journal = Arc::clone(&self.execution.journal);
         self.store
-            .run_critical(
+            .read_snapshot(
                 StoreStep::run(turn.agent_run_id, "agent.context.screenshots"),
-                StoreAccess::Read,
-                move || {
-                    let journal = journal.lock()?;
-                    let db = journal.database.connection();
+                move |db| {
                     if !takes_images {
                         // The original message or receipt can say its images were visible.
                         // Resolve only metadata, with one correction per historical event.
@@ -140,7 +212,8 @@ impl AgentApplication {
                             .flat_map(|group| group.user_event_ids),
                     );
                     let candidates = candidates(db, slots, &own)?;
-                    let (selected, omitted) = project_images(candidates, previous.as_ref());
+                    let (selected, omitted) =
+                        project_images(candidates, &active_fs_read, previous.as_ref());
                     let mut screenshots = Screenshots { omitted, ..Screenshots::default() };
                     let owner = session.to_string();
                     for image in selected {
@@ -169,6 +242,7 @@ impl AgentApplication {
                             screenshots.unread.push((image.event, image.name));
                         }
                     }
+                    enforce_slot_byte_budget(&mut screenshots.shots, &mut screenshots.omitted);
                     Ok(screenshots)
                 },
             )

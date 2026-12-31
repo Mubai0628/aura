@@ -44,21 +44,42 @@ function useQuietSeconds(key: string | undefined, since?: number): number {
   return Math.max(0, Math.floor((now - start) / 1000));
 }
 
+/** Whole seconds elapsed now from `since`, ticking once per second while `active` is true. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const immediate = window.setTimeout(() => setNow(Date.now()), 0);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      window.clearTimeout(immediate);
+      window.clearInterval(timer);
+    };
+  }, [active]);
+  return now;
+}
+
 /**
  * "正文仍在生成，会持续补齐。" stayed for minutes with nothing moving — the model
  * was writing a whole file into a tool call, which nothing showed — and "让人感觉就像卡住了一样".
- * At the end of a running turn: the tool call being written, its file and how much of it has
- * arrived, growing as it streams; nothing while words are arriving; and after a pause, that the
- * model is thinking and for how long.
+ * At the end of a running turn: live retry countdown/reconnect progress; the tool call being
+ * written, its file and how much of it has arrived; nothing while words are arriving; and after a
+ * pause, that the model is thinking and for how long.
  */
 export function StepActivity({ item }: { item: AgentTurnView }) {
+  const retrying =
+    item.turn.state.state === 'running' && !isFailureSettlementPending(item.diagnostic)
+      ? item.model_retrying
+      : undefined;
   const latest = item.assistant_messages.at(-1);
   const live =
+    !retrying &&
     item.turn.state.state === 'running' &&
     latest?.partial &&
     !isFailureSettlementPending(item.diagnostic)
       ? latest
       : undefined;
+  const retryNow = useNow(Boolean(retrying));
   const inputs = live?.tool_input ?? [];
   const writing = inputs.findLast((input) => !input.complete);
   const arrived =
@@ -82,6 +103,29 @@ export function StepActivity({ item }: { item: AgentTurnView }) {
         ? Date.parse(prepared ?? live.at)
         : undefined,
   );
+  if (retrying) {
+    if (retrying.phase === 'waiting') {
+      const target = retrying.wait_until ? Date.parse(retrying.wait_until) : NaN;
+      const remaining = Number.isFinite(target)
+        ? Math.max(0, Math.ceil((target - retryNow) / 1000))
+        : 0;
+      const progress = `（第 ${retrying.attempt}/${retrying.max_attempts} 次）`;
+      return (
+        <p className="agent-step-activity" role="status">
+          {remaining > 0
+            ? `${retrying.reason}，将在 ${remaining} 秒后自动重试${progress}`
+            : `${retrying.reason}，即将自动重试${progress}`}
+        </p>
+      );
+    }
+    const since = Date.parse(retrying.since);
+    const elapsed = Number.isFinite(since) ? Math.max(0, Math.floor((retryNow - since) / 1000)) : 0;
+    return (
+      <p className="agent-step-activity" role="status">
+        正在重新连接模型服务（第 {retrying.attempt}/{retrying.max_attempts} 次）· {elapsed} 秒
+      </p>
+    );
+  }
   if (!live) return null;
   if (compacting)
     return (

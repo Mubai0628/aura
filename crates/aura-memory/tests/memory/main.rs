@@ -9,6 +9,7 @@ mod forgotten_state;
 mod history_rebuild;
 mod history_segments;
 mod isolation_and_watcher;
+mod large_vault_perf;
 mod maintenance;
 mod maintenance_candidates;
 mod maintenance_create_paths;

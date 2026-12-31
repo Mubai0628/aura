@@ -63,6 +63,7 @@ fn snapshot() -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions {
             effective_max_output_tokens: 512,
             temperature: None,
@@ -79,6 +80,8 @@ fn snapshot() -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: ContentHash::blake3(b"responses-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     }
 }
@@ -168,9 +171,8 @@ fn logical_request(
     }
 }
 
-/// The request plan the adapter really compiles, so the binding check reads the
-/// frozen list of the request the Provider answered.
-fn compiled_plan(
+/// The request plan the adapter really compiles under the current contract.
+fn compiled_current_plan(
     snapshot: &ModelExecutionSnapshot,
     tools: Vec<ToolSchemaSnapshotV1>,
 ) -> (LogicalModelRequest, ProviderRequestPlan) {
@@ -181,7 +183,7 @@ fn compiled_plan(
         context_snapshot_id: snapshot.context_snapshot_id,
         prompt_bundle_snapshot_id: snapshot.prompt_bundle_snapshot_id,
     };
-    let mut plan = OpenAiResponsesAdapter
+    let plan = OpenAiResponsesAdapter
         .compile_request(ModelRequestCompilationInput {
             request: &request,
             snapshot,
@@ -192,8 +194,22 @@ fn compiled_plan(
             session_id: None,
         })
         .expect("compile Responses request");
+    (request, plan)
+}
+
+/// The request plan rewritten to legacy v1.0 evidence (strict unknown-tool
+/// rejection and suffixed wire names) for v1.0 boundary regression cases.
+fn compiled_plan(
+    snapshot: &ModelExecutionSnapshot,
+    tools: Vec<ToolSchemaSnapshotV1>,
+) -> (LogicalModelRequest, ProviderRequestPlan) {
+    let (request, mut plan) = compiled_current_plan(snapshot, tools);
     plan.request_evidence.adapter =
         aura_model_domain::ModelAdapterIdentity::v1(snapshot.api_format);
+    for binding in &mut plan.request_evidence.tool_name_bindings {
+        binding.provider_wire_name =
+            provider_wire_tool_name(&binding.canonical_name, binding.tool_definition.tool_id);
+    }
     (request, plan)
 }
 
@@ -564,21 +580,40 @@ fn the_adapter_names_its_function_call_item_kind() {
 #[test]
 fn an_unknown_name_is_unbound_only_under_the_new_frozen_policy() {
     let snapshot = snapshot();
-    let (_, mut plan) = compiled_plan(&snapshot, vec![tool(3, "fixture.write")]);
+    let write = tool(3, "fixture.write");
+    let (_, legacy_plan) = compiled_plan(&snapshot, vec![write.clone()]);
     let output = decode_raw(&snapshot, &streamed_item_stream("_aura", &envelope_arguments()))
         .expect("stream");
     assert!(
-        derive_p07_normalized_tool_calls_v1(&snapshot, &plan.request_evidence, &output).is_err()
+        derive_p07_normalized_tool_calls_v1(&snapshot, &legacy_plan.request_evidence, &output)
+            .is_err()
     );
-    let legacy = serde_json::to_value(&plan.request_evidence).expect("legacy evidence");
+    let legacy = serde_json::to_value(&legacy_plan.request_evidence).expect("legacy evidence");
     assert_eq!(legacy["adapter"]["contract_version"], serde_json::json!({"major":1,"minor":0}));
     let reopened: aura_model_domain::ProviderRequestEvidence =
         serde_json::from_value(legacy).expect("old record");
     assert!(!reopened.allows_unknown_tool_names());
-    plan.request_evidence.adapter =
-        aura_model_domain::ModelAdapterIdentity::current(snapshot.api_format);
-    let calls = derive_p07_normalized_tool_calls_v1(&snapshot, &plan.request_evidence, &output)
-        .expect("call-local rejection");
+
+    let (_, current_plan) = compiled_current_plan(&snapshot, vec![write.clone()]);
+    assert_eq!(
+        current_plan.request_evidence.tool_name_bindings[0].provider_wire_name,
+        "fixture_write"
+    );
+    let calls =
+        derive_p07_normalized_tool_calls_v1(&snapshot, &current_plan.request_evidence, &output)
+            .expect("call-local rejection");
     assert_eq!(calls.len(), 1);
     assert!(calls[0].definition_ref.is_none());
+
+    let clean_output =
+        decode_raw(&snapshot, &streamed_item_stream("fixture_write", &envelope_arguments()))
+            .expect("clean wire name stream");
+    let bound = derive_p07_normalized_tool_calls_v1(
+        &snapshot,
+        &current_plan.request_evidence,
+        &clean_output,
+    )
+    .expect("clean v1.2 wire name binds");
+    assert_eq!(bound.len(), 1);
+    assert_eq!(bound[0].definition_ref.as_ref().expect("bound tool").tool_id, write.tool_id);
 }

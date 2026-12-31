@@ -9,6 +9,8 @@ impl AgentApplication {
         self: &Arc<Self>,
         request: AgentProfilePreviewRequest,
     ) -> anyhow::Result<AgentProfile> {
+        let permit =
+            self.installer.scheduling(None)?.ok_or_else(|| anyhow::anyhow!("installer.paused"))?;
         self.ensure_session(request.session_id).await?;
         let session = request.session_id;
         let key = format!("preview:{}", ModelStepId::new());
@@ -36,6 +38,7 @@ impl AgentApplication {
         let app = self.clone();
         let key = work.key.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             if !matches!(
                 crate::agent_supervision::CatchUnwind::new(app.run_profile_generation(work)).await,
                 Ok(Ok(()))

@@ -41,7 +41,8 @@ export function ReplyCard({
       keep
       onKeyDown={(event) => {
         // While an input method composes, Escape is its own: it drops the composition.
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229)
+          return;
         event.preventDefault();
         event.stopPropagation();
         onCancel(true);
@@ -56,9 +57,15 @@ export function ReplyCard({
           aria-label="回复"
           onChange={(event) => setReply(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+            if (
+              event.key !== 'Enter' ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              event.keyCode === 229
+            )
+              return;
             event.preventDefault();
-            onConfirm(reply);
+            if (!event.repeat) onConfirm(reply);
           }}
           placeholder="回复…"
           ref={box}

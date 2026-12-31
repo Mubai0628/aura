@@ -12,6 +12,7 @@ function fakePages() {
   const listeners: ((state: BrowserPageState) => void)[] = [];
   const shown: (BrowserAssistState | undefined)[] = [];
   const pages = {
+    setUserControl: vi.fn(),
     onState: (listener: (state: BrowserPageState) => void) => {
       listeners.push(listener);
       return () => undefined;
@@ -51,6 +52,7 @@ describe("a model's request for the user's help", () => {
     const timed = assists.wait(S, 'bcm-1', '请完成验证', 30_000);
     vi.advanceTimersByTime(30_000);
     await expect(timed).resolves.toBe('timed_out');
+    expect(pages.setUserControl).toHaveBeenCalledWith(S, 'model', true);
 
     const page = assists.wait(S, 'bcm-2', '请完成验证', 30_000);
     closed(S, 'tab-1');
@@ -61,6 +63,7 @@ describe("a model's request for the user's help", () => {
     assists.withdraw('bcm-other');
     assists.withdraw('bcm-3');
     await expect(stopped).resolves.toBe('withdrawn');
+    expect(pages.setUserControl).toHaveBeenCalledTimes(2);
     expect(assists.answer(S, 'done')).toBe(false);
   });
 

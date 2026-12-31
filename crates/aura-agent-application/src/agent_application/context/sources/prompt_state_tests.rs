@@ -193,3 +193,535 @@ fn another_turns_todo_or_an_emptied_one_out_of_sight_is_carried() {
     let current = todo(turn, 2, &["first"]);
     assert!(carries_todo(&state(&current), &[shows("memory.read", &current)]));
 }
+
+fn scan(items: &mut Vec<LogicalConversationItem>, path: &str, revision: u64, purpose: &str) {
+    let args = serde_json::json!({"path":path,"limit":100,"aura_purpose":purpose}).to_string();
+    let view = serde_json::json!({
+        "artifacts":[{"artifact_id":EventId::new()}],
+        "outcome":{"type":"succeeded","payload":{"type":"structured_json","value":{
+            "entries":[{"name":"report.md"}],"catalog_revision":revision.to_string()
+        }}}
+    });
+    lookup(items, "fs.list", args, view);
+}
+
+fn lookup(
+    items: &mut Vec<LogicalConversationItem>,
+    name: &str,
+    args: String,
+    view: serde_json::Value,
+) {
+    let reply = result(name, view.to_string(), false);
+    let LogicalConversationItem::ToolResult { tool_call_id, .. } = &reply else { unreachable!() };
+    items.push(LogicalConversationItem::Assistant {
+        source_event_id: EventId::new(),
+        content: None,
+        content_hash: None,
+        tool_calls: vec![aura_model_domain::LogicalHistoricalToolCall {
+            tool_call_id: *tool_call_id,
+            tool_id: Some(aura_domain_common::ToolId::new()),
+            canonical_name: name.into(),
+            arguments_hash: ContentHash::sha256(args.as_bytes()),
+            arguments_json: args,
+        }],
+        provider_history: None,
+    });
+    items.push(reply);
+}
+
+fn read_advice(items: &[LogicalConversationItem]) -> bool {
+    let projected = prompt_state(
+        &serde_json::json!({
+            "permission_mode":"read_only","continuation":{"trigger":"tool_batch"}
+        }),
+        items,
+    );
+    assert_eq!(projected["permission_mode"], "read_only");
+    projected["repeated_read_observation"].is_string()
+}
+
+#[test]
+fn repeated_unchanged_scans_prompt_progress_without_losing_receipts() {
+    let mut items = vec![];
+    scan(&mut items, ".", 1, "locate");
+    scan(&mut items, ".", 1, "verify");
+    assert!(!read_advice(&items), "one verification is common");
+    scan(&mut items, ".", 1, "find the same report again");
+    let original = items.clone();
+    assert!(read_advice(&items), "several scans found the very same entries");
+    assert_eq!(original, items);
+    // The latest user event may still be in the working set, outside history.
+    for trigger in ["initial", "query_answered", "compacted", "recovered"] {
+        let new = prompt_state(&serde_json::json!({"continuation":{"trigger":trigger}}), &items);
+        assert!(new["repeated_read_observation"].is_null(), "stale advice on {trigger}");
+    }
+    scan(&mut items, ".", 2, "a file appeared");
+    assert!(!read_advice(&items));
+    let mut items = original;
+    items.push(LogicalConversationItem::User {
+        source_event_id: EventId::new(),
+        content: "check again".to_owned(),
+        content_hash: ContentHash::sha256(b"check again"),
+    });
+    scan(&mut items, ".", 1, "after correction");
+    assert!(!read_advice(&items), "new user requirement");
+}
+
+#[test]
+fn similar_directories_and_changes_are_not_read_loops() {
+    let mut items = vec![];
+    for (p, rev) in [("a", 1), ("b", 1), ("c", 1), ("a", 2), ("a", 3)] {
+        scan(&mut items, p, rev, "review");
+    }
+    assert!(!read_advice(&items));
+    items.push(result("fs.patch", "{}".into(), false));
+    scan(&mut items, "a", 3, "verify");
+    scan(&mut items, "a", 3, "control");
+    assert!(!read_advice(&items));
+    scan(&mut items, "a", 3, "failure");
+    if let Some(LogicalConversationItem::ToolResult { is_error, .. }) = items.last_mut() {
+        *is_error = true;
+    }
+    assert!(!read_advice(&items));
+}
+
+#[test]
+fn repeated_file_reads_use_the_result_and_never_count_a_cleared_body_or_one_parallel_batch() {
+    let mut items = vec![];
+    for purpose in ["locate", "verify", "once more"] {
+        scan(&mut items, "report.md", 1, purpose);
+    }
+    for item in &mut items {
+        match item {
+            LogicalConversationItem::Assistant { tool_calls, .. } => {
+                tool_calls[0].canonical_name = "fs.read".into();
+            }
+            LogicalConversationItem::ToolResult { tool_name, content, content_hash, .. } => {
+                *tool_name = "fs.read".into();
+                *content = "a verified read".into();
+                *content_hash = ContentHash::sha256(content.as_bytes());
+            }
+            _ => unreachable!(),
+        }
+    }
+    assert!(read_advice(&items));
+    let mut parallel = items.clone();
+    let mut batch = Vec::new();
+    parallel.retain(|item| {
+        if let LogicalConversationItem::Assistant { tool_calls, .. } = item {
+            batch.extend(tool_calls.iter().cloned());
+            false
+        } else {
+            true
+        }
+    });
+    parallel.insert(
+        0,
+        LogicalConversationItem::Assistant {
+            source_event_id: EventId::new(),
+            content: None,
+            content_hash: None,
+            tool_calls: batch,
+            provider_history: None,
+        },
+    );
+    assert!(!read_advice(&parallel));
+    if let Some(LogicalConversationItem::ToolResult {
+        tool_call_id, content, content_hash, ..
+    }) = items.last_mut()
+    {
+        *content =
+            aura_context_runtime::cleared_tool_result("fs.read", content.len(), *tool_call_id);
+        *content_hash = ContentHash::sha256(content.as_bytes());
+    }
+    assert!(!read_advice(&items));
+}
+
+fn memory_check(items: &mut Vec<LogicalConversationItem>, search: Option<&str>, version: u8) {
+    let note = serde_json::json!({
+        "reference":"n2","path":"rules/note.md","hash":format!("{version:064x}")
+    });
+    let (name, args, value) = if let Some(term) = search {
+        (
+            "memory.search",
+            serde_json::json!({"queries":[{"fields":["body"],"query":term}],"scope":"project"}),
+            serde_json::json!({"results":[{"hits":[note],"incomplete":false,"more":false}]}),
+        )
+    } else {
+        ("memory.read", serde_json::json!({"target":{"reference":"n2"}}), note)
+    };
+    let view = serde_json::json!({
+        "outcome":{"type":"succeeded","payload":{"type":"structured_json","value":value}}
+    });
+    lookup(items, name, args.to_string(), view);
+}
+
+#[test]
+fn repeated_searches_rediscover_an_already_read_memory_revision() {
+    let mut items = vec![];
+    memory_check(&mut items, None, 4);
+    memory_check(&mut items, Some("first query"), 4);
+    assert!(!read_advice(&items));
+    memory_check(&mut items, Some("second wording"), 4);
+    let original = items.clone();
+    assert!(read_advice(&items), "a known note was returned again on two later steps");
+    let view = prompt_state(&serde_json::json!({"continuation":{"trigger":"tool_batch"}}), &items);
+    let advice = view["repeated_read_observation"].as_str().expect("repeat observation");
+    assert!(advice.contains("memory") && !advice.contains("rules/note.md"));
+    assert_eq!(items, original);
+    items.push(result("memory.update", "{}".into(), false));
+    memory_check(&mut items, Some("new information"), 4);
+    assert!(!read_advice(&items));
+}
+
+#[test]
+fn repeated_searches_require_a_read_and_separate_successful_steps_on_the_same_revision() {
+    let mut items = vec![];
+    for term in ["first", "second", "third"] {
+        memory_check(&mut items, Some(term), 4);
+    }
+    assert!(!read_advice(&items), "discovery alone is not a verified read");
+    let mut items = vec![];
+    memory_check(&mut items, None, 4);
+    memory_check(&mut items, Some("first"), 4);
+    let mut changed = items.clone();
+    memory_check(&mut changed, Some("revision change"), 5);
+    assert!(!read_advice(&changed));
+    memory_check(&mut items, Some("second"), 4);
+    let mut failed = items.clone();
+    if let Some(LogicalConversationItem::ToolResult { is_error, .. }) = failed.last_mut() {
+        *is_error = true;
+    }
+    assert!(!read_advice(&failed));
+    let LogicalConversationItem::Assistant { tool_calls: second, .. } = items.remove(4) else {
+        unreachable!()
+    };
+    let LogicalConversationItem::Assistant { tool_calls, .. } = &mut items[2] else {
+        unreachable!()
+    };
+    tool_calls.extend(second);
+    assert!(!read_advice(&items), "parallel checks in one step are not repeated steps");
+}
+
+#[test]
+fn multi_query_or_truncated_results_do_not_trigger_repeated_note_advice() {
+    for mode in ["batch", "partial", "more"] {
+        let mut items = Vec::new();
+        memory_check(&mut items, None, 4);
+        for term in ["probe", "second check"] {
+            memory_check(&mut items, Some(term), 4);
+            let Some(LogicalConversationItem::ToolResult { content, content_hash, .. }) =
+                items.last_mut()
+            else {
+                unreachable!()
+            };
+            let mut view: serde_json::Value =
+                serde_json::from_str(content).expect("parse model-visible tool result");
+            let groups = &mut view["outcome"]["payload"]["value"]["results"];
+            match mode {
+                "batch" => groups
+                    .as_array_mut()
+                    .expect("search result groups")
+                    .push(serde_json::json!({"hits":[],"more":false,"incomplete":false})),
+                "partial" => groups[0]["incomplete"] = true.into(),
+                _ => groups[0]["more"] = true.into(),
+            }
+            *content = view.to_string();
+            *content_hash = ContentHash::sha256(content.as_bytes());
+        }
+        assert!(!read_advice(&items), "{mode}");
+    }
+}
+
+fn lineage_fixture(
+    index: usize,
+    state: &str,
+    updated_at: &str,
+    preview: &str,
+) -> serde_json::Value {
+    let root_id = format!("evt_root_{index:02}");
+    serde_json::json!({
+        "lineage_id": format!("lin_{index:02}"),
+        "session_id": "ses_test",
+        "state": state,
+        "revision": (index + 1).to_string(),
+        "root_user_event_id": root_id,
+        "created_at": "2026-12-20T00:00:00Z",
+        "updated_at": updated_at,
+        "completed_at": null,
+        "created_by_turn_task_id": format!("trn_{index:02}"),
+        "last_active_turn_task_id": format!("trn_{index:02}"),
+        "derived_from_lineage_id": null,
+        "completion_gate": {"gate": "unreviewed"},
+        "completion_policy": {"policy": "best_effort_balanced"},
+        "source_recheck": {
+            "compacted": false,
+            "crossed_turn": false,
+            "resumed": false,
+            "source_not_in_context": false,
+            "used_child_agent": false,
+            "used_query": false,
+            "used_steer": false
+        },
+        "relations": [{
+            "relation_id": format!("lrl_{index:02}"),
+            "kind": "root",
+            "earlier_user_event_id": null,
+            "later_user_event_id": root_id,
+            "earlier_excerpt": null,
+            "later_excerpt": null,
+            "created_by_turn_task_id": format!("trn_{index:02}"),
+            "created_at": updated_at
+        }],
+        "sources": [{
+            "user_event_id": root_id,
+            "source_sequence": 1,
+            "content_hash": {"algorithm": "blake3", "hex": "00"},
+            "immutable_preview": preview,
+            "related_ranges": [],
+            "membership": {"membership": "active"},
+            "attached_by_turn_task_id": format!("trn_{index:02}"),
+            "attached_at": updated_at
+        }]
+    })
+}
+
+#[test]
+fn active_task_chain_stays_complete_while_unrelated_background_uses_metadata_handles() {
+    let long_preview =
+        "制作第十九期英文闲聊影子跟读视频，包含中文与 Emoji 🚀 及换行。\n".repeat(45);
+    assert!(long_preview.len() > 2_300);
+    let mut lineages = Vec::new();
+    let mut open_lineages = Vec::new();
+    for i in 0..10 {
+        let updated = format!("2026-12-21T00:{i:02}:00Z");
+        lineages.push(lineage_fixture(i, "interrupted_resumable", &updated, &long_preview));
+        open_lineages.push(format!("lin_{i:02}"));
+    }
+    let mut parent =
+        lineage_fixture(10, "interrupted_resumable", "2026-12-22T01:00:00Z", "前序父任务原文。");
+    parent["lineage_id"] = serde_json::json!("lin_parent");
+    open_lineages.push("lin_parent".to_owned());
+    lineages.push(parent);
+
+    let mut active =
+        lineage_fixture(11, "active", "2026-12-28T02:22:20Z", "当前活跃任务完整原文保留，不截断。");
+    active["lineage_id"] = serde_json::json!("lin_active");
+    active["derived_from_lineage_id"] = serde_json::json!("lin_parent");
+    open_lineages.push("lin_active".to_owned());
+    lineages.push(active);
+
+    let state = serde_json::json!({
+        "turn": {"turn_task_id": "trn_11", "lineage_id": "lin_active", "revision": "1"},
+        "session": {"active_lineage": "lin_active", "open_lineages": open_lineages},
+        "lineages": lineages,
+        "permission_mode": "full_access"
+    });
+    let before_bytes = serde_json::to_string(&state).expect("original").len();
+    assert!(before_bytes > 25_000, "fixture should mirror multi-KB bloat: {before_bytes}");
+
+    let projected = prompt_state(&state, &[]);
+    assert!(projected["session"].get("open_lineages").is_none());
+    assert_eq!(projected["session"]["active_lineage"], "lin_active");
+    assert_eq!(projected["omitted_background_lineages"], 2);
+
+    let active_chain = projected["lineages"].as_array().expect("lineages array");
+    assert_eq!(active_chain.len(), 2);
+    assert_eq!(active_chain[0], state["lineages"][10], "linked parent must stay verbatim");
+    assert_eq!(active_chain[1], state["lineages"][11], "active lineage must stay verbatim");
+
+    let bg = projected["background_lineages"].as_array().expect("background handles");
+    assert_eq!(bg.len(), 8);
+    assert_eq!(
+        bg.iter().map(|l| l["lineage_id"].as_str().expect("lineage_id")).collect::<Vec<_>>(),
+        vec!["lin_02", "lin_03", "lin_04", "lin_05", "lin_06", "lin_07", "lin_08", "lin_09"]
+    );
+    for handle in bg {
+        assert_eq!(handle["state"], "interrupted_resumable");
+        assert_eq!(handle["source_count"], 1);
+        assert!(handle.get("root_user_event_id").is_some());
+        assert!(handle.get("revision").is_some());
+        assert!(handle.get("updated_at").is_some());
+        assert!(handle.get("root_preview").is_none());
+        assert!(handle.get("sources").is_none());
+        assert!(handle.get("relations").is_none());
+        assert!(handle.get("immutable_preview").is_none());
+    }
+    assert_eq!(
+        state["session"]["open_lineages"].as_array().expect("original").len(),
+        12,
+        "original state must remain unmodified"
+    );
+}
+
+#[test]
+fn no_unrelated_background_lineages_omits_background_fields() {
+    let state = serde_json::json!({
+        "turn": {"turn_task_id": "trn_00", "lineage_id": "lin_00", "revision": "1"},
+        "session": {"active_lineage": "lin_00", "open_lineages": ["lin_00"]},
+        "lineages": [
+            lineage_fixture(0, "active", "2026-12-28T01:00:00Z", "single active task")
+        ]
+    });
+    let projected = prompt_state(&state, &[]);
+    assert_eq!(projected["lineages"].as_array().expect("lineages").len(), 1);
+    assert!(projected.get("background_lineages").is_none());
+    assert!(projected.get("omitted_background_lineages").is_none());
+}
+
+#[test]
+fn few_background_lineages_keep_all_handles_deterministically_without_omitted_count() {
+    let state = serde_json::json!({
+        "turn": {"turn_task_id": "trn_02", "lineage_id": "lin_02", "revision": "1"},
+        "session": {"active_lineage": "lin_02", "open_lineages": ["lin_00", "lin_01", "lin_02"]},
+        "lineages": [
+            lineage_fixture(0, "interrupted_resumable", "2026-12-27T01:00:00Z", "short one"),
+            lineage_fixture(1, "suspended_by_topic_switch", "2026-12-27T02:00:00Z", "short two"),
+            lineage_fixture(2, "active", "2026-12-27T03:00:00Z", "active task")
+        ]
+    });
+    let first = prompt_state(&state, &[]);
+    let second = prompt_state(&state, &[]);
+    assert_eq!(first, second);
+    assert!(first.get("omitted_background_lineages").is_none());
+    let active = first["lineages"].as_array().expect("lineages");
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0], state["lineages"][2]);
+    let bg = first["background_lineages"].as_array().expect("background");
+    assert_eq!(bg.len(), 2);
+    assert_eq!(bg[0]["lineage_id"], "lin_00");
+    assert_eq!(bg[1]["lineage_id"], "lin_01");
+    assert!(bg[0].get("root_preview").is_none());
+    assert!(bg[1].get("root_preview").is_none());
+}
+
+#[test]
+fn task_brief_fields_pass_through_verbatim_and_stay_absent_when_unset() {
+    let empty_state = serde_json::json!({
+        "turn": {"turn_task_id": "trn_00", "lineage_id": "lin_00", "revision": "1"},
+        "session": {"active_lineage": "lin_00", "open_lineages": ["lin_00"]},
+        "lineages": [lineage_fixture(0, "active", "2026-12-28T01:00:00Z", "simple q")]
+    });
+    let projected_empty = prompt_state(&empty_state, &[]);
+    assert!(projected_empty.get("active_task_brief").is_none());
+    assert!(projected_empty.get("last_archived_task_brief").is_none());
+
+    let active_brief = serde_json::json!({
+        "brief_id": "tbr_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "revision": "2",
+        "title": "EP19",
+        "goal": "Complete phases 1 through 4 without regression",
+        "constraints": ["UTF-8", "Zero regression"],
+        "milestones": [{"id": "m1", "title": "Phase 1", "status": "completed"}],
+        "linked_user_event_ids": ["evt_01"]
+    });
+    let archived_ptr = serde_json::json!({
+        "brief_id": "tbr_01ARZ3NDEKTSV4RRFFQ69G5FAW",
+        "title": "EP18",
+        "archived_at": "2026-12-27T12:00:00Z"
+    });
+    let mut with_brief = empty_state.clone();
+    with_brief["active_task_brief"] = active_brief.clone();
+    with_brief["last_archived_task_brief"] = archived_ptr.clone();
+    let projected = prompt_state(&with_brief, &[]);
+    assert_eq!(projected["active_task_brief"], active_brief);
+    assert_eq!(projected["last_archived_task_brief"], archived_ptr);
+}
+
+#[test]
+fn result_todo_accepts_sync_note_so_prompt_state_does_not_duplicate_todo() {
+    let turn = TurnTaskId::new();
+    let current = todo(turn, 2, &["first", "second"]);
+    let mutation = aura_agent_domain::TodoMutationResult::from_state(current.clone());
+    assert!(mutation.sync_note.is_some());
+    let outcome = ModelVisibleToolResultOutcomeV1::Succeeded {
+        payload: ModelVisibleToolSuccessPayloadV1::StructuredJson {
+            value: serde_json::to_value(mutation).expect("mutation json"),
+        },
+    };
+    let view = serde_json::json!({"outcome": outcome, "side_effect_state": "committed"});
+    let conversation = [result("todo.replace", view.to_string(), false)];
+    assert!(!carries_todo(&state(&current), &conversation));
+}
+
+#[test]
+fn todo_progress_observation_flags_stuck_pending_list_and_stale_updates() {
+    let turn = TurnTaskId::new();
+    let mut stuck = todo(turn, 2, &["first", "second"]);
+    stuck.items[0].status = TodoStatus::Completed;
+    let stuck_state = serde_json::json!({
+        "turn": {"revision": "3"},
+        "todo": stuck,
+        "continuation": {"trigger": "tool_batch"},
+        "permission_mode": "workspace_read_write"
+    });
+    let mut items = vec![];
+    scan(&mut items, "a", 1, "work step 1");
+    let projected = prompt_state(&stuck_state, &items);
+    let obs = projected["todo_progress_observation"].as_str().expect("todo observation");
+    assert!(obs.contains("current todo revision is \"2\""), "{obs}");
+
+    for trigger in ["initial", "query_answered", "compacted", "recovered"] {
+        let non_batch = serde_json::json!({
+            "todo": stuck,
+            "continuation": {"trigger": trigger},
+        });
+        assert!(prompt_state(&non_batch, &items).get("todo_progress_observation").is_none());
+    }
+
+    let mut active = stuck.clone();
+    active.items[1].status = TodoStatus::InProgress;
+    let active_state = serde_json::json!({
+        "todo": active,
+        "continuation": {"trigger": "tool_batch"},
+    });
+    assert!(prompt_state(&active_state, &items).get("todo_progress_observation").is_none());
+
+    // After 5 work steps without touching todo, flag stale TODO even when one item is in_progress.
+    let mut many = vec![];
+    for i in 0..5 {
+        scan(&mut many, &format!("f{i}"), i + 1, "work");
+    }
+    let stale_obs = prompt_state(&active_state, &many)["todo_progress_observation"]
+        .as_str()
+        .expect("stale todo observation")
+        .to_owned();
+    assert!(stale_obs.contains("current todo revision is \"2\""), "{stale_obs}");
+
+    // A successful todo.update resets the step counter.
+    let sync_reply = shows("todo.update", &active);
+    let LogicalConversationItem::ToolResult { tool_call_id, .. } = &sync_reply else {
+        unreachable!()
+    };
+    many.push(LogicalConversationItem::Assistant {
+        source_event_id: EventId::new(),
+        content: None,
+        content_hash: None,
+        tool_calls: vec![aura_model_domain::LogicalHistoricalToolCall {
+            tool_call_id: *tool_call_id,
+            tool_id: Some(aura_domain_common::ToolId::new()),
+            canonical_name: "todo.update".into(),
+            arguments_hash: ContentHash::sha256(b"{}"),
+            arguments_json: "{}".into(),
+        }],
+        provider_history: None,
+    });
+    many.push(sync_reply);
+    assert!(prompt_state(&active_state, &many).get("todo_progress_observation").is_none());
+}
+
+#[test]
+fn related_source_strips_stale_interrupted_todo_revision_on_resume() {
+    let input = serde_json::json!({
+        "turn": {"revision": "2"},
+        "related_source": {
+            "request": {"kind": "recover"},
+            "turn": {"revision": "3"},
+            "todo": {"revision": "3", "items": []}
+        }
+    });
+    let projected = prompt_state(&input, &[]);
+    assert!(projected["related_source"].get("todo").is_none());
+    assert_eq!(projected["related_source"]["request"]["kind"], "recover");
+    assert_eq!(projected["related_source"]["turn"]["revision"], "3");
+}

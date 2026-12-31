@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { PersonalInstructionsView } from '@aura/contracts/generated';
 import { PersonalInstructionsSettings } from './PersonalInstructionsSettings';
+import { prefetchPersonalInstructions } from './instructions-cache';
 
 const hash = { algorithm: 'blake3', hex: 'a1'.repeat(32) } as const;
 const previous = { algorithm: 'blake3', hex: 'bc'.repeat(32) } as const;
@@ -89,4 +90,82 @@ test('reloading over an edit that was not saved is asked first', async () => {
   await user.click(screen.getByRole('button', { name: '放弃并重新载入' }));
   expect(await screen.findByDisplayValue(first.content!)).toBeTruthy();
   expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+test('remounting with the same memory bridge shows cached instructions synchronously and refreshes external edits', async () => {
+  const updated: PersonalInstructionsView = {
+    ...first,
+    content: 'Updated on disk.',
+    hash: previous,
+    previous_hash: hash,
+  };
+  let resolveSecond!: (value: { ok: true; value: PersonalInstructionsView }) => void;
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, value: first })
+    .mockImplementationOnce(
+      () =>
+        new Promise<{ ok: true; value: PersonalInstructionsView }>((resolve) => {
+          resolveSecond = resolve;
+        }),
+    );
+  vi.stubGlobal('aura', { v1: { memory: { invoke } } });
+  const firstMount = render(<PersonalInstructionsSettings coreReady />);
+  await screen.findByDisplayValue(first.content!);
+  firstMount.unmount();
+
+  render(<PersonalInstructionsSettings coreReady />);
+  const cachedEditor = screen.getByRole('textbox') as HTMLTextAreaElement;
+  expect(cachedEditor.value).toBe(first.content);
+  expect(cachedEditor.disabled).toBe(false);
+
+  resolveSecond({ ok: true, value: updated });
+  expect(await screen.findByDisplayValue(updated.content!)).toBeTruthy();
+});
+
+test('prefetchPersonalInstructions populates the editor synchronously on first mount', async () => {
+  const invoke = vi.fn().mockResolvedValue({ ok: true, value: first });
+  vi.stubGlobal('aura', { v1: { memory: { invoke } } });
+  prefetchPersonalInstructions();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  render(<PersonalInstructionsSettings coreReady />);
+  const editor = screen.getByRole('textbox') as HTMLTextAreaElement;
+  expect(editor.value).toBe(first.content);
+  expect(editor.disabled).toBe(false);
+});
+
+test('typing into a cached editor before a slow background refresh resolves keeps the draft', async () => {
+  const updated: PersonalInstructionsView = {
+    ...first,
+    content: 'Remote edit that arrived later.',
+    hash: previous,
+    previous_hash: hash,
+  };
+  let resolveSecond!: (value: { ok: true; value: PersonalInstructionsView }) => void;
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: true, value: first })
+    .mockImplementationOnce(
+      () =>
+        new Promise<{ ok: true; value: PersonalInstructionsView }>((resolve) => {
+          resolveSecond = resolve;
+        }),
+    );
+  vi.stubGlobal('aura', { v1: { memory: { invoke } } });
+  const user = userEvent.setup();
+  const firstMount = render(<PersonalInstructionsSettings coreReady />);
+  await screen.findByDisplayValue(first.content!);
+  firstMount.unmount();
+
+  render(<PersonalInstructionsSettings coreReady />);
+  const editor = screen.getByRole('textbox') as HTMLTextAreaElement;
+  await user.type(editor, ' Local edit.');
+  resolveSecond({ ok: true, value: updated });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
+    `${first.content} Local edit.`,
+  );
 });

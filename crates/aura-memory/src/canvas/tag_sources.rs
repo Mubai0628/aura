@@ -45,6 +45,22 @@ impl TagSources {
         self.update(|stored| Ok(stored.users.get(&id.to_string()).cloned().unwrap_or_default()))
     }
 
+    pub fn feed_digest(&self, write: &mut impl FnMut(&[u8])) -> MemoryResult<()> {
+        self.update(|stored| {
+            write(&(stored.users.len() as u64).to_le_bytes());
+            for (id, tags) in &stored.users {
+                write(&(id.len() as u64).to_le_bytes());
+                write(id.as_bytes());
+                write(&(tags.len() as u64).to_le_bytes());
+                for tag in tags {
+                    write(&(tag.len() as u64).to_le_bytes());
+                    write(tag.as_bytes());
+                }
+            }
+            Ok(())
+        })
+    }
+
     pub fn observe<'a>(
         &self,
         index: &MemoryIndex,

@@ -19,18 +19,32 @@ pub fn state_before_conversation(snapshot: &ModelExecutionSnapshot) -> bool {
     profile_rules(snapshot).state_before_conversation
 }
 
-/// A state entry may be inserted between complete exchanges on the Responses routes that
-/// already lead with a developer message. Archived history has different item boundaries.
+/// Whether the request's host requires Chat thinking to be sent back as `reasoning_content` even
+/// when its stream reports thinking in an alternate scalar field such as `delta.reasoning`.
+#[must_use]
+pub fn reasoning_replay_required(snapshot: &ModelExecutionSnapshot) -> bool {
+    profile_rules(snapshot).reasoning_replay_required
+}
+
+/// All protocols carry the single latest task state at the conversation tail rather than
+/// embedding initial state into leading instructions.
+#[must_use]
+pub fn inline_file_checkpoint(
+    _snapshot: &ModelExecutionSnapshot,
+    _tools: &aura_tool_contract::ToolSchemaSetSnapshotV1,
+) -> bool {
+    false
+}
+
+/// All protocols carry a single latest task state at the conversation tail, so no route
+/// duplicates task-state snapshots inside conversation history.
 #[must_use]
 pub fn supports_task_state_replay(
-    snapshot: &ModelExecutionSnapshot,
-    envelope: &aura_model_domain::CompiledInstructionEnvelope,
-    tools: &aura_tool_contract::ToolSchemaSetSnapshotV1,
+    _snapshot: &ModelExecutionSnapshot,
+    _envelope: &aura_model_domain::CompiledInstructionEnvelope,
+    _tools: &aura_tool_contract::ToolSchemaSetSnapshotV1,
 ) -> bool {
-    snapshot.api_format == aura_model_domain::ModelApiFormat::OpenAiResponses
-        && envelope.serializer_version == CHECKPOINT_INSTRUCTION_SERIALIZER_VERSION
-        && state_before_conversation(snapshot)
-        && !crate::uses_deepseek_history_archive(snapshot, envelope, tools)
+    false
 }
 
 /// Whether the request's profile marks cache breakpoints in the body.
@@ -95,18 +109,6 @@ pub struct InstructionLayout {
     pub current: String,
     pub background: Option<String>,
     pub checkpoint: bool,
-}
-
-impl InstructionLayout {
-    /// The leading instruction for protocols that place state next to the fixed rules.
-    #[must_use]
-    pub fn including_checkpoint(&self) -> String {
-        if self.checkpoint {
-            format!("{}\n{}", self.stable, self.current)
-        } else {
-            self.stable.clone()
-        }
-    }
 }
 
 #[must_use]

@@ -9,7 +9,7 @@
       "path": "aura-contracts.schema.json",
       "content_hash": {
         "algorithm": "blake3",
-        "hex": "32188825e8838360aeadf1238306840e35b261e12ebdbc8e2561c232056615d9"
+        "hex": "b3ca2e01f0e6caa1d2a73b12cc1116b768722fc6f97595e80018d3aacbfceee1"
       }
     },
     {
@@ -17,7 +17,7 @@
       "path": "tool-error-catalog.v1.schema.json",
       "content_hash": {
         "algorithm": "blake3",
-        "hex": "d3e22ab78c2f5d160458ac16aec6c5fdbcc0b33ff9bd3282c12f3d8e2f480aca"
+        "hex": "e0fe461d7f88ebcf77de8bdccaf1fdc535e7c8c3439372148c0196eeddae214a"
       }
     },
     {

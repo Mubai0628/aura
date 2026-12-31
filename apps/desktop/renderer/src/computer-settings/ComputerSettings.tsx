@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ComputerControlSettings as Settings,
   ComputerControlSettingsSnapshot,
@@ -46,6 +46,7 @@ export function ComputerSettings({ coreReady }: { coreReady: boolean }) {
   const [snapshot, setSnapshot] = useState<ComputerControlSettingsSnapshot>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   // 指定 chosen before any model is ticked: nothing changes until one is.
   const [naming, setNaming] = useState(false);
   const models = useDraftModelChoices();
@@ -85,7 +86,14 @@ export function ComputerSettings({ coreReady }: { coreReady: boolean }) {
   const ready = snapshot?.revision != null && !saving;
   const save = async (change: Partial<Settings>): Promise<boolean> => {
     const api = computerControl();
-    if (api === undefined || settings === undefined || snapshot?.revision == null) return false;
+    if (
+      savingRef.current ||
+      api === undefined ||
+      settings === undefined ||
+      snapshot?.revision == null
+    )
+      return false;
+    savingRef.current = true;
     setSaving(true);
     try {
       const result = await api.updateSettings({
@@ -107,6 +115,7 @@ export function ComputerSettings({ coreReady }: { coreReady: boolean }) {
       setError(NOT_SAVED);
       return false;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

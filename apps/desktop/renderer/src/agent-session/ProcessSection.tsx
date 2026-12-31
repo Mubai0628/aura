@@ -64,45 +64,47 @@ export function ProcessSection({
           <span className="agent-process-label">{sectionLabel(parts, calls)}</span>
           {count > 1 ? <span className="agent-process-count">{count} 次工具调用</span> : null}
         </button>
-        <ol className="agent-steps" id={id} hidden={!open}>
-          {parts.map((part) => (
-            <li
-              key={part.key}
-              className="agent-process-step"
-              data-step-id={part.message.model_step_id}
-            >
-              {part.kind === 'reasoning' ? (
-                <ReasoningTrace
-                  sessionId={item.turn.session_id}
-                  modelStepId={part.message.model_step_id}
-                  preview={part.message.reasoning}
-                  totalBytes={part.message.reasoning_total_bytes}
-                  partial={part.message.partial}
-                  generating={part.message.partial && !terminal}
-                  bodyId={part.message.stream_body_id ?? null}
-                  sealedRevision={part.message.sealed_revision}
-                />
-              ) : (
-                groupConsecutiveToolCalls(
-                  part.callIds.map((callId) => ({ callId, entry: calls.get(callId) })),
-                ).map((group) =>
-                  isGroupedRun(group) ? (
-                    <ToolCallRun key={group.key} group={group} calls={calls} />
-                  ) : (
-                    group.callIds.map((callId) => (
-                      <ToolActivity
-                        key={callId}
-                        callId={callId}
-                        entry={calls.get(callId)}
-                        ended={terminal}
-                      />
-                    ))
-                  ),
-                )
-              )}
-            </li>
-          ))}
-        </ol>
+        {open ? (
+          <ol className="agent-steps" id={id}>
+            {parts.map((part) => (
+              <li
+                key={part.key}
+                className="agent-process-step"
+                data-step-id={part.message.model_step_id}
+              >
+                {part.kind === 'reasoning' ? (
+                  <ReasoningTrace
+                    sessionId={item.turn.session_id}
+                    modelStepId={part.message.model_step_id}
+                    preview={part.message.reasoning}
+                    totalBytes={part.message.reasoning_total_bytes}
+                    partial={part.message.partial}
+                    generating={part.message.partial && !terminal}
+                    bodyId={part.message.stream_body_id ?? null}
+                    sealedRevision={part.message.sealed_revision}
+                  />
+                ) : (
+                  groupConsecutiveToolCalls(
+                    part.callIds.map((callId) => ({ callId, entry: calls.get(callId) })),
+                  ).map((group) =>
+                    isGroupedRun(group) ? (
+                      <ToolCallRun key={group.key} group={group} calls={calls} />
+                    ) : (
+                      group.callIds.map((callId) => (
+                        <ToolActivity
+                          key={callId}
+                          callId={callId}
+                          entry={calls.get(callId)}
+                          ended={terminal}
+                        />
+                      ))
+                    ),
+                  )
+                )}
+              </li>
+            ))}
+          </ol>
+        ) : null}
       </section>
     </ActivitySession.Provider>
   );

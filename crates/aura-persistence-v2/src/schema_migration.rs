@@ -241,6 +241,7 @@ fn expected_module_digests() -> std::collections::BTreeMap<&'static str, String>
 fn planned_predecessor(owner: &str, digest: &str) -> StoreResult<PlannedMigration> {
     let (predecessors, current_sql) = match owner {
         "agent" => (AGENT_PREDECESSORS, include_str!("agent.sql")),
+        "context" => (CONTEXT_PREDECESSORS, include_str!("context.sql")),
         "execution" => (EXECUTION_PREDECESSORS, include_str!("execution.sql")),
         "model" => (MODEL_PREDECESSORS, include_str!("model.sql")),
         "security" => (SECURITY_PREDECESSORS, include_str!("security.sql")),
@@ -295,6 +296,8 @@ const AGENT_PREDECESSORS: &[&str] = &[
 /// deleting an artifact checks every row that may point at it, and without them read whole
 /// tables that grow with every tool call. The core tables they cover have no migration path of
 /// their own, so this module, which writes the operation links and execution receipts, adds them.
+const CONTEXT_PREDECESSORS: &[&str] = &["\nCREATE INDEX context_snapshots_session"];
+
 const EXECUTION_PREDECESSORS: &[&str] = &["\nCREATE INDEX execution_results_by_receipt"];
 
 const MODEL_PREDECESSORS: &[&str] = &["\nCREATE TABLE model_evidence_frames"];
@@ -311,6 +314,7 @@ const SECURITY_PREDECESSORS: &[&str] = &["\nCREATE TABLE native_session_consents
 /// Hook records, package content without installed settings or credential bindings, no package
 /// tables, and the schema before Agent terminals.
 const TOOL_PREDECESSORS: &[&str] = &[
+    "\nCREATE INDEX tool_batches_session",
     "\nCREATE INDEX terminal_output_segments_by_artifact",
     "\nCREATE TABLE mcp_secrets",
     "\nCREATE TABLE mcp_catalogs",

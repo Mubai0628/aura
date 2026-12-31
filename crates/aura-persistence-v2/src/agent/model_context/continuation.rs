@@ -58,13 +58,24 @@ pub(super) fn read(
     };
     let data = match snapshot.api_format {
         ModelApiFormat::OpenAiChatCompletions => {
-            // Only thinking that came as `reasoning_content` goes back in that field: the decoder
-            // names any other field it read in the block's reference, and a service that sent
-            // thinking under another name may refuse `reasoning_content` in its history.
+            // Only thinking that came as `reasoning_content` goes back in that field on generic
+            // hosts; hosts whose profile requires reasoning replay (e.g. gateways that stream
+            // scalar thinking in `delta.reasoning` while expecting `reasoning_content` back) also
+            // replay recorded scalar thinking blocks.
+            let replay_scalar = url::Url::parse(&snapshot.resolved_request_url).is_ok_and(|url| {
+                aura_provider_profile::request_rules(&url, snapshot.api_format)
+                    .reasoning_replay_required
+            });
             let reasoning = output
                 .reasoning_blocks
                 .iter()
-                .filter(|b| b.provider_reference.as_ref().is_none_or(|r| r.block_id.is_none()))
+                .filter(|b| {
+                    b.provider_reference.as_ref().is_none_or(|r| match r.block_id.as_deref() {
+                        None => true,
+                        Some("reasoning" | "reasoning_text") => replay_scalar,
+                        Some(_) => false,
+                    })
+                })
                 .map(|b| b.text.as_str())
                 .collect::<String>();
             let signatures: BTreeMap<String, String> = payload

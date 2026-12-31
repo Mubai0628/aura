@@ -22,6 +22,7 @@ pub(crate) struct ChatDecoder {
     pub(super) tool_calls: BTreeMap<u32, PendingChatToolCall>,
     pub(super) provider_tool_ids: BTreeSet<ProviderToolCallId>,
     pub(super) refusal_seen: bool,
+    pub(super) reasoning_replay_required: bool,
     response_started: bool,
     /// The first finish reason. Some services name one again in a later chunk, usually the one
     /// with the usage; it does not end the response a second time.
@@ -46,6 +47,7 @@ impl ChatDecoder {
             tool_calls: BTreeMap::new(),
             provider_tool_ids: BTreeSet::new(),
             refusal_seen: false,
+            reasoning_replay_required: aura_model_transport::reasoning_replay_required(snapshot),
             response_started: false,
             finish_reason: None,
         }

@@ -80,6 +80,33 @@ impl MemoryIndex {
         self.rank_current(request, terms, cap, None)
     }
 
+    /// A single best-effort local expansion on a recall reader. No second busy wait, and
+    /// abort common-term scans while SQLite is still ranking. Never expose a partial result.
+    pub fn optional_recall_candidates(
+        &self,
+        request: &MemorySearch,
+        terms: &QueryTerms,
+        cap: usize,
+        deadline: std::time::Instant,
+    ) -> StoreResult<Option<Vec<RankedCandidate>>> {
+        let expired = move || std::time::Instant::now() >= deadline;
+        if expired() {
+            return Ok(None);
+        }
+        self.connection.progress_handler(512, Some(expired))?;
+        let result = super::cache::optional_read(|| self.ranked_candidates(request, terms, cap));
+        self.connection.progress_handler(0, None::<fn() -> bool>)?;
+        match result {
+            Err(Error::Sqlite(error))
+                if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted)
+                    && expired() =>
+            {
+                Ok(None)
+            }
+            other => other.map(|rows| (!expired()).then_some(rows)),
+        }
+    }
+
     fn rank_current(
         &self,
         request: &MemorySearch,
@@ -136,7 +163,13 @@ impl MemoryIndex {
         Ok(metadata.map(|json| serde_json::from_str(&json)).transpose()?)
     }
 
-    pub fn candidate_aliases(&self, path: &str, terms: &QueryTerms) -> StoreResult<Vec<String>> {
+    pub fn candidate_aliases(
+        &self,
+        path: &str,
+        terms: &QueryTerms,
+        mentioned_in: Option<&str>,
+    ) -> StoreResult<Vec<String>> {
+        let source = mentioned_in.map(crate::retrieval::lower);
         let mut statement = self.connection.prepare(
             "SELECT name_norm,name FROM memory_aliases WHERE relative_path=?1 ORDER BY name,name_norm",
         )?;
@@ -145,6 +178,11 @@ impl MemoryIndex {
         while let Some(row) = rows.next()? {
             let seed: String = row.get(0)?;
             let alias: String = row.get(1)?;
+            // Automatic recall needs evidence for the named entity before a second
+            // search. A matching substring can still retrieve the original note.
+            if source.as_ref().is_some_and(|query| !mentions_alias(query, &seed)) {
+                continue;
+            }
             if terms.expands_to(&seed, &alias) && !names.contains(&alias) {
                 names.push(alias);
             }
@@ -154,6 +192,19 @@ impl MemoryIndex {
         }
         Ok(names)
     }
+}
+
+fn mentions_alias(query: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    query.match_indices(name).any(|(offset, _)| {
+        let left = offset.checked_sub(1).and_then(|p| query.as_bytes().get(p));
+        let right = query.as_bytes().get(offset + name.len());
+        !(name.as_bytes()[0].is_ascii_alphanumeric() && left.is_some_and(u8::is_ascii_alphanumeric)
+            || name.as_bytes()[name.len() - 1].is_ascii_alphanumeric()
+                && right.is_some_and(u8::is_ascii_alphanumeric))
+    })
 }
 
 #[derive(Default)]

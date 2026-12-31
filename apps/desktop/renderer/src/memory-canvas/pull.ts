@@ -4,25 +4,21 @@ import type { Web } from './web';
 
 const STEP = 1 / 240;
 /** Speed-up for each unit a line is too long. */
-const PULL = 280;
+const PULL = 110;
 /** The same for one too short: soft while the hand moves, so that balls in front can be passed. */
-const SOFT = 50;
-const FIRM = 220;
+const SOFT = 18;
+const FIRM = 85;
 /** The spring that brings a ball back to its place. */
-const HOME = 200;
-const DRAG = 17;
+const HOME = 140;
+const DRAG = 26;
 /** What it takes to get a resting ball going. */
-const GRIP = 20;
+const GRIP = 28;
 /** Balls pulled along leave each other about as much room as the automatic layout does. */
 const ROOM = 74;
 const NEAR = ROOM + 14;
-const APART = 1300;
+const APART = 420;
 const GAP = 4;
-const TOP_SPEED = 2200;
-/** A ball pushed further than this out of its place stays where it was pushed to. */
-const PUSHED = 8;
-/** How far the hand goes until lines that were off their length have got all of their force. */
-const WARM = 60;
+const TOP_SPEED = 700;
 /** In steps: a movement is over after a quarter of a second of quiet, or when it takes too long. */
 const QUIET = 60;
 const LONGEST = 720;
@@ -40,6 +36,9 @@ interface Body {
   vy: number;
   px: number;
   py: number;
+  /** Position immediately after force integration, before constraint projection. */
+  cx: number;
+  cy: number;
   /** Where it springs back to. A ball that goes along has no such place. */
   home: Point | undefined;
   tied: boolean;
@@ -48,16 +47,14 @@ interface Body {
 interface Line {
   readonly a: Body;
   readonly b: Body;
-  /** It pulls from here on. */
-  readonly length: number;
-  /** Nor does it push when it is shorter. */
-  readonly loose: boolean;
+  /** Distance past which the line starts pulling its ends together. */
+  readonly pullAt: number;
+  /** Distance below which a non-loose line starts pushing its ends apart. */
+  readonly pushAt: number;
   /** It is never longer than this once the hand has let go. */
   readonly rest: number;
   /** Nor than this, however hard it is pulled. */
   readonly most: number;
-  /** What it already pulled with before the drag, without moving anything. */
-  readonly before: Point;
 }
 
 /** A ball on the move when a drag begins. */
@@ -85,7 +82,6 @@ export class Pull {
   private dropped = false;
   private close: readonly (readonly [Body, Body])[] = [];
   private steps = 0;
-  private travelled = 0;
   private push = FIRM;
   private quiet = 0;
 
@@ -132,17 +128,21 @@ export class Pull {
    * each of them springing there.
    */
   drop(): ReadonlyMap<number, Point> {
-    for (const body of [...this.row]) {
-      const { home, x, y } = body;
-      if (!home || body.fixed || this.linked(body)) continue;
-      if (Math.hypot(x - home.x, y - home.y) <= PUSHED) continue;
-      body.home = undefined;
-      this.tie(body);
-    }
     this.dropped = true;
     this.kept = this.reach.nearest(this.held);
     this.held.vx = this.held.vy = 0;
     const before = new Map(this.row.map((body) => [body, { ...body }]));
+    // Unlinked bystanders only give way if a settled dragged ball actually lands on their home.
+    for (const body of this.row) {
+      if (!body.home || body.fixed || this.linked(body)) continue;
+      const blocked = this.row.some(
+        (other) =>
+          other !== body &&
+          !other.home &&
+          Math.hypot(body.was.x - other.x, body.was.y - other.y) < body.r + other.r + GAP + 4,
+      );
+      if (blocked) body.home = undefined;
+    }
     this.quiet = 0;
     for (let n = 0; n < LONGEST && this.quiet < QUIET; n++) {
       this.push = this.firmer();
@@ -153,7 +153,8 @@ export class Pull {
     for (const body of this.row) {
       const { i, x, y, was } = body;
       const rest = { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
-      if (Math.hypot(x - was.x, y - was.y) > 0.5) rests.set(i, rest);
+      const minMove = body === this.held ? 0.5 : 2.0;
+      if (Math.hypot(x - was.x, y - was.y) > minMove) rests.set(i, rest);
       body.home = rests.get(i) ?? was;
       const now = before.get(body) ?? { ...was, vx: 0, vy: 0 };
       Object.assign(body, { x: now.x, y: now.y, vx: now.vx, vy: now.vy });
@@ -175,7 +176,6 @@ export class Pull {
     const dx = (this.goal.x - x) / steps;
     const dy = (this.goal.y - y) / steps;
     const by = Math.hypot(dx, dy);
-    this.travelled += by * steps;
     for (let n = 1; n <= steps; n++) {
       this.kept = { x: x + dx * n, y: y + dy * n };
       this.push = by / STEP > 60 ? SOFT : this.firmer();
@@ -246,7 +246,7 @@ export class Pull {
     const { x, y, vx, vy } = this.underway.get(i) ?? { ...rest, vx: 0, vy: 0 };
     const body: Body = {
       ...{ i, r, fixed, mass: r ** 3, was: rest, home: rest },
-      ...{ x, y, vx, vy, px: x, py: y, tied: false },
+      ...{ x, y, vx, vy, px: x, py: y, cx: x, cy: y, tied: false },
     };
     this.bodies.set(i, body);
     this.row.push(body);
@@ -272,12 +272,13 @@ export class Pull {
       const dy = other.was.y - body.was.y;
       const d = Math.hypot(dx, dy) || 0.01;
       const usual = loose ? length : length * SLACK;
+      // Deadzone starts at or beyond the initial distance so force is identically zero at rest.
+      const pullAt = Math.max(loose ? length : length * 1.03, d);
+      const pushAt = loose ? 0 : Math.min(length * 0.92, Math.max(body.r + other.r + GAP, d));
       // A ball put much further away is not called back by every drag.
-      const rest = d > usual * 1.35 ? d : usual;
-      const most = Math.max(length * (loose ? 1.1 : 1.3) + (body.r + other.r) / 2, d);
-      const f = strain(d, length, loose, FIRM) / d;
-      const before = { x: dx * f, y: dy * f };
-      this.lines.push({ a: body, b: other, length, loose, rest, most, before });
+      const rest = Math.max(usual, d);
+      const most = Math.max(length * (loose ? 1.1 : 1.24) + (body.r + other.r) * 0.35, d);
+      this.lines.push({ a: body, b: other, pullAt, pushAt, rest, most });
     }
   }
 
@@ -291,21 +292,24 @@ export class Pull {
   }
 
   private step(): void {
-    const warm = Math.min(1, this.travelled / WARM) ** 2;
-    for (const { a, b, length, loose, before } of this.lines) {
+    for (const { a, b, pullAt, pushAt } of this.lines) {
       const d = Math.hypot(b.x - a.x, b.y - a.y) || 0.01;
-      const f = strain(d, length, loose, this.push) / d;
+      const s = strain(d, pullAt, pushAt, this.push);
+      if (s === 0) continue;
+      const f = s / d;
       const x = (b.x - a.x) * f;
       const y = (b.y - a.y) * f;
       const [pa, pb] = shares(a, b, this.firm(a), this.firm(b));
-      const heldA = a.home ? 1 : 1 - warm;
-      const heldB = b.home ? 1 : 1 - warm;
-      a.vx += (x - before.x * heldA) * pa * STEP;
-      a.vy += (y - before.y * heldA) * pa * STEP;
-      b.vx -= (x - before.x * heldB) * pb * STEP;
-      b.vy -= (y - before.y * heldB) * pb * STEP;
+      a.vx += x * pa * STEP;
+      a.vy += y * pa * STEP;
+      b.vx -= x * pb * STEP;
+      b.vy -= y * pb * STEP;
     }
     this.go();
+    for (const body of this.row) {
+      body.cx = body.x;
+      body.cy = body.y;
+    }
     if (this.steps++ % 4 === 0) {
       this.meet();
       this.close = this.pairs();
@@ -329,20 +333,28 @@ export class Pull {
       }
       for (const [a, b] of close) {
         const d = Math.hypot(b.x - a.x, b.y - a.y) || 0.01;
-        // They may brush past each other, but do not come to rest so close that names hide.
-        const least = Math.max(a.r + b.r + GAP, this.dropped ? roomFor(a, b) * 0.9 : 0);
+        // They may brush past each other, and settle with gentle clearance instead of jumping apart.
+        const minClear = a.r + b.r + GAP;
+        const least = this.dropped
+          ? Math.max(minClear, Math.min(roomFor(a, b) * 0.72, minClear + 10))
+          : minClear;
         if (d < least) this.shift(a, b, ((d - least) / d) * 0.5);
       }
     }
     let fastest = 0;
     for (const body of this.row) {
-      const vx = (body.x - body.px) / STEP;
-      const vy = (body.y - body.py) / STEP;
-      const v = Math.hypot(vx, vy);
-      const s = v > TOP_SPEED ? TOP_SPEED / v : 1;
-      body.vx = vx * s;
-      body.vy = vy * s;
-      fastest = Math.max(fastest, v);
+      const dx = body.x - body.cx;
+      const dy = body.y - body.cy;
+      body.vx += (dx / STEP) * 0.18;
+      body.vy += (dy / STEP) * 0.18;
+      const v = Math.hypot(body.vx, body.vy);
+      if (v > TOP_SPEED) {
+        const s = TOP_SPEED / v;
+        body.vx *= s;
+        body.vy *= s;
+      }
+      const speed = Math.max(v, Math.hypot(body.x - body.px, body.y - body.py) / STEP);
+      fastest = Math.max(fastest, speed);
     }
     this.quiet = fastest > 2 ? 0 : this.quiet + 1;
   }
@@ -410,8 +422,10 @@ function roomFor(a: Body, b: Body): number {
 }
 
 /** How hard a line draws its ends together, or below zero apart. */
-function strain(d: number, length: number, loose: boolean, push: number): number {
-  return (d > length ? PULL : loose ? 0 : push) * (d - length);
+function strain(d: number, pullAt: number, pushAt: number, push: number): number {
+  if (d > pullAt) return PULL * (d - pullAt);
+  if (pushAt > 0 && d < pushAt) return push * (d - pushAt);
+  return 0;
 }
 
 function arrive(body: Body): void {

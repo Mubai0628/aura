@@ -37,6 +37,46 @@ fn inputs(f: &Fixture) -> (TaskLineageReviewCompletionInput, NormalCompleteInput
         },
     )
 }
+
+#[test]
+fn completed_files_are_reversible_but_the_completed_run_is_not_resumable() {
+    use aura_persistence_v2::agent::resumption;
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = V2Store::create(&temp.path().join("v2")).unwrap();
+    let f = Fixture::new(&mut store, AgentTaskMode::Normal);
+    let (_, input) = inputs(&f);
+    let batch =
+        f.admit(&mut store, vec![("normal.complete", serde_json::to_value(&input).unwrap())]);
+    store
+        .database
+        .unit_of_work(|tx| -> StoreResult<()> {
+            f.success(tx, &batch, 0)?;
+            history::complete_batch(tx, batch.batch.tool_batch_id, f.at)?;
+            completion::normal(
+                tx,
+                f.step.model_step_id,
+                batch.batch.tool_batch_id,
+                &input,
+                false,
+                f.at,
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let db = store.database.connection();
+    let source = turns::load(db, f.turn.turn_task_id).unwrap();
+    let point = resumption::ResumePoint::from(&source);
+    let request = serde_json::from_value(serde_json::json!({
+        "session_id":source.session_id, "turn_task_id":source.turn_task_id
+    }))
+    .unwrap();
+    assert!(resumption::verify(db, point, None).is_err());
+    let scope = resumption::change_scope(db, &request, true, Some(source.turn_task_id))
+        .expect("completed turn can change files without resubmission");
+    assert_eq!(scope.chain, [source.turn_task_id]);
+    assert!(resumption::change_scope(db, &request, true, Some(TurnTaskId::new())).is_err());
+    assert!(resumption::successor(db, point).unwrap().is_none());
+}
 fn finish(
     tx: &Transaction<'_>,
     f: &Fixture,
@@ -288,6 +328,91 @@ fn a_covered_normal_answer_completes_naturally_once() {
         })
         .unwrap();
     assert_eq!(count, 1);
+}
+
+#[test]
+fn plan_and_goal_answers_complete_a_single_turn_naturally_and_keep_mode_active() {
+    for mode in [AgentTaskMode::Plan, AgentTaskMode::Goal] {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = V2Store::create(&root.path().join("v2")).unwrap();
+        let f = Fixture::new(&mut store, mode);
+        insert_covering_snapshot(&mut store, &f, true);
+        store
+            .database
+            .unit_of_work(|tx| {
+                let previous = aura_persistence_v2::agent::mode::load(tx, f.turn.session_id)?;
+                if previous.as_ref().is_some_and(|e| e.mode == mode && e.is_active_special()) {
+                    return Ok(());
+                }
+                let revision =
+                    Revision::new(previous.as_ref().map_or(1, |e| e.revision.value() + 1));
+                let episode = SessionModeEpisode {
+                    session_id: f.turn.session_id,
+                    revision,
+                    mode,
+                    paused: false,
+                    goal_budget: (mode == AgentTaskMode::Goal)
+                        .then_some(GoalBudget { max_tokens: Some(100_000), max_turns: Some(10) }),
+                    inherited_goal: None,
+                    started_turn_task_id: Some(f.turn.turn_task_id),
+                    ended_reason: None,
+                    created_at: f.at,
+                    updated_at: f.at,
+                    disposition_required: false,
+                };
+                aura_persistence_v2::agent::mode::save(tx, previous.as_ref(), &episode, f.at)
+            })
+            .unwrap();
+        let output = answering_output(&f);
+        let completed = store.database.unit_of_work(|tx| settle(tx, &f, &output)).unwrap();
+        assert!(completed.is_some(), "{mode:?} plain answer completes the single turn");
+        let db = store.database.connection();
+        assert!(turns::load(db, f.turn.turn_task_id).unwrap().state.terminal());
+        let kept = aura_persistence_v2::agent::mode::load(db, f.turn.session_id)
+            .unwrap()
+            .expect("mode episode remains persisted");
+        assert!(kept.is_active_special(), "{mode:?} stays active across turns");
+        assert_eq!(kept.mode, mode);
+    }
+}
+
+#[test]
+fn unresolved_mode_disposition_still_vetoes_natural_completion() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = V2Store::create(&root.path().join("v2")).unwrap();
+    let f = Fixture::new(&mut store, AgentTaskMode::Plan);
+    insert_covering_snapshot(&mut store, &f, true);
+    store
+        .database
+        .unit_of_work(|tx| {
+            let previous = aura_persistence_v2::agent::mode::load(tx, f.turn.session_id)?;
+            let mut next = previous.clone().unwrap_or(SessionModeEpisode {
+                session_id: f.turn.session_id,
+                revision: Revision::new(0),
+                mode: AgentTaskMode::Plan,
+                paused: false,
+                goal_budget: None,
+                inherited_goal: None,
+                started_turn_task_id: Some(f.turn.turn_task_id),
+                ended_reason: None,
+                created_at: f.at,
+                updated_at: f.at,
+                disposition_required: false,
+            });
+            next.mode = AgentTaskMode::Plan;
+            next.paused = false;
+            next.disposition_required = true;
+            next.revision = Revision::new(previous.as_ref().map_or(1, |e| e.revision.value() + 1));
+            next.updated_at = f.at;
+            aura_persistence_v2::agent::mode::save(tx, previous.as_ref(), &next, f.at)
+        })
+        .unwrap();
+    let output = answering_output(&f);
+    let completed = store.database.unit_of_work(|tx| settle(tx, &f, &output)).unwrap();
+    assert!(completed.is_none(), "unresolved mode.disposition vetoes natural completion");
+    assert!(
+        !turns::load(store.database.connection(), f.turn.turn_task_id).unwrap().state.terminal()
+    );
 }
 
 #[test]

@@ -1,7 +1,13 @@
-import { useContext } from 'react';
+import { Fragment, useContext } from 'react';
 import { sectionChoice, useTurnChoice, withSectionChoice } from './turn-choices';
+import { patchPersistedTurnDisclosure, usePersistedTurnSections } from '../desktop-ui-state';
 import type { AgentToolActivityEntry, AgentTurnView } from '@aura/contracts/generated';
 import { StoppingRunContext } from './stopping';
+import { CollapsibleUserMessage } from './CollapsibleUserMessage';
+import {
+  isGuaranteedCollapsibleBytes,
+  isGuaranteedCollapsibleText,
+} from './collapsed-text-preview';
 import { MessageText } from './MessageText';
 import { MarkdownBlocks } from '../markdown-body';
 import { MessageAttachments } from '../composer-attachments/MessageAttachments';
@@ -16,7 +22,12 @@ import { terminalTurn, turnStatus } from './turn-state';
 import './turn-process.css';
 import { parseQueryReply } from './query/query-reply';
 import { QueryReplyCard } from './query/QueryReplyCard';
-import { BackupConnectionNote, ContextCleared, ContextCompacted } from './ContextCompacted';
+import {
+  BackupConnectionNote,
+  ContextCleared,
+  ContextCompacted,
+  ContextCompactionFailed,
+} from './ContextCompacted';
 
 /**
  * A turn in order: one status line; the model's replies between its tools in the
@@ -30,6 +41,12 @@ export function TurnProcess({
   calls,
   awaitingContext,
   finalStepId,
+  shown: controlledShown,
+  onToggleShown,
+  recent = true,
+  dynamicallyLoadedSteps,
+  dynamicallyLoadedUsers,
+  onStopFollowing,
 }: {
   item: AgentTurnView;
   calls: ReadonlyMap<string, AgentToolActivityEntry>;
@@ -37,24 +54,48 @@ export function TurnProcess({
   /** The ModelStep whose response is the turn's final answer, when the projection
    *  names one: its visible text belongs to the final area, not to the timeline. */
   finalStepId?: string | undefined;
+  shown?: boolean | undefined;
+  onToggleShown?: (() => void) | undefined;
+  /** Initial-load recent turns persist disclosure choices to disk. */
+  recent?: boolean | undefined;
+  dynamicallyLoadedSteps?: ReadonlySet<string> | undefined;
+  dynamicallyLoadedUsers?: ReadonlySet<string> | undefined;
+  onStopFollowing?: (() => void) | undefined;
 }) {
   const turnId = item.turn.turn_task_id;
   const stoppingRun = useContext(StoppingRunContext);
   const stopping = stoppingRun !== undefined && stoppingRun === item.turn.agent_run_id;
   const [chosen, setChosen] = useTurnChoice<Record<string, boolean>>(`${turnId}:sections`, {});
-  const [shown, setShown] = useTurnChoice<boolean | undefined>(`${turnId}:shown`, undefined);
+  const [internalShown, setInternalShown] = useTurnChoice<boolean | undefined>(
+    `${turnId}:shown`,
+    undefined,
+    {
+      sessionId: item.turn.session_id,
+      turnTaskId: turnId,
+      persistToDisk: recent,
+      field: { kind: 'processShown' },
+    },
+  );
+  const persistedSections = usePersistedTurnSections(item.turn.session_id, turnId, recent);
+  const shown = onToggleShown ? controlledShown : internalShown;
+  const toggleShown = onToggleShown ?? (() => setInternalShown(!internalShown));
   const terminal = terminalTurn(item.turn.state.state);
   const blocks = turnTimeline(item, calls, finalStepId);
-  const collapsible = item.turn.state.state === 'completed' && blocks.some(foldsWithProcess);
+  const collapsible = terminal && blocks.some(foldsWithProcess);
   const open = !collapsible || (shown ?? false);
   const processId = `process-${item.turn.turn_task_id}`;
   const newest = blocks.findLastIndex((block) => block.kind === 'process');
   const render = (block: TimelineBlock, index: number) => {
     if (block.kind === 'process') {
       const keys = block.parts.map((part) => part.key);
-      const sectionOpen =
+      const isRecentSection =
+        recent &&
+        !block.parts.some((part) => dynamicallyLoadedSteps?.has(part.message.model_step_id));
+      const explicitChoice =
         sectionChoice(chosen, keys) ??
-        (sectionFailed(block.parts, calls) || (!terminal && index === newest));
+        (isRecentSection ? sectionChoice(persistedSections, keys) : undefined);
+      const sectionOpen =
+        explicitChoice ?? (!terminal && (sectionFailed(block.parts, calls) || index === newest));
       return (
         <ProcessSection
           key={block.key}
@@ -63,7 +104,16 @@ export function TurnProcess({
           calls={calls}
           open={sectionOpen}
           terminal={terminal}
-          onToggle={() => setChosen(withSectionChoice(chosen, keys, !sectionOpen))}
+          onToggle={() => {
+            const nextInMemory = withSectionChoice(chosen, keys, !sectionOpen);
+            setChosen(nextInMemory);
+            if (isRecentSection) {
+              const nextPersisted = withSectionChoice(persistedSections, keys, !sectionOpen);
+              patchPersistedTurnDisclosure(item.turn.session_id, turnId, {
+                sections: nextPersisted,
+              });
+            }
+          }}
         />
       );
     }
@@ -73,9 +123,19 @@ export function TurnProcess({
       ) : null;
     }
     if (block.kind === 'compacted') {
-      const { context_compacted: compacted, context_cleared: cleared } = block.message;
+      const {
+        context_compacted: compacted,
+        context_cleared: cleared,
+        context_compaction_failed: failed,
+      } = block.message;
       if (compacted) return <ContextCompacted key={block.key} compacted={compacted} />;
-      return cleared ? <ContextCleared key={block.key} cleared={cleared} /> : null;
+      if (!cleared && !failed) return null;
+      return (
+        <Fragment key={block.key}>
+          {cleared ? <ContextCleared cleared={cleared} /> : null}
+          {failed ? <ContextCompactionFailed failed={failed} /> : null}
+        </Fragment>
+      );
     }
     if (block.kind === 'interim_reply') {
       return (
@@ -116,23 +176,44 @@ export function TurnProcess({
         aria-label={label}
         className="agent-user-message agent-steer-message"
       >
-        {answered ? <small>{label}</small> : null}
-        {message.total_bytes > 0 ? (
-          <MessageText
-            sessionId={item.turn.session_id}
-            source={{ kind: 'user', event_id: message.event_id }}
-            preview={message.text}
-            totalBytes={message.total_bytes}
-            sealedRevision={message.sealed_revision}
-            role="user"
-          />
-        ) : null}
         <MessageAttachments
           sessionId={item.turn.session_id}
           attachments={message.attachments ?? []}
         />
-        <MessageReferencesLine references={message.references} />
-        <ChosenSkillsLine skills={message.skills} />
+        {message.total_bytes > 0 ||
+        answered ||
+        Boolean(message.references?.length) ||
+        Boolean(message.skills?.length) ||
+        !message.attachments?.length ? (
+          <CollapsibleUserMessage
+            choiceKey={message.event_id}
+            initialCollapsible={
+              isGuaranteedCollapsibleText(message.text) ||
+              isGuaranteedCollapsibleBytes(message.total_bytes)
+            }
+            onInteract={onStopFollowing}
+            persistence={{
+              sessionId: item.turn.session_id,
+              turnTaskId: turnId,
+              persistToDisk: recent && !dynamicallyLoadedUsers?.has(message.event_id),
+              field: { kind: 'userFold', eventId: message.event_id },
+            }}
+          >
+            {answered ? <small>{label}</small> : null}
+            {message.total_bytes > 0 ? (
+              <MessageText
+                sessionId={item.turn.session_id}
+                source={{ kind: 'user', event_id: message.event_id }}
+                preview={message.text}
+                totalBytes={message.total_bytes}
+                sealedRevision={message.sealed_revision}
+                role="user"
+              />
+            ) : null}
+            <MessageReferencesLine references={message.references} />
+            <ChosenSkillsLine skills={message.skills} />
+          </CollapsibleUserMessage>
+        ) : null}
         {message.total_bytes > 0 ? (
           <UserCopy
             sessionId={item.turn.session_id}
@@ -148,9 +229,7 @@ export function TurnProcess({
       <TurnStatus
         item={item}
         label={turnStatus(item, calls, awaitingContext, stopping)}
-        toggle={
-          collapsible ? { open, onToggle: () => setShown(!open), controls: processId } : undefined
-        }
+        toggle={collapsible ? { open, onToggle: toggleShown, controls: processId } : undefined}
       />
       <div id={processId} className="agent-process-body">
         {blocks.map((block, index) =>

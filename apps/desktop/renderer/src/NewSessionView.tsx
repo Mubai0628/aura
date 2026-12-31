@@ -23,8 +23,10 @@ import { FULL_ACCESS_DELETES } from './security/full-access-notice';
 import { SendingMessage } from './agent-session/SendingMessage';
 import { useFirstMessage } from './agent-session/first-message';
 import { useSending } from './agent-session/sending';
+import { prefetchAgentSession } from './agent-session/useAgentSession';
 import type { SessionNavigationItem } from './app-shell-types';
 import { otherConversations } from './composer-references/conversations';
+import { useWindowShortcuts } from './shortcuts/useShortcut';
 
 const MODEL_NOT_CHOSEN = '模型没有选上';
 const MODEL_NEXT = '请再点发送，仍不行请到设置里检查这个模型。';
@@ -47,8 +49,16 @@ export function NewSessionView({
   conversations?: readonly SessionNavigationItem[] | undefined;
 }) {
   const catalog = useDraftModelChoices();
+  useWindowShortcuts({
+    focusComposer: () => {
+      document.getElementById('aura-composer')?.focus();
+    },
+  });
   const sending = useSending(draft.id);
-  const { composer, place, remember, arrived } = useFirstMessage(sending !== undefined);
+  const { composer, place, remember, arrived } = useFirstMessage(
+    sending !== undefined,
+    sending?.flight,
+  );
   const [defaultMode, setDefaultMode] = useState<PermissionMode>();
   const [confirmFull, setConfirmFull] = useState(false);
   const binding = useRef<{ sessionId: string; revision: string; modelId: string } | undefined>(
@@ -208,6 +218,7 @@ export function NewSessionView({
                 rememberFirstTitle(id, text);
                 // Core has the message: the draft no longer keeps it while it travels.
                 updateComposerDraft(draft.id, { text: '' });
+                prefetchAgentSession(id);
                 await arrived();
                 onAccepted(draft.id, id);
               },

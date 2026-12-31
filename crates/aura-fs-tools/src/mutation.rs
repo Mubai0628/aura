@@ -5,7 +5,9 @@ mod publication;
 use publication::write_atomic;
 mod copy_receipt;
 use copy_receipt::{OwnMember, file_result, hash_held};
+pub(crate) mod checkpoint;
 mod single;
+use checkpoint::mutation_paths;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -798,6 +800,7 @@ impl FsToolService {
         } = execution;
         let catalog = self.catalog(workspace_id)?;
         let journal_id = MutationJournalId::new();
+        let checkpoint = checkpoint::begin(resolver, &prepared)?;
         let operation_trace = prepared.iter().map(PreparedOperation::trace).collect::<Vec<_>>();
         self.persistence.begin_workspace_journal(
             journal_id,
@@ -956,6 +959,9 @@ impl FsToolService {
         if self.workspace.notify_projection_change().is_err() {
             return Err(FsToolError::ProjectionFailed { revision });
         }
+        if let Some(finish) = checkpoint {
+            finish(resolver).map_err(FsToolError::ReconciliationRequired)?;
+        }
         Ok(FsApplyChangesetResult {
             mutation: FsMutationResult {
                 disposition: FsMutationDisposition::Applied,
@@ -969,25 +975,6 @@ impl FsToolService {
             steps,
         })
     }
-}
-
-fn mutation_paths(operations: &[FsChangesetOperation]) -> Vec<WorkspacePath> {
-    let mut paths = operations
-        .iter()
-        .flat_map(|operation| match operation {
-            FsChangesetOperation::WriteFile { target, .. }
-            | FsChangesetOperation::ApplyPatch { target, .. }
-            | FsChangesetOperation::CreateDirectory { target }
-            | FsChangesetOperation::Delete { target, .. } => vec![target.path.clone()],
-            FsChangesetOperation::Copy { source, destination, .. }
-            | FsChangesetOperation::Move { source, destination, .. } => {
-                vec![source.path.clone(), destination.path.clone()]
-            }
-        })
-        .collect::<Vec<_>>();
-    paths.sort();
-    paths.dedup();
-    paths
 }
 
 fn expected_hash_for_path(

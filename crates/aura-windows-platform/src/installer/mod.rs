@@ -4,6 +4,7 @@
 mod credentials;
 mod native_messaging;
 mod notification_identity;
+mod operation;
 mod processes;
 mod shortcut;
 mod uninstall_entry;
@@ -15,6 +16,7 @@ pub use native_messaging::{
 pub use notification_identity::{
     moved_path, notification_identity, relocate_notification_icon, remove_notification_identity,
 };
+pub use operation::{InstallationGuard, reserve_installation};
 pub use processes::{RunningProgram, programs_running_in, stop_program};
 pub use shortcut::{Shortcut, create_shortcut, desktop_folder, start_menu_programs};
 pub use uninstall_entry::{

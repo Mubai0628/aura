@@ -8,7 +8,7 @@ import { resetComposerDraftsForTests } from '../agent-session/composer-drafts';
 import { MessageAttachments } from './MessageAttachments';
 import { ConversationAttachments } from './ConversationAttachments';
 import { MAX_TEXT_BYTES, fileKind, readAttachment, typeLabel } from './attachment-files';
-import { resetPictureReadsForTests } from './picture-reads';
+import { rememberSentPicture, resetPictureReadsForTests } from './picture-reads';
 
 // Pictures go in a row of
 // thumbnails and files in cards with their type's icon, name, type and size; they are sent with
@@ -319,4 +319,56 @@ test('the conversation shows a message’s pictures and files under it', async (
   ]);
   expect(cards[0]?.getAttribute('title')).toBe('docs/spec.pdf');
   expect(screen.queryByRole('button', { name: /移除/u })).toBeNull();
+});
+
+test('rememberSentPicture renders the sent image on frame 0 and clicking still opens preview', async () => {
+  const user = userEvent.setup();
+  const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAAN';
+  rememberSentPicture('session', 'fresh.png', dataUrl);
+  // Hold the Core read open to prove frame 0 comes from the local sent cache.
+  const readScreenshot = vi.fn(() => new Promise<never>(() => {}));
+  window.aura.v1.browser!.readScreenshot = readScreenshot;
+
+  render(
+    <MessageAttachments
+      sessionId="session"
+      attachments={[
+        {
+          kind: 'image',
+          name: 'fresh.png',
+          media_type: 'image/png',
+          byte_length: 12,
+          artifact_id: 'art_fresh',
+        },
+      ]}
+    />,
+  );
+  const img = screen.getByRole('img', { name: 'fresh.png' });
+  expect(img.getAttribute('src')).toBe(dataUrl);
+  await user.click(screen.getByRole('button', { name: '预览 fresh.png' }));
+  expect(
+    within(screen.getByRole('dialog', { name: '图片预览' })).getByRole('img', {
+      name: 'fresh.png',
+    }),
+  ).toBeTruthy();
+});
+
+test('sending a message hides composer attachments optimistically and restores them if rejected', async () => {
+  const user = userEvent.setup();
+  let rejectSend!: (value: { ok: false; error: { code: string; message: string } }) => void;
+  submit.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        rejectSend = resolve;
+      }),
+  );
+  renderComposer();
+  await user.upload(screen.getByLabelText('选择图片或文件'), [
+    new File(['%PDF'], 'restore.pdf', { type: 'application/pdf' }),
+  ]);
+  expect(await screen.findByText('restore.pdf')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '发送消息' }));
+  await waitFor(() => expect(screen.queryByRole('list', { name: '附加的文件' })).toBeNull());
+  rejectSend({ ok: false, error: { code: 'E', message: 'boom' } });
+  expect(await screen.findByText('restore.pdf')).toBeTruthy();
 });

@@ -552,6 +552,26 @@ pub(super) const ROUTES: &[RouteDescriptor] = &[
         None
     ),
     route!(
+        "memory.import.switch_mode",
+        Memory,
+        Main,
+        TrustedRenderer,
+        "MemoryImportSwitchMode",
+        "MemoryImportSnapshot",
+        CommandInvocation,
+        None
+    ),
+    route!(
+        "memory.import.switch_mode",
+        Memory,
+        Core,
+        AuthenticatedMain,
+        "MemoryImportSwitchMode",
+        "MemoryImportSnapshot",
+        CommandInvocation,
+        None
+    ),
+    route!(
         "memory.import.projects",
         Memory,
         Main,
@@ -648,6 +668,26 @@ pub(super) const ROUTES: &[RouteDescriptor] = &[
         AuthenticatedMain,
         "MemoryImportTaskRequest",
         "MemoryImportSnapshot",
+        CommandInvocation,
+        None
+    ),
+    route!(
+        "memory.maintenance.retry",
+        Memory,
+        Main,
+        TrustedRenderer,
+        "MemoryMaintenanceRetryRequest",
+        "MemoryDesktopActionResult",
+        CommandInvocation,
+        None
+    ),
+    route!(
+        "memory.maintenance.retry",
+        Memory,
+        Core,
+        AuthenticatedMain,
+        "MemoryMaintenanceRetryRequest",
+        "MemoryDesktopActionResult",
         CommandInvocation,
         None
     ),

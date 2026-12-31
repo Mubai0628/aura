@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Conversation } from './Conversation';
 import { AgentToolActivityCard } from '../AgentToolActivityCard';
 import { ToolCallChip } from './ToolCallChip';
-import { openProcesses } from './process-test-helpers';
+import { openProcesses, openProcessSections } from './process-test-helpers';
 
 const activity = vi.fn();
 const readResult = vi.fn();
@@ -174,6 +174,7 @@ test('completed turn separates final response, compact facts and inspection', as
 
 test('reasoning keeps its readable body and keyboard-native compact disclosure', () => {
   show('running', true);
+  openProcessSections();
   expect(screen.getByText('思考过程').closest('details')?.className).toBe('agent-reasoning-trace');
   expect(document.querySelector('.agent-reasoning')?.textContent).toBe('because');
 });
@@ -266,6 +267,7 @@ test('visible calls beyond 20 are looked up by identity in bounded batches', asy
   }));
   render(<Conversation {...props} projection={value} />);
   await openProcesses();
+  openProcessSections();
   await waitFor(() => expect(document.querySelectorAll('.agent-tool-activity')).toHaveLength(125));
   expect(activity.mock.calls.map(([request]) => request.call_ids.length)).toEqual([100, 25]);
   expect(document.querySelector('.agent-file-label[title="call-0"]')).not.toBeNull();
@@ -298,6 +300,7 @@ test('process call counts exclude the surrounding session activity card', async 
   );
   await screen.findByRole('region', { name: '当前工具活动' });
   await openProcesses();
+  openProcessSections();
   await waitFor(() =>
     expect(
       document.querySelectorAll('[data-turn-id="turn"] .agent-steps .agent-tool-activity'),
@@ -320,6 +323,7 @@ test('a natural final answer renders once, from the step that produced it', asyn
     />,
   );
   await openProcesses();
+  openProcessSections();
   await waitFor(() => expect(document.querySelector('.agent-final-report')).not.toBeNull());
   expect(document.querySelector('.agent-final-report')?.textContent).toBe('answer');
   expect(document.querySelectorAll('.agent-interim-reply')).toHaveLength(0);
@@ -360,6 +364,7 @@ test('a user message renders Markdown, while reasoning stays plain text', async 
   ] as unknown as (typeof value.turns)[number]['user_messages'];
   render(<Conversation {...props} projection={value} />);
   const message = await screen.findByRole('article');
+  openProcessSections();
   // Real elements, not one flat paragraph. The renderer marks the elements it
   // styles, so emphasis is matched through its own marker.
   expect(message.querySelector('[data-streamdown="strong"]')?.textContent).toBe('请看');
@@ -404,6 +409,7 @@ test('consecutive identical successful calls collapse without losing any call', 
     <Conversation {...props} projection={projection('completed', false, '2', undefined, ids)} />,
   );
   await openProcesses();
+  openProcessSections();
   await waitFor(() => expect(document.querySelectorAll('.agent-tool-group')).toHaveLength(1));
   const group = document.querySelector('.agent-tool-group');
   expect(group?.querySelector('.agent-tool-title')?.textContent).toBe('读取文件');

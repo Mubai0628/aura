@@ -30,6 +30,8 @@ export function NotificationViewport({
           <div className="notification-copy">
             <strong>{item.title}</strong>
             <p>{item.message}</p>
+          </div>
+          <div className="notification-controls">
             {item.action === undefined ? null : (
               <button
                 className="button is-small notification-action"
@@ -42,15 +44,15 @@ export function NotificationViewport({
                 {item.action.label}
               </button>
             )}
+            <button
+              aria-label="关闭消息"
+              className="icon-button notification-close"
+              onClick={() => onDismiss(item.id)}
+              type="button"
+            >
+              <AppIcon name="close" size={15} />
+            </button>
           </div>
-          <button
-            aria-label="关闭消息"
-            className="icon-button notification-close"
-            onClick={() => onDismiss(item.id)}
-            type="button"
-          >
-            <AppIcon name="close" size={15} />
-          </button>
         </article>
       ))}
     </div>,

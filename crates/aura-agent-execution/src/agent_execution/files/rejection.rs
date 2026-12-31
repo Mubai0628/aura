@@ -400,6 +400,20 @@ fn missing(action: &str, path: Option<&str>) -> Refusal {
 
 /// The file layer's own validation text, which names what to change.
 fn invalid_request(message: &str) -> Refusal {
+    // These are local admission failures. Retrying with different tool
+    // arguments or a shell would bypass the user's file protections.
+    if message.starts_with("checkpoint.quota:") {
+        return Refusal::new(
+            "fs.checkpoint_full", ErrorCategory::Unavailable,
+            "The shared storage limit for file recovery records was reached. This change was not applied.",
+        ).then("Ask the user to manage file checkpoints under Settings > Storage. Do not switch sessions or use another tool to bypass recovery.");
+    }
+    if message.starts_with("checkpoint.not_saved:") {
+        return Refusal::new(
+            "fs.checkpoint_unavailable", ErrorCategory::Unavailable,
+            "Aura could not safely save the file recovery record.",
+        ).then("Ask the user to check storage and file access. Do not try to bypass recovery through another tool.");
+    }
     Refusal::new(
         "fs.invalid_request",
         ErrorCategory::Validation,

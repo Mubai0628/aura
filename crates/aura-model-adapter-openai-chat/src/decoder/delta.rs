@@ -122,9 +122,9 @@ impl ChatDecoder {
     }
 
     /// The response's thinking block, started by the first thinking that arrives. Its reference
-    /// names the field the thinking came in unless that is `reasoning_content`: only thinking that
-    /// came as `reasoning_content` is sent back, so a service that refuses that field in history
-    /// is never sent it.
+    /// names the field the thinking came in unless that is `reasoning_content` or the host's
+    /// profile explicitly requires scalar thinking to be replayed as `reasoning_content`: a
+    /// generic service that sent thinking under another name is never sent `reasoning_content`.
     fn reasoning_block(
         &mut self,
         field: &str,
@@ -133,9 +133,11 @@ impl ChatDecoder {
         if let Some(block_id) = self.reasoning_block {
             return block_id;
         }
+        let replayable = field == REASONING_CONTENT
+            || (self.reasoning_replay_required && SCALAR_REASONING.contains(&field));
         let block_id = self.output.start_reasoning_block(Some(ProviderProtocolReference {
             item_id: None,
-            block_id: (field != REASONING_CONTENT).then(|| field.to_owned()),
+            block_id: (!replayable).then(|| field.to_owned()),
             index: Some(0),
         }));
         self.reasoning_block = Some(block_id);

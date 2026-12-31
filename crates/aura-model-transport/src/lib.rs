@@ -8,8 +8,10 @@ mod engine;
 mod error;
 mod failure;
 mod gate;
+mod goal_usage;
 mod history_archive;
 mod images;
+mod leaked_tool_markup;
 mod native_prefix;
 mod network;
 mod output;
@@ -24,7 +26,6 @@ mod sse;
 mod state_log;
 mod strict_schema;
 
-pub use adapter::build_embedding_request_plan;
 pub use adapter::{
     MODEL_GENERATION_PROBE_MAX_OUTPUT_TOKENS, MODEL_GENERATION_PROBE_PROMPT, ModelAdapterError,
     ModelAvailabilityProbeCompilationInput, ModelDiscoveryCompilationInput,
@@ -36,18 +37,21 @@ pub use adapter::{
     historical_tool_call_wire_bindings, provider_tool_name_bindings, retry_after_milliseconds,
     validate_generation_probe_input, validate_model_compilation_input,
 };
+pub use adapter::{build_embedding_request_plan, build_memory_import_request_plan};
 pub use cancellation::ModelCancellationToken;
 pub use diagnostic::{PROVIDER_TOOL_CALL_BINDING_INVALID, ProviderBindingViolationDiagnostic};
 pub use engine::{
     ModelTransport, ModelTransportExecution, ProviderRequestFactory, RawStreamWriter,
-    TransportEventChannel, TransportRunTerminal, TransportStore,
+    TransportEventChannel, TransportRetryEvent, TransportRunTerminal, TransportStore,
 };
 pub use error::{ModelTransportError, TransportTimeoutKind};
 pub use gate::{EndpointGate, EndpointGateMetrics, EndpointGateRegistry, EndpointPermit};
+pub use goal_usage::{checkpoint_updates, read_observation_update};
 pub use history_archive::{
     archived_deepseek_group, deepseek_history_requires_reasoning, uses_deepseek_history_archive,
 };
 pub use images::{ToolResultImage, tool_result_image_label, tool_result_images};
+pub use leaked_tool_markup::LEAKED_TOOL_MARKUP;
 pub use native_prefix::{NativeHistoryProjection, NativePrefix};
 pub use network::{
     CORE_REQUEST_GRANT_TTL_SECONDS, CoreGatewayModelNetwork, ModelNetworkExecutor,
@@ -63,9 +67,9 @@ pub use provider_error::{
 };
 pub use reasoning_loop::REASONING_LOOP_REPEATS;
 pub use request_layout::{
-    RoutingKeyField, cache_breakpoints, encrypted_reasoning, instruction_envelope_layout,
-    instruction_layout, routing_key_field, state_before_conversation, store_off,
-    supports_task_state_replay,
+    RoutingKeyField, cache_breakpoints, encrypted_reasoning, inline_file_checkpoint,
+    instruction_envelope_layout, instruction_layout, reasoning_replay_required, routing_key_field,
+    state_before_conversation, store_off, supports_task_state_replay,
 };
 pub use retry::{MAX_TRANSPORT_ATTEMPTS, RetryDecision, TransportRetryPolicy};
 pub use speed_mode::speed_mode_fields;

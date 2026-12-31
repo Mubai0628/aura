@@ -7,6 +7,7 @@ pub(super) struct VectorMatrix {
     rows: BTreeMap<String, Arc<Row>>,
 }
 
+#[derive(Clone)]
 pub(super) struct Row {
     pub revision: String,
     vectors: Vec<f32>,
@@ -76,6 +77,16 @@ impl VectorMatrix {
         self.rows.insert(path, Arc::new(row));
     }
 
+    pub fn rebind_revision(&mut self, path: &str, old_hash: &str, new_hash: &str) -> bool {
+        if let Some(row) = self.rows.get_mut(path)
+            && row.revision == old_hash
+        {
+            Arc::make_mut(row).revision = new_hash.to_owned();
+            return true;
+        }
+        false
+    }
+
     pub(super) fn canvas_row(&self, path: &str) -> Option<CanvasRow<'_>> {
         let row = self.rows.get(path)?;
         let mean = row.mean.as_deref().unwrap_or(&row.vectors);
@@ -112,6 +123,22 @@ impl VectorMatrix {
             })
             .collect();
         Ok(hits)
+    }
+
+    pub(super) fn feed_digest(&self, write: &mut impl FnMut(&[u8])) {
+        write(&(self.rows.len() as u64).to_le_bytes());
+        for (path, row) in &self.rows {
+            write(&(path.len() as u64).to_le_bytes());
+            write(path.as_bytes());
+            write(&(row.revision.len() as u64).to_le_bytes());
+            write(row.revision.as_bytes());
+            write(&(row.vectors.len() as u64).to_le_bytes());
+            let representative = row.mean.as_deref().unwrap_or(&row.vectors);
+            write(&(representative.len() as u64).to_le_bytes());
+            for value in representative {
+                write(&value.to_le_bytes());
+            }
+        }
     }
 
     #[cfg(feature = "test-fixtures")]

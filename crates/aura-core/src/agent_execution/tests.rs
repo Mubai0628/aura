@@ -26,6 +26,7 @@ mod l08_mcp;
 mod l09_skills;
 mod l13_1_git_feedback;
 mod l17_plugins;
+mod project_memory_walk;
 mod publish_observer;
 mod read_rejection;
 mod registry_context;

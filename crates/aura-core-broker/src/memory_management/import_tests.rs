@@ -15,7 +15,11 @@ fn import_requires_preview_and_acceptance_on_the_same_vault() {
     let memory =
         MemoryService::new(VaultRoots::new(root.path().join("notes"), root.path().join("cache")));
     let source = root.path().join("example.txt");
-    let bytes = b"# External notebook\nA synthetic import.";
+    let meta = MemoryMetadata::new(MemoryScope::Global, "experience".into());
+    let doc =
+        MemoryDocument { metadata: meta, body: "# External notebook\nA synthetic import.".into() };
+    let rendered = render(&doc).expect("valid Aura v1 note");
+    let bytes = rendered.as_bytes();
     fs::write(&source, bytes).expect("external source");
     let authority = || RequestAuthority {
         authority: AuthenticatedConfigurationChannelIdentity {
@@ -31,7 +35,21 @@ fn import_requires_preview_and_acceptance_on_the_same_vault() {
         call("memory.import.prepare", json!({"vault":vault,"kind":"files","paths":[source]}))
             .expect("Core previews Main's selection");
     let task = &selected["task"]["task_id"];
-    assert_eq!(selected["task"]["entries"][0]["selected"], true);
+    assert_eq!(selected["task"]["phase"], "scanning");
+    assert_eq!(selected["task"]["entries"][0]["selected"], false);
+    assert!(
+        call(
+            "memory.import.confirm",
+            json!({"vault":vault,"task_id":task,"include":[],"exclude":[]})
+        )
+        .is_err()
+    );
+    let preview =
+        call("memory.import.advance", json!({"vault":vault,"task_id":task,"scan_after":0}))
+            .expect("preview the one file in an empty vault without accepting the import");
+    assert_eq!(&preview["task"]["task_id"], task);
+    assert_eq!(preview["task"]["phase"], "preview");
+    assert_eq!(preview["task"]["entries"][0]["selected"], true);
     assert!(!memory.roots().global.exists());
     assert!(call("memory.import.advance", json!({"vault":vault,"task_id":task})).is_err());
     let missing_project = json!({"scope":"project","workspace_id":WorkspaceId::new()});
@@ -44,6 +62,11 @@ fn import_requires_preview_and_acceptance_on_the_same_vault() {
     );
     call("memory.import.confirm", json!({"vault":vault,"task_id":task,"include":[],"exclude":[]}))
         .expect("confirm import");
+    let late_scan =
+        call("memory.import.advance", json!({"vault":vault,"task_id":task,"scan_after":0}))
+            .expect("late scan only reads the current state");
+    assert_eq!(late_scan["task"]["phase"], "running");
+    assert_eq!(late_scan["task"]["imported"], 0);
     let saved =
         call("memory.import.advance", json!({"vault":vault,"task_id":task})).expect("write batch");
     assert_eq!(saved["task"]["phase"], "complete");

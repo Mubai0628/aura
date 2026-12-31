@@ -245,3 +245,174 @@ fn a_new_note_rescores_only_its_dependents_until_the_common_threshold_moves() {
     let refreshed = owners_until_settled(&mut graph);
     assert!(refreshed >= 120, "a threshold change rescored only {refreshed} owners");
 }
+
+#[test]
+fn restore_settled_clears_pending_preserves_inferences_and_rejects_mismatch() {
+    let profile = TopicPolicy {
+        space: "settled-fixture".into(),
+        calibration: aura_memory_association_core::Calibration {
+            association_on: 0.70,
+            association_off: 0.65,
+            update_on: 0.70,
+            cluster_join: 0.65,
+        },
+    };
+    let semantic = |id: &str, body: &str, day: i64, unit: Vec<f32>| {
+        let mut row = note(Scope::Global, id, body);
+        row.day = Some(day);
+        row.vector = VectorEvidence::Current {
+            space: profile.space.clone(),
+            revision: id.into(),
+            unit: unit.clone(),
+            segments: vec![Segment {
+                input_hash: id.into(),
+                start: 0,
+                end: body.len(),
+                vector: unit,
+            }]
+            .into(),
+        };
+        row
+    };
+    let a = semantic("old", "Use `src/opal_circuit.rs` for exports.", 10, vec![1.0, 0.0]);
+    let b = semantic(
+        "new",
+        "Verify `src/opal_circuit.rs` for exports.",
+        11,
+        vec![0.9, 0.19_f32.sqrt()],
+    );
+    let c = note(Scope::Global, "other", "Read `src/other_module.rs`.");
+
+    let mut original = Projection::new(
+        Scope::Global,
+        Policy { topic: Some(profile.clone()), ..Policy::default() },
+    );
+    for row in [&a, &b, &c] {
+        original.upsert(row.clone());
+    }
+    settle(&mut original);
+    let expected_edges = original.cached_edges();
+    let expected_inferred: Vec<_> =
+        original.inferred_changes().map(|(old, new, s)| (old.clone(), new.clone(), s)).collect();
+    assert!(!expected_edges.is_empty());
+    assert!(!expected_inferred.is_empty());
+    let owners = original.snapshot_settled_owners();
+    let hash_bytes = |g: &Projection| {
+        let mut out = Vec::new();
+        g.feed_corpus_hash(|b| out.extend_from_slice(b));
+        out
+    };
+    let original_hash = hash_bytes(&original);
+
+    let mut mismatched = Projection::new(
+        Scope::Global,
+        Policy { topic: Some(profile.clone()), ..Policy::default() },
+    );
+    mismatched.upsert(a.clone());
+    assert!(!mismatched.restore_settled(&expected_edges, &owners));
+    assert!(mismatched.pending());
+
+    let mut restored =
+        Projection::new(Scope::Global, Policy { topic: Some(profile), ..Policy::default() });
+    for row in [&a, &b, &c] {
+        restored.upsert(row.clone());
+    }
+    assert!(restored.pending());
+    assert!(restored.restore_settled(&expected_edges, &owners));
+    assert!(!restored.pending());
+    assert_eq!(restored.cached_edges(), expected_edges);
+    let restored_inferred: Vec<_> =
+        restored.inferred_changes().map(|(old, new, s)| (old.clone(), new.clone(), s)).collect();
+    assert_eq!(restored_inferred, expected_inferred);
+
+    let mut edited = note(Scope::Global, "other", "Use `src/opal_circuit.rs` as well.");
+    edited.content_hash = "other-edited".into();
+    restored.upsert(edited.clone());
+    assert_ne!(hash_bytes(&restored), original_hash);
+    original.upsert(edited);
+    settle(&mut restored);
+    settle(&mut original);
+    assert_eq!(restored.cached_edges(), original.cached_edges());
+}
+
+#[test]
+fn rehash_metadata_only_updates_note_and_incident_edges_without_pending_or_rescoring() {
+    let profile = TopicPolicy {
+        space: "meta-fixture".into(),
+        calibration: aura_memory_association_core::Calibration {
+            association_on: 0.70,
+            association_off: 0.65,
+            update_on: 0.70,
+            cluster_join: 0.65,
+        },
+    };
+    let semantic = |id: &str, body: &str, hash: &str| {
+        let mut row = note(Scope::Global, id, body);
+        row.content_hash = hash.into();
+        row.vector = VectorEvidence::Current {
+            space: profile.space.clone(),
+            revision: format!("vec-{hash}"),
+            unit: vec![1.0, 0.0],
+            segments: vec![Segment {
+                input_hash: id.into(),
+                start: 0,
+                end: body.len(),
+                vector: vec![1.0, 0.0],
+            }]
+            .into(),
+        };
+        row
+    };
+    let a = semantic("alpha", "Use `src/amber_gate.rs` here.", "h1");
+    let b = semantic("beta", "Verify `src/amber_gate.rs` here.", "h2");
+    let (ka, kb) = (a.key.clone(), b.key.clone());
+    let mut graph =
+        Projection::new(Scope::Global, Policy { topic: Some(profile), ..Policy::default() });
+    graph.upsert(a);
+    graph.upsert(b);
+    settle(&mut graph);
+    let before = graph.edge(&ka, &kb).expect("edge before rehash").clone();
+    let rev_before = graph.revision();
+    let version_before = graph.note(&ka).expect("note a").version;
+
+    assert!(graph.rehash_metadata_only(&ka, "h1-standing".into(), Some("vec-h1-standing")));
+    assert!(!graph.pending(), "metadata-only rehash must not queue graph work");
+    assert!(graph.revision() > rev_before);
+    assert_eq!(graph.note(&ka).expect("note a").version, version_before);
+    assert_eq!(graph.note(&ka).expect("note a").content_hash, "h1-standing");
+    let after = graph.edge(&ka, &kb).expect("incident edge stays current");
+    assert_eq!(after.left_hash, "h1-standing");
+    assert_eq!(after.right_hash, before.right_hash);
+    assert_eq!(after.vector_stamps[0], "vec-h1-standing");
+    assert_eq!(after.vector_stamps[1], before.vector_stamps[1]);
+    assert_eq!(after.auto, before.auto);
+
+    let missing = NoteKey { scope: Scope::Global, vault: "x".into(), id: "missing".into() };
+    assert!(!graph.rehash_metadata_only(&missing, "nope".into(), None));
+}
+
+#[test]
+fn is_node_pending_targets_only_affected_nodes_after_single_note_edit() {
+    let a = note(Scope::Global, "alpha", "Check `src/red_gate.rs`.");
+    let b = note(Scope::Global, "beta", "Check `src/blue_gate.rs`.");
+    let c = note(Scope::Global, "gamma", "Check `src/green_gate.rs`.");
+    let (ka, kb, kc) = (a.key.clone(), b.key.clone(), c.key.clone());
+    let mut graph = Projection::new(Scope::Global, Policy::default());
+    for row in [a, b, c] {
+        graph.upsert(row);
+    }
+    settle(&mut graph);
+    assert!(!graph.is_node_pending(&ka));
+    assert!(!graph.is_node_pending(&kb));
+    assert!(!graph.is_node_pending(&kc));
+
+    let mut edited = note(Scope::Global, "alpha", "Check `src/red_gate.rs` and `src/orange.rs`.");
+    edited.content_hash = "alpha-v2".into();
+    graph.upsert(edited);
+    assert!(graph.pending());
+    assert!(graph.is_node_pending(&ka));
+    assert!(!graph.is_node_pending(&kb));
+    assert!(!graph.is_node_pending(&kc));
+    settle(&mut graph);
+    assert!(!graph.is_node_pending(&ka));
+}

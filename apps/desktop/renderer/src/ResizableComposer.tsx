@@ -1,6 +1,8 @@
 import type {
+  AgentAttachmentDraft,
   AgentTurnView,
   ContextUsageSummaryView,
+  MessageReferenceView,
   PermissionMode,
   PermissionModeTransition,
   PromptInspectorProjection,
@@ -10,8 +12,9 @@ import type { CommandEntry } from '@aura/contracts/generated';
 import { useContext, useRef, useState } from 'react';
 
 import { AppIcon } from './app-icons';
-import { ToolIcon } from './tool-icon';
 import { useDictation } from './speech/useDictation';
+import { SubmissionRecovery } from './agent-session/SubmissionRecovery';
+import { claimDraftCommand, invalidateDraftCommand } from './agent-session/composer-drafts';
 import { ContinueButton } from './agent-session/TurnContinuation';
 import { continuable } from './agent-session/turn-continuation';
 import { ComposerModeChip } from './ComposerModeChip';
@@ -42,13 +45,20 @@ import { useReferenceMenu, type ConversationOption } from './composer-references
 import { connectionCause, failedAction } from './agent-session/failure-text';
 import { ComposerAttachments } from './composer-attachments/ComposerAttachments';
 import type { FileActionScope } from './files/file-menu';
-import { attachmentDrafts } from './composer-attachments/attachment-files';
+import {
+  attachmentDrafts,
+  sendingAttachmentPreviews,
+} from './composer-attachments/attachment-files';
 import { ConversationAttachmentState } from './composer-attachments/ConversationAttachments';
 import { ConversationAttachmentContext } from './composer-attachments/conversation-attachment-context';
 import { QuoteBlocks } from './agent-session/quote-reply/QuoteBlocks';
 import { useQuotes } from './agent-session/quote-reply/quote-store';
 
 import { useComposerHeight } from './useComposerHeight';
+import { measureComposerBox, measureComposerOrigin } from './agent-session/message-flight';
+import { matchesShortcut } from './shortcuts/shortcut-keys';
+import { useShortcuts } from './shortcuts/shortcut-store';
+import { useWindowShortcuts } from './shortcuts/useShortcut';
 
 interface ResizableComposerProps {
   sessionId: string;
@@ -56,6 +66,7 @@ interface ResizableComposerProps {
   draftAgentPolicy?: { allowed: boolean; onChange: (allowed: boolean) => void };
   preparation?: SubmissionPreparation;
   activeTurn?: string | undefined;
+  latestTurnId?: string | undefined;
   lastTurn?: AgentTurnView | undefined;
   queuePending: boolean;
   onChanged: () => void;
@@ -112,6 +123,7 @@ function Composer({
   draftAgentPolicy,
   preparation,
   activeTurn,
+  latestTurnId,
   queuePending,
   onChanged,
   onStop,
@@ -150,11 +162,7 @@ function Composer({
     preparation,
     // A new conversation's default model is still on its way while its list is read.
     draftModelPicker !== undefined && draftModelPicker.loading && !draftModelPicker.selectedId,
-  );
-  const editor = useComposerHeight();
-  // The thinking level of the model a new conversation is about to use.
-  const draftChoice = draftModelPicker?.choices.find(
-    (choice) => choice.id === draftModelPicker.selectedId,
+    latestTurnId,
   );
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const voice = useDictation(
@@ -165,9 +173,22 @@ function Composer({
     onOpenSettings ? () => onOpenSettings('general') : undefined,
   );
   const { draft, setDraft } = voice;
+  const editor = useComposerHeight({ textareaRef, draft, sessionId });
+  const shortcuts = useShortcuts();
+  useWindowShortcuts({
+    openModelPicker: () => setModelOpenSignal((n) => n + 1),
+    toggleVoice: () => voice.toggle(),
+  });
+  // The thinking level of the model a new conversation is about to use.
+  const draftChoice = draftModelPicker?.choices.find(
+    (choice) => choice.id === draftModelPicker.selectedId,
+  );
   const [modelOpenSignal, setModelOpenSignal] = useState(0);
   const [permissionOpenSignal, setPermissionOpenSignal] = useState(0);
   const [commandNotice, setCommandNotice] = useState<{ alert: boolean; text: string }>();
+  const [registering, setRegistering] = useState(false);
+  const [optimisticallyCleared, setOptimisticallyCleared] = useState(false);
+  const composerRef = useRef<HTMLElement>(null);
   const catalog = useCommandCatalog(workspaceId);
   const skills = useSkillChoice(workspaceId, sessionId);
   // Pictures and files from the + menu, a paste or a drop.
@@ -261,6 +282,9 @@ function Composer({
         if (await submission.sendCompaction(text)) finishBlock();
         return;
       }
+      const command = claimDraftCommand(sessionId);
+      if (!command) return;
+      setRegistering(true);
       let result;
       try {
         result = await window.aura.v1.requestAgentCompaction({
@@ -268,13 +292,18 @@ function Composer({
           agent_run_id: activeRunId,
           focus: text.trim() || null,
         });
+        if (!command.ownsDraft()) return;
       } catch (reason) {
+        if (!command.ownsDraft()) return;
         const cause = connectionCause(reason) ?? '与 Aura Core 的连接出了问题';
         setCommandNotice({
           alert: true,
           text: `压缩是否登记没有确认（${cause}），任务照常继续；请稍后看任务有没有压缩，没有再输入 /compact。`,
         });
         return;
+      } finally {
+        command.release();
+        setRegistering(false);
       }
       if (!result.ok) {
         setCommandNotice({
@@ -290,13 +319,21 @@ function Composer({
       setDraft('');
       finishBlock();
       setCommandNotice({ alert: false, text: '已登记压缩，任务到安全点时执行。' });
+      return;
     }
   };
   // While a task runs, a message waits in the queue; the queue appends it at once. Terminals and
   // pages chosen with "@" are read now, as they are when it is sent.
   const restoringDraft = attached.importing || references.restoring || skills.restoring;
-  const send = () => {
-    if (restoringDraft || !voice.canSend || submission.busy || submission.needsReview) return;
+  const send = (appendImmediately = false) => {
+    if (
+      restoringDraft ||
+      !voice.canSend ||
+      submission.busy ||
+      submission.needsReview ||
+      registering
+    )
+      return;
     void (async () => {
       const text = voice.active ? await voice.beforeSend() : draft;
       if (text === undefined) return;
@@ -304,20 +341,57 @@ function Composer({
         await runBlock(slash.block, text);
         return;
       }
-      const captured = await references.captured();
+      const needsCapture = references.chosen.some((one) => Boolean(one.capture || one.resource));
+      const captured: AgentAttachmentDraft[] | undefined = needsCapture
+        ? await references.captured()
+        : [];
       if (!captured) return;
-      const sent = await submission.send(
-        skills.chosen.map((skill) => skill.id),
-        [...attachmentDrafts(attached.attachments), ...captured],
-        references.chosenReferences(),
-        false,
-        text,
+      const previews = sendingAttachmentPreviews(attached.attachments, captured);
+      const referencePreviews: MessageReferenceView[] = references.chosen.flatMap((one) =>
+        one.session ? [{ kind: 'session' as const, label: one.title }] : [],
       );
-      if (!sent) return;
-      editor.sent();
-      skills.clear();
-      attached.clear();
-      references.clearChosen();
+      const skillPreviews = skills.chosen.map((skill) => ({ name: skill.name }));
+      const hasAttachments = attached.attachments.length > 0;
+      const hasCapturedAttachments = captured.length > 0;
+      const hasQuotes = quotes.length > 0;
+      const hasReferences = references.chosen.length > 0;
+      const hasSkills = skills.chosen.length > 0;
+      const hasModeChip = !activeTurn && !queuePending && submission.mode !== 'normal';
+      const hasOptimisticChrome =
+        hasAttachments || hasQuotes || hasReferences || hasSkills || hasModeChip;
+      const origin = measureComposerOrigin(composerRef.current, textareaRef.current, {
+        hasAttachments,
+        hasCapturedAttachments,
+        hasQuotes,
+        hasText: Boolean(text.trim()),
+        hasReferences,
+      });
+      const composerBox = measureComposerBox(textareaRef.current);
+      try {
+        const sent = await submission.send(
+          skills.chosen.map((skill) => skill.id),
+          [...attachmentDrafts(attached.attachments), ...captured],
+          references.chosenReferences(),
+          text,
+          origin,
+          composerBox,
+          () => {
+            editor.sent();
+            if (hasOptimisticChrome) setOptimisticallyCleared(true);
+          },
+          appendImmediately,
+          previews,
+          referencePreviews,
+          skillPreviews,
+        );
+        if (!sent) return;
+        editor.sent();
+        skills.clear();
+        attached.clear();
+        references.clearChosen();
+      } finally {
+        setOptimisticallyCleared(false);
+      }
     })();
   };
   // Passages replied to with 回复; the send puts them before the words.
@@ -340,13 +414,12 @@ function Composer({
     !skills.chosen.length &&
     submission.mode === 'normal' &&
     lastTurn?.turn.session_id === sessionId &&
-    !lastTurn.imported &&
-    !lastTurn.peer_input
+    !lastTurn.imported
       ? lastTurn
       : undefined;
 
   return (
-    <section aria-label="消息编辑器" className="composer" style={editor.style}>
+    <section aria-label="消息编辑器" className="composer" ref={composerRef} style={editor.style}>
       <div
         aria-label="调整消息编辑器高度"
         aria-orientation="horizontal"
@@ -365,25 +438,28 @@ function Composer({
           <button
             type="button"
             aria-label={`移除命令 /${slash.block.name}`}
-            onClick={() => slash.setBlock(undefined)}
+            onClick={() => {
+              invalidateDraftCommand(sessionId);
+              slash.setBlock(undefined);
+            }}
           >
             <AppIcon name="close" size={13} />
           </button>
         </div>
       ) : null}
-      <SkillChips chosen={skills.chosen} onRemove={skills.remove} />
+      <SkillChips chosen={optimisticallyCleared ? [] : skills.chosen} onRemove={skills.remove} />
       <ReferenceChips
-        chosen={references.chosen}
+        chosen={optimisticallyCleared ? [] : references.chosen}
         error={references.captureError}
         onRemove={references.unchoose}
       />
       <ComposerAttachments
-        attachments={attached.attachments}
+        attachments={optimisticallyCleared ? [] : attached.attachments}
         error={attached.error ?? references.draftError ?? skills.draftError}
         onRemove={attached.remove}
         scope={fileScope}
       />
-      <QuoteBlocks quotes={quotes} sessionId={sessionId} />
+      <QuoteBlocks quotes={optimisticallyCleared ? [] : quotes} sessionId={sessionId} />
       <div className="composer-editor">
         <ProgramBlocks
           textarea={textareaRef}
@@ -414,11 +490,30 @@ function Composer({
             void attached.add([...event.clipboardData.files]);
           }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            const isAppendKey = matchesShortcut(event, shortcuts.appendSend);
+            const isPlainEnter =
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !event.metaKey;
+            if ((isAppendKey || isPlainEnter) && event.repeat) {
+              event.preventDefault();
+              return;
+            }
+            if (isAppendKey) {
+              event.preventDefault();
+              slash.close();
+              references.close();
+              send(true);
+              return;
+            }
             if (references.keyDown(event) || slash.keyDown(event)) return;
             if (programBlocks.keyDown(event)) return;
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (isPlainEnter) {
               event.preventDefault();
-              send();
+              send(false);
             }
           }}
           placeholder={slash.block?.argument_hint ?? '向 Aura 提问，输入 / 使用命令…'}
@@ -462,17 +557,22 @@ function Composer({
       ) : null}
       {voice.bar}
       {submission.error ? <p role="alert">{submission.error}</p> : null}
-      {submission.needsReview ? (
-        <div role="status">
-          发送结果待核对，未自动重试。
-          <button type="button" onClick={onChanged}>
-            刷新历史与队列
-          </button>
-          <button type="button" onClick={submission.acknowledge}>
-            已核对，返回编辑
-          </button>
-        </div>
-      ) : null}
+      <SubmissionRecovery
+        key={submission.recoverySession}
+        sessionId={submission.recoverySession}
+        needsReview={submission.needsReview}
+        onChanged={onChanged}
+        acknowledge={submission.acknowledge}
+        restore={submission.restorePending}
+        onAccepted={(text) => {
+          if (submission.reconciled(text)) {
+            editor.sent();
+            skills.clear();
+            attached.clear();
+            references.clearChosen();
+          }
+        }}
+      />
       <div className="composer-controls" ref={controls}>
         <div className="composer-controls-leading">
           <div className="attachment-menu-anchor" ref={attachmentMenuRef}>
@@ -541,7 +641,10 @@ function Composer({
             />
           </div>
 
-          {!activeTurn && !queuePending && submission.mode !== 'normal' ? (
+          {!optimisticallyCleared &&
+          !activeTurn &&
+          !queuePending &&
+          submission.mode !== 'normal' ? (
             <ComposerModeChip
               budgetTokens={submission.budgetTokens}
               budgetTurns={submission.budgetTurns}
@@ -623,7 +726,10 @@ function Composer({
               className={stopping ? 'send-button is-stop is-stopping' : 'send-button is-stop'}
               disabled={stopping}
               title={stopping ? '正在停止' : '停止当前任务'}
-              onClick={() => void onStop()}
+              onClick={(event) => {
+                // A second click in a send gesture may now hit Stop in the same spot.
+                if (event.detail <= 1) void onStop();
+              }}
               type="button"
             >
               <span
@@ -633,28 +739,34 @@ function Composer({
             </button>
           ) : interrupted && continuable(interrupted, true, true) ? (
             <ContinueButton item={interrupted} onChanged={onChanged} composer />
-          ) : interrupted && ['cancelled', 'failed'].includes(interrupted.turn.state.state) ? (
-            <button
-              className="send-button"
-              type="button"
-              aria-label="继续"
-              title="发送“继续”"
-              onClick={() => void submission.continueTurn()}
-            >
-              <ToolIcon name="play" size={14} />
-            </button>
           ) : (
             <button
-              aria-label={activeTurn || queuePending ? '加入下一轮队列' : '发送消息'}
+              aria-label={
+                registering
+                  ? '正在登记压缩'
+                  : activeTurn || queuePending
+                    ? '加入下一轮队列'
+                    : '发送消息'
+              }
+              aria-busy={registering || submission.busy}
               className="send-button"
               disabled={
                 empty ||
+                registering ||
                 !voice.canSend ||
                 restoringDraft ||
                 submission.busy ||
                 submission.needsReview
               }
-              title={activeTurn || queuePending ? '加入下一轮队列' : '发送消息'}
+              title={
+                activeTurn
+                  ? shortcuts.appendSend
+                    ? `加入下一轮队列（${shortcuts.appendSend} 直接追加）`
+                    : '加入下一轮队列'
+                  : queuePending
+                    ? '加入下一轮队列'
+                    : '发送消息'
+              }
               onClick={() => send()}
               type="button"
             >

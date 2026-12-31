@@ -33,6 +33,7 @@ pub(super) fn open(path: &Path, id: &str, scope: VaultScope) -> StoreResult<(Con
         return Err(Error::Invalid("Vault cache ownership is missing"));
     }
     if version == CACHE_SCHEMA_VERSION {
+        ensure_secondary_indexes(&connection)?;
         return Ok((connection, false));
     }
     if objects > 0 {
@@ -71,12 +72,28 @@ thread_local! {
     /// When the busy wait now running on this thread began. A statement runs on one thread
     /// and SQLite starts each wait at attempt 0.
     static RECALL_WAIT_START: Cell<Option<Instant>> = const { Cell::new(None) };
+    static OPTIONAL_READ: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Optional expansion reads can reuse a recall connection but must not wait for a writer.
+pub(super) fn optional_read<T>(read: impl FnOnce() -> T) -> T {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            OPTIONAL_READ.set(self.0);
+        }
+    }
+    let _reset = Reset(OPTIONAL_READ.replace(true));
+    read()
 }
 
 /// A busy timeout counts only the handler's own sleeps. On Windows each lock attempt also
 /// retries the pending lock with two 1 ms sleeps that the system timer stretches to a tick
 /// each, so a 180 ms timeout lasted over 600 ms. This handler measures the wait on the clock.
 fn recall_busy(attempt: i32) -> bool {
+    if OPTIONAL_READ.get() {
+        return false;
+    }
     const STEP: Duration = Duration::from_millis(10);
     let now = Instant::now();
     let started = RECALL_WAIT_START.with(|start| match start.get() {
@@ -92,6 +109,18 @@ fn recall_busy(attempt: i32) -> bool {
     }
     std::thread::sleep(STEP.min(left));
     true
+}
+
+fn ensure_secondary_indexes(connection: &Connection) -> StoreResult<()> {
+    connection.execute_batch(
+        "CREATE INDEX IF NOT EXISTS memory_entries_high_priority_prefs \
+             ON memory_entries(importance DESC, updated_at DESC, relative_path) \
+             WHERE status='active' AND valid=1 AND standing=0 AND importance>=4 AND category IN ('conventions','decisions'); \
+         CREATE INDEX IF NOT EXISTS memory_entries_active_catalog \
+             ON memory_entries(updated_at DESC, relative_path) \
+             WHERE status='active' AND valid=1;",
+    )?;
+    Ok(())
 }
 
 fn connect(path: &Path) -> StoreResult<Connection> {

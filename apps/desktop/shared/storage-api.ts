@@ -9,6 +9,8 @@ type Read<M extends keyof AgentMainParams> = () => Promise<ResultEnvelope<AgentM
 /** 设置 → 系统 → 存储: where the data and the installation are, moving the data, and old data. */
 export interface StorageApiV1 {
   overview: Read<'storage.overview'>;
+  checkpoints: Request<'storage.checkpoints.list'>;
+  updateCheckpoints: Request<'storage.checkpoints.apply'>;
   /** Whether the data can go to a folder, or back to the default places. */
   check: Request<'storage.check'>;
   /** Asks for the move; it happens at the next start. */

@@ -99,6 +99,7 @@ fn probe_cases() -> Vec<Case> {
 
 fn top(
     ev: &EvalVault<'_>,
+    query: &str,
     terms: &QueryTerms,
     scoring: Scoring,
     floor: f64,
@@ -109,6 +110,7 @@ fn top(
     }
     let direct = ev.rank(terms, 64, scoring, now);
     let expanded = ev.with_aliases(
+        query,
         terms,
         &direct,
         scoring,
@@ -190,13 +192,20 @@ fn compare_scoring_with_words_chosen_by_how_many_notes_contain_them() {
         println!("eval_words case={} fts={:?}", case.name, chosen.fts());
         for (slot, (name, scoring, select)) in variants.iter().enumerate() {
             let terms = if *select { &chosen } else { &all_words };
-            let found = top(ev, terms, *scoring, 0.0, now);
+            let found = top(ev, &case.query, terms, *scoring, 0.0, now);
             metrics[slot].case(name, case, ev, &found);
         }
         let live = current_hits(ev, &case.query);
+        if case.name == "corrected_title" {
+            assert_eq!(
+                live.iter().map(|hit| &hit.path).collect::<Vec<_>>(),
+                case.expected.iter().collect::<Vec<_>>(),
+                "a report delivery does not name the release checklist or its alias"
+            );
+        }
         production.case("production/R1/selected-words", case, ev, &live);
         for (slot, &r) in floors.iter().enumerate() {
-            let found = top(ev, &chosen, Scoring::R1(0.25), r, now);
+            let found = top(ev, &case.query, &chosen, Scoring::R1(0.25), r, now);
             floor_metrics[slot].case(&format!("R1/floor/{r:.1}"), case, ev, &found);
             if identities(&found) != identities(&live) {
                 mismatches[slot].push(case.query.clone());

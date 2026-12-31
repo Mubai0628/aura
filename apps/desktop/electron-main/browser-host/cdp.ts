@@ -61,6 +61,15 @@ export class PageDebugger {
   readonly network = new NetworkLog();
   /** Synthetic input in flight: the page's input events now are Aura's, not the user's. */
   synthetic = 0;
+  guard: ((method: string) => boolean) | undefined;
+  redactLogs = false;
+  forgetPrivate() {
+    this.#entries = [];
+    this.#unread = 0;
+    this.#dialogs = [];
+    this.#urls.clear();
+    this.network.clear();
+  }
   readonly #devtools: DevTools;
   #entries: ConsoleEntry[] = [];
   /** The first entry the next result has not reported yet. */
@@ -96,6 +105,8 @@ export class PageDebugger {
   }
 
   send<T = Params>(method: string, params?: object): Promise<T> {
+    if (this.guard && !this.guard(method))
+      return Promise.reject(new Error('页面已变化或已由用户接管。'));
     return this.#devtools.sendCommand(method, params) as Promise<T>;
   }
 
@@ -137,6 +148,12 @@ export class PageDebugger {
   }
 
   #message(method: string, params: Params): void {
+    if (
+      this.redactLogs &&
+      method !== 'Page.frameNavigated' &&
+      method !== 'Page.javascriptDialogOpening'
+    )
+      return;
     this.network.message(method, params);
     switch (method) {
       case 'Runtime.consoleAPICalled': {

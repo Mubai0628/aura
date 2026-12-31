@@ -192,6 +192,7 @@ impl AgentApplication {
             }
             let turn = self.turn(run_id).await?;
             let turn_task_id = turn.turn_task_id;
+            let _retry_guard = super::retry_status::Forget(turn_task_id);
             // This turn may act on the desktop: an earlier turn's takeover is no longer listed.
             if let Some(desktop) = self.execution.desktop.get() {
                 desktop.turn_runs(turn.session_id, turn_task_id);
@@ -316,6 +317,23 @@ impl AgentApplication {
                             continuation::next(db, run_id)
                         })
                         .await?;
+                    if matches!(next, AgentContinuation::CompletionReminder { .. }) {
+                        let loop_stop = self
+                            .store
+                            .read(
+                                StoreStep::run(run_id, "agent.drive.empty_continuation_guard"),
+                                move |db| {
+                                    aura_persistence_v2::agent::guard::empty_continuation_stop(
+                                        db, run_id,
+                                    )
+                                },
+                            )
+                            .await?;
+                        if let Some(code) = loop_stop {
+                            self.interrupt(run_id, code, false).await?;
+                            return Ok(());
+                        }
+                    }
                     let binding =
                         self.execution.persistence.session_model_binding_state(turn.session_id)?;
                     let profile = match binding.binding {
@@ -436,7 +454,50 @@ impl AgentApplication {
                                         &failure.failure,
                                         Some(streak),
                                     );
+                                    let delay =
+                                        super::transient::wait_duration(streak, &failure.failure);
+                                    let (next_attempt, max_attempts) =
+                                        super::transient::display_attempt_progress(
+                                            streak,
+                                            limit,
+                                            &failure.failure,
+                                        );
+                                    let reason =
+                                        super::transient::retry_reason_label(&failure.failure)
+                                            .to_owned();
+                                    let now = UtcTimestamp::now();
+                                    let wait_until = UtcTimestamp::from_value(
+                                        now.value()
+                                            + time::Duration::milliseconds(
+                                                i64::try_from(delay.as_millis())
+                                                    .unwrap_or(i64::MAX),
+                                            ),
+                                    );
+                                    super::retry_status::set(
+                                        turn.turn_task_id,
+                                        aura_projection_contract::AgentModelRetryingView {
+                                            phase: aura_projection_contract::AgentModelRetryPhase::Waiting,
+                                            attempt: next_attempt,
+                                            max_attempts,
+                                            reason: reason.clone(),
+                                            since: now,
+                                            wait_until: Some(wait_until),
+                                        },
+                                    );
                                     super::transient::wait(streak, &failure.failure, &cancel).await;
+                                    if !cancel.is_cancelled() {
+                                        super::retry_status::set(
+                                            turn.turn_task_id,
+                                            aura_projection_contract::AgentModelRetryingView {
+                                                phase: aura_projection_contract::AgentModelRetryPhase::Connecting,
+                                                attempt: next_attempt,
+                                                max_attempts,
+                                                reason,
+                                                since: UtcTimestamp::now(),
+                                                wait_until: None,
+                                            },
+                                        );
+                                    }
                                     continue;
                                 }
                             }
@@ -445,6 +506,7 @@ impl AgentApplication {
                             )));
                         }
                         TransportRunTerminal::Completed { .. } => {
+                            super::retry_status::clear(turn.turn_task_id);
                             self.complete_window_trial(run_id, &snapshot).await?;
                             self.after_model_call(run_id, snapshot.model_step_id).await?;
                         }

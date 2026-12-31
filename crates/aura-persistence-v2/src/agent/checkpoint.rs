@@ -1,5 +1,6 @@
 //! Immutable model-boundary authority. It is stored before the Provider call,
 //! never reconstructed from newer state after receiving model Tool arguments.
+pub use super::resumption_effects::repeated_calls;
 use super::{facts, lineage, session, turns};
 use aura_agent_domain::{AgentRunState, ModelStepState};
 use aura_domain_common::{
@@ -229,6 +230,7 @@ pub fn verify_live_call(
         .ok_or(Error::Conflict)?
         .canonical_name
         .as_str();
+    super::resumption_effects::check(db, &turn, &call.call, name)?;
     if (turn.lineage_resolution_required || !current.pending_user_event_ids.is_empty())
         && !matches!(
             name,

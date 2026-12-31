@@ -1,10 +1,11 @@
+import { MessageActionsRef } from './message-action-distance';
 import type { AgentInboxProjection, AgentPendingMessage } from '@aura/contracts/generated';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { copyText } from '../clipboard';
 import { MessageAttachments } from '../composer-attachments/MessageAttachments';
 import { MessageReferencesLine } from '../composer-references/MessageReferences';
+import { MarkdownBlocks } from '../markdown-body';
 import { ToolIcon } from '../tool-icon';
-import { QuotedWords } from './quote-reply/QuotedWords';
 import { userMessage } from './user-message';
 import { connectionCause, failedAction } from './failure-text';
 import './pending-additions.css';
@@ -19,11 +20,13 @@ export function PendingAdditions({
   turnTaskId,
   onChanged,
   adoptedIds,
+  hiddenAdditionId,
 }: {
   inbox: AgentInboxProjection;
   turnTaskId: string;
   onChanged: () => void;
   adoptedIds?: ReadonlySet<string> | undefined;
+  hiddenAdditionId?: string | undefined;
 }) {
   const waiting = inbox.messages.filter(
     (message) =>
@@ -37,6 +40,7 @@ export function PendingAdditions({
       inbox={inbox}
       message={message}
       onChanged={onChanged}
+      flightHidden={hiddenAdditionId === message.message_id}
     />
   ));
 }
@@ -45,10 +49,12 @@ function PendingAddition({
   inbox,
   message,
   onChanged,
+  flightHidden = false,
 }: {
   inbox: AgentInboxProjection;
   message: AgentPendingMessage;
   onChanged: () => void;
+  flightHidden?: boolean | undefined;
 }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -103,24 +109,29 @@ function PendingAddition({
   return (
     <article
       aria-label="追加信息"
-      className="agent-user-message agent-steer-message agent-pending-addition"
+      data-addition-id={message.message_id}
+      className={
+        flightHidden
+          ? 'agent-user-message agent-steer-message agent-pending-addition agent-flight-hidden'
+          : 'agent-user-message agent-steer-message agent-pending-addition'
+      }
     >
       <span aria-label="等待模型接收" className="agent-pending-dots" role="status">
         <i />
         <i />
         <i />
       </span>
-      {message.text ? (
-        <QuotedWords className="agent-message-text" text={message.text} words={(text) => text} />
-      ) : null}
       <MessageAttachments sessionId={inbox.session_id} attachments={message.attachments ?? []} />
+      {message.text ? (
+        <MarkdownBlocks className="agent-message-text" programs text={message.text} />
+      ) : null}
       <MessageReferencesLine references={message.references} />
       <div className="agent-user-actions">
-        <div className="agent-reply-actions">
+        <div className="agent-reply-actions" ref={useContext(MessageActionsRef)}>
           {message.text ? (
             <button
               aria-label={copyLabel}
-              className="icon-button agent-reply-action"
+              className="agent-reply-action"
               onClick={() => void copy()}
               title={copyLabel}
               type="button"
@@ -130,7 +141,7 @@ function PendingAddition({
           ) : null}
           <button
             aria-label="撤回到队列"
-            className="icon-button agent-reply-action"
+            className="agent-reply-action"
             disabled={busy}
             onClick={() => void revoke()}
             title="撤回到队列"

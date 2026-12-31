@@ -44,7 +44,12 @@ fn request_text(provider: &Provider) -> String {
         .as_array()
         .expect("chat messages")
         .iter()
-        .filter(|message| message["role"] == "user")
+        .filter(|message| {
+            message["role"] == "user"
+                && !message["content"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("<Current-Task-State>"))
+        })
         .filter_map(|message| message["content"].as_str())
         .collect::<Vec<_>>()
         .join("\n")

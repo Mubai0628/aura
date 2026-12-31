@@ -125,6 +125,24 @@ impl MemoryIndex {
         removed: &[String],
         history: &[MemoryHistory],
     ) -> StoreResult<()> {
+        self.update_files_and_history_inner(files, removed, history, false)
+    }
+
+    pub fn update_files_and_history_metadata_only(
+        &mut self,
+        files: &[IndexedFile],
+        history: &[MemoryHistory],
+    ) -> StoreResult<()> {
+        self.update_files_and_history_inner(files, &[], history, true)
+    }
+
+    fn update_files_and_history_inner(
+        &mut self,
+        files: &[IndexedFile],
+        removed: &[String],
+        history: &[MemoryHistory],
+        metadata_only: bool,
+    ) -> StoreResult<()> {
         if files.is_empty() && removed.is_empty() {
             return self.append_history(history);
         }
@@ -147,30 +165,18 @@ impl MemoryIndex {
         let duplicates = mark_duplicates(&tx)?;
         super::history::insert_history(&tx, history)?;
         tx.commit()?;
-        self.canvas.record(
-            removed.iter().cloned().chain(files.iter().map(|f| f.path.clone())).chain(duplicates),
-        );
+        if metadata_only && removed.is_empty() && duplicates.is_empty() {
+            self.canvas.record_metadata_only(files.iter().map(|f| f.path.clone()));
+        } else {
+            self.canvas.record(
+                removed
+                    .iter()
+                    .cloned()
+                    .chain(files.iter().map(|f| f.path.clone()))
+                    .chain(duplicates),
+            );
+        }
         Ok(())
-    }
-
-    pub fn tagged_paths(
-        &self,
-        tag: &str,
-        category: Option<&str>,
-        include_inactive: bool,
-        limit: u32,
-    ) -> StoreResult<Vec<(String, String)>> {
-        let mut statement = self.connection.prepare(
-            "SELECT e.relative_path,e.content_hash FROM memory_entries e
-             WHERE e.valid=1 AND (?3 OR e.status NOT IN ('forgotten','archived','superseded'))
-             AND (?2 IS NULL OR e.category=?2)
-             AND EXISTS(SELECT 1 FROM json_each(e.metadata_json, '$.tags') WHERE value=?1)
-             ORDER BY e.updated_at DESC,e.relative_path LIMIT ?4",
-        )?;
-        let rows = statement.query_map(params![tag, category, include_inactive, limit], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn active_exact_body_paths(&self, body: &str, limit: usize) -> StoreResult<Vec<String>> {

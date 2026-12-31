@@ -6,6 +6,20 @@ use aura_core_broker::agent_store::StoreStep;
 use aura_persistence_v2::agent::{inbox, session};
 
 impl AgentApplication {
+    /// Durable intake, also after the process-local outcome ledger has gone away.
+    pub async fn submission_receipt(
+        self: &Arc<Self>,
+        probe: AgentSubmissionProbe,
+    ) -> anyhow::Result<AgentSubmissionReceipt> {
+        self.ensure_session(probe.session_id).await?;
+        Ok(self
+            .store
+            .read(StoreStep::operation("agent.submission.receipt"), move |db| {
+                inbox::submission_receipt(db, &probe)
+            })
+            .await?)
+    }
+
     /// Mirrors one primary-registry Session (and its Workspace) into the V2
     /// execution store.
     ///
@@ -311,6 +325,7 @@ impl AgentApplication {
     }
 
     pub(super) async fn drain_inbox(self: &Arc<Self>, id: SessionId) -> anyhow::Result<()> {
+        let Some(_permit) = self.installer.scheduling(Some(id))? else { return Ok(()) };
         let pending = self
             .store
             .read(StoreStep::operation("agent.inbox.drain"), move |db| {

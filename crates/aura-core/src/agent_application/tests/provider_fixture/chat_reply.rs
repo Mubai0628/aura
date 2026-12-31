@@ -68,7 +68,7 @@ pub(super) fn delta(reply: ChatReply<'_>, call: &impl Fn(&str, Value, usize) -> 
                 .into_iter()
                 .flatten()
                 .rev()
-                .take_while(|message| message["role"] != "user")
+                .take_while(|message| message["role"] != "user" || message["content"] != user)
                 .any(|message| message["role"] == "tool")
         {
             return invoke("fs.read", json!({"path":path,"range":{"range_kind":"full"}}), 0);
@@ -253,10 +253,11 @@ pub(super) fn delta(reply: ChatReply<'_>, call: &impl Fn(&str, Value, usize) -> 
         };
         let arguments: Value = serde_json::from_str(arguments).expect("the scenario's arguments");
         let loaded = body["tools"].as_array().is_some_and(|tools| {
+            let clean = tool.replace('.', "_");
             tools.iter().any(|t| {
                 t["function"]["name"]
                     .as_str()
-                    .is_some_and(|name| name.starts_with(&format!("{}__", tool.replace('.', "_"))))
+                    .is_some_and(|name| name == clean || name.starts_with(&format!("{clean}__")))
             })
         });
         return if loaded {
@@ -272,10 +273,11 @@ pub(super) fn delta(reply: ChatReply<'_>, call: &impl Fn(&str, Value, usize) -> 
         let arguments: Value = serde_json::from_str(arguments).expect("the scenario's arguments");
         // A tool not loaded by default is reached through the unified entry, as a model does.
         let loaded = body["tools"].as_array().is_some_and(|tools| {
+            let clean = tool.replace('.', "_");
             tools.iter().any(|t| {
                 t["function"]["name"]
                     .as_str()
-                    .is_some_and(|name| name.starts_with(&format!("{}__", tool.replace('.', "_"))))
+                    .is_some_and(|name| name == clean || name.starts_with(&format!("{clean}__")))
             })
         });
         return if called {
@@ -296,8 +298,9 @@ pub(super) fn delta(reply: ChatReply<'_>, call: &impl Fn(&str, Value, usize) -> 
             json!({"role":"assistant","tool_calls":[call("web.search",json!({"query":"aura fixture query","max_results":3}),0)]})
         };
     }
-    if matches!(scenario, Scenario::ClearOldResults) {
-        return if ordinal <= 10 {
+    if matches!(scenario, Scenario::ClearOldResults | Scenario::SummaryOutage) {
+        let reads = if matches!(scenario, Scenario::SummaryOutage) { 15 } else { 11 };
+        return if ordinal < reads {
             json!({"role":"assistant","tool_calls":[call("fs.read",json!({"path":format!("read-{ordinal}.txt"),"range":{"range_kind":"full"},"explicit_encoding":null}),0)]})
         } else {
             json!({"role":"assistant","content":"Every read is done."})
@@ -355,7 +358,7 @@ pub(super) fn delta(reply: ChatReply<'_>, call: &impl Fn(&str, Value, usize) -> 
         // The response that inflates history is truncated, never a
         // final answer: a complete tool-free answer now legitimately
         // ends the turn, so compaction would never be reached.
-        json!({"role":"assistant","content":format!("Observed intermediate response {ordinal}: {}","stable historical detail ".repeat(4500))})
+        json!({"role":"assistant","content":format!("Observed intermediate response {ordinal}: {}","stable historical detail ".repeat(3500))})
     } else if recheck {
         json!({"role":"assistant","tool_calls":[call("task_lineage.read_sources",json!({"lineage_id":turn["lineage_id"],"expected_lineage_revision":selected["revision"],"source_event_ids":[turn["root_user_event_id"]]}),0)]})
     } else if matches!(scenario, Scenario::Plan) {
@@ -402,6 +405,8 @@ pub(super) fn delta(reply: ChatReply<'_>, call: &impl Fn(&str, Value, usize) -> 
         response
     } else if matches!(scenario, Scenario::EmptyText) && ordinal == 0 {
         json!({"role":"assistant","content":""})
+    } else if matches!(scenario, Scenario::ThinkingCutOffForever) {
+        json!({"role":"assistant","reasoning_content":"We"})
     } else if matches!(scenario, Scenario::ThinkingOnly | Scenario::ThinkingCutOff) && ordinal == 0
     {
         json!({"role":"assistant","reasoning_content":"Considering the greeting, but never answering it."})

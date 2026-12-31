@@ -23,13 +23,42 @@ export function RequestFields({
   const { offered, suggestedTokens } = draft;
   return (
     <>
-      <FormRow issue={issueOf('max_output_tokens')} name="最大输出" unit="token">
+      <FormRow
+        hint={
+          draft.maxOutputLimit === undefined
+            ? undefined
+            : `不能超过上下文窗口的 80%（当前上限 ${draft.maxOutputLimit.toLocaleString('zh-CN')} token）`
+        }
+        issue={issueOf('max_output_tokens')}
+        name="最大输出"
+        unit="token"
+      >
         <input
           {...field('max_output_tokens', '最大输出')}
+          max={draft.maxOutputLimit}
           min={1}
           type="number"
           value={draft.maxOutputTokens}
           onChange={(event) => draft.setMaxOutputTokens(numberOrBlank(event.target.value))}
+        />
+      </FormRow>
+      <FormRow
+        hint="上下文超过此比例时自动压缩，默认 85%"
+        issue={issueOf('compaction_threshold_percent')}
+        name="压缩阈值"
+        unit="%"
+      >
+        <input
+          {...field('compaction_threshold_percent', '压缩阈值')}
+          max={95}
+          min={25}
+          placeholder="85"
+          step={1}
+          type="number"
+          value={draft.compactionThresholdPercent}
+          onChange={(event) =>
+            draft.setCompactionThresholdPercent(numberOrBlank(event.target.value))
+          }
         />
       </FormRow>
       <FormRow

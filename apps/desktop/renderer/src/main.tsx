@@ -1,4 +1,4 @@
-// The rain on the startup screen starts before anything else is evaluated.
+// The startup wireframe animation begins before anything else is evaluated.
 import './splash/start-splash';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

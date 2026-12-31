@@ -71,6 +71,8 @@ test('forgetting asks first, writes against the note hash, and 撤销 replays th
     }),
   );
   expect(await screen.findByText(/已遗忘“构建约定”/u)).toBeTruthy();
+  expect(screen.queryByRole('complementary', { name: '记忆详情' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /构建约定/u })).toBeNull();
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
   await userEvent.click(screen.getByRole('button', { name: '撤销' }));

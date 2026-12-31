@@ -59,6 +59,7 @@ export function PickList({
   const [page, setPage] = useState(0);
   const [asking, setAsking] = useState<PickAction>();
   const [running, setRunning] = useState<string>();
+  const runningRef = useRef(false);
   const list = useRef<HTMLUListElement>(null);
   const found = useMemo(() => {
     const wanted = words.trim().toLocaleLowerCase();
@@ -84,7 +85,8 @@ export function PickList({
       return next;
     });
   const run = async (action: PickAction) => {
-    if (running) return;
+    if (runningRef.current || running) return;
+    runningRef.current = true;
     setRunning(action.name);
     try {
       const { done, settle } = await action.run(chosen.map((row) => row.id));
@@ -94,6 +96,7 @@ export function PickList({
       settle();
       setPicked((now) => new Set([...now].filter((id) => !gone.has(id))));
     } finally {
+      runningRef.current = false;
       setAsking(undefined);
       setLeaving(new Set());
       setRunning(undefined);

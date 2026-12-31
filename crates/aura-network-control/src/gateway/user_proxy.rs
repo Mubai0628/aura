@@ -128,6 +128,8 @@ pub(super) struct HopSendError {
     pub error: NetworkControlError,
     /// A fact about this hop only; a previous redirect may already have sent a request.
     pub request_not_started: bool,
+    /// True only when the local loopback proxy port itself could not be reached.
+    pub fallback_to_direct: bool,
 }
 
 pub async fn probe_user_proxy(proxy: &ToolNetworkProxyV1) -> Result<(), NetworkControlError> {

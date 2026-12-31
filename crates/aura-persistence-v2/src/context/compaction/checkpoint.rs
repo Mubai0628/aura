@@ -13,7 +13,8 @@ pub fn usable_checkpoint(
     let mut skipped = false;
     let is_peer = |run| -> StoreResult<bool> {
         Ok(db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_collaboration_deliveries WHERE target_run_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM agent_collaboration_deliveries WHERE target_run_id=?1
+                UNION ALL SELECT 1 FROM events peer WHERE peer.kind='agent.peer_attempt' AND peer.owner=?1)",
             [AgentRunId::to_string(&run)],
             |r| r.get(0),
         )?)

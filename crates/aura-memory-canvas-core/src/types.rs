@@ -212,6 +212,16 @@ impl Default for Policy {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CompactOwner {
+    #[serde(rename = "s", default, skip_serializing_if = "Vec::is_empty")]
+    pub seen: Vec<u32>,
+    #[serde(rename = "p", default, skip_serializing_if = "Vec::is_empty")]
+    pub proposed: Vec<u32>,
+    #[serde(rename = "i", default, skip_serializing_if = "Vec::is_empty")]
+    pub inferred: Vec<(u32, bool, f64)>,
+}
+
 pub fn radius(degree: usize) -> f64 {
     let fraction = ((degree as f64 + 1.0).ln() / 65.0_f64.ln()).min(1.0);
     (36.0 + (576.0 - 36.0) * fraction).sqrt()

@@ -14,7 +14,7 @@ mod routes;
 mod template;
 mod views;
 
-pub use builtin::builtin_profiles;
+pub use builtin::{builtin_profiles, supports_flash_checkpoints};
 pub use drafts::catalog_package_protocol;
 #[doc(hidden)]
 pub use errors::all_phrases;

@@ -28,6 +28,5 @@ mod errors;
 mod probe;
 mod request;
 use request::common_openai_headers;
-pub use request::replayed_task_states;
 mod wire;
 use wire::*;

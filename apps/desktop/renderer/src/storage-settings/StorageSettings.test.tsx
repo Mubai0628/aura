@@ -91,6 +91,45 @@ afterEach(() => {
 });
 
 describe('设置 → 系统 → 存储', () => {
+  it('offers checkpoint management when the new storage read is available', async () => {
+    const read = vi.fn(async () =>
+      ok({
+        revision: 'a'.repeat(64),
+        policy: {
+          retention_days: 30,
+          recent_tasks: 100,
+          soft_limit_mib: 1024,
+          hard_limit_mib: 2048,
+        },
+        usage: {
+          bytes: 0,
+          reclaimable_bytes: 0,
+          reclaimable_tasks: 0,
+          pinned: 0,
+          tasks: 0,
+          protected: 0,
+        },
+        used_bytes: 0,
+        charged_bytes: 0,
+        items: [],
+        total_rows: 0,
+      }),
+    );
+    Object.defineProperty(window, 'aura', {
+      configurable: true,
+      value: { v1: { storage: { ...api, checkpoints: read }, ...worktrees } },
+    });
+    render(<StorageSettings coreReady />);
+    await screen.findByRole('listitem', { name: '数据' });
+    const group = screen.getByRole('region', { name: '文件检查点' });
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith({ view: { scope: 'projects' }, offset: 0 }),
+    );
+    await within(group).findByRole('button', { name: '保留策略' });
+    expect(
+      within(group).getByRole('button', { name: '清理可释放项' }).hasAttribute('disabled'),
+    ).toBe(true);
+  });
   it('shows where the data and the installation are, with their sizes, and opens their folders', async () => {
     const user = userEvent.setup();
     render(<StorageSettings coreReady />);

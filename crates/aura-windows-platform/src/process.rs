@@ -7,8 +7,8 @@ use windows_sys::Win32::{
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
         RemoteDesktop::ProcessIdToSessionId,
         Threading::{
-            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-            QueryFullProcessImageNameW, WaitForSingleObject,
+            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+            QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
         },
     },
 };
@@ -31,19 +31,27 @@ pub struct RetainedProcess {
 }
 
 impl RetainedProcess {
+    pub fn same_logon(&self) -> io::Result<bool> {
+        Ok(crate::security::process_logon_sid(self.handle.as_raw())?
+            == crate::security::current_logon_sid_string()?)
+    }
+
     #[must_use]
     pub const fn identity(&self) -> &ProcessIdentity {
         &self.identity
     }
 
     pub fn is_running(&self) -> io::Result<bool> {
-        // SAFETY: the retained process handle remains valid for this object's
-        // lifetime and is opened with SYNCHRONIZE.
-        match unsafe { WaitForSingleObject(self.handle.as_raw(), 0) } {
-            WAIT_TIMEOUT => Ok(true),
-            WAIT_OBJECT_0 => Ok(false),
-            _ => Err(io::Error::last_os_error()),
-        }
+        running(&self.handle)
+    }
+}
+
+fn running(process: &OwnedHandle) -> io::Result<bool> {
+    // SAFETY: the retained handle is valid for this call and was opened with SYNCHRONIZE.
+    match unsafe { WaitForSingleObject(process.as_raw(), 0) } {
+        WAIT_TIMEOUT => Ok(true),
+        WAIT_OBJECT_0 => Ok(false),
+        _ => Err(io::Error::last_os_error()),
     }
 }
 
@@ -78,14 +86,104 @@ pub(crate) fn execution_process_token(expected: &ProcessIdentity) -> io::Result<
 }
 
 pub fn retain_process(process_id: u32) -> io::Result<RetainedProcess> {
+    let process = open_for_query(process_id)?;
+    let identity = snapshot_process_handle(process.as_raw(), process_id)?;
+    Ok(RetainedProcess { identity, handle: process })
+}
+
+fn open_for_query(process_id: u32) -> io::Result<OwnedHandle> {
     // SAFETY: OpenProcess is called with a concrete PID and a non-inheritable
     // handle request. The returned handle is validated and owned immediately.
     let raw = unsafe {
         OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE_ACCESS, 0, process_id)
     };
-    let process = OwnedHandle::from_raw(raw)?;
-    let identity = snapshot_process_handle(process.as_raw(), process_id)?;
-    Ok(RetainedProcess { identity, handle: process })
+    OwnedHandle::from_raw(raw)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunningProcessInfo {
+    pub creation_time_100ns: u64,
+    pub executable_name: Option<String>,
+}
+
+/// Current owner of a recorded PID, in Windows FILETIME ticks plus its image file name when
+/// readable. An inaccessible process must remain distinguishable from one that has exited.
+pub fn running_process_info(process_id: u32) -> io::Result<Option<RunningProcessInfo>> {
+    use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
+    if process_id == 0 {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid process identifier"));
+    }
+    let process = match open_for_query(process_id) {
+        Ok(handle) => handle,
+        Err(error) if error.raw_os_error() == i32::try_from(ERROR_INVALID_PARAMETER).ok() => {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    if !running(&process)? {
+        return Ok(None);
+    }
+    let creation_time_100ns = process_creation_time(process.as_raw())?;
+    let executable_name = process_image_path(process.as_raw())
+        .ok()
+        .and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()));
+    Ok(Some(RunningProcessInfo { creation_time_100ns, executable_name }))
+}
+
+/// Current owner of a recorded PID, in Windows FILETIME ticks. An inaccessible
+/// process must remain distinguishable from one that has exited.
+pub fn running_process_creation_time(process_id: u32) -> io::Result<Option<u64>> {
+    Ok(running_process_info(process_id)?.map(|info| info.creation_time_100ns))
+}
+
+/// Terminates a recorded process only when its identity matches `creation_time_100ns <= max_creation_time_100ns`.
+/// Returns `Ok(true)` when the process has already exited, was replaced by a newer PID owner, or
+/// was confirmed terminated within the wait window; `Ok(false)` when termination was signaled but
+/// the process did not exit before the timeout.
+pub fn terminate_process_if_matches(
+    process_id: u32,
+    max_creation_time_100ns: u64,
+) -> io::Result<bool> {
+    use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
+    if process_id == 0 || process_id == std::process::id() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid process identifier"));
+    }
+    // SAFETY: OpenProcess requests query, terminate, and wait rights for one concrete PID.
+    // OwnedHandle takes ownership immediately and validates the returned handle.
+    let raw = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE_ACCESS,
+            0,
+            process_id,
+        )
+    };
+    let process = match OwnedHandle::from_raw(raw) {
+        Ok(handle) => handle,
+        Err(error) if error.raw_os_error() == i32::try_from(ERROR_INVALID_PARAMETER).ok() => {
+            return Ok(true);
+        }
+        Err(error) => return Err(error),
+    };
+    if !running(&process)? {
+        return Ok(true);
+    }
+    let creation_time_100ns = process_creation_time(process.as_raw())?;
+    if creation_time_100ns > max_creation_time_100ns {
+        return Ok(true);
+    }
+    // SAFETY: `process` is a validated handle opened with PROCESS_TERMINATE and SYNCHRONIZE.
+    if unsafe { TerminateProcess(process.as_raw(), 1) } == 0 {
+        if !running(&process)? {
+            return Ok(true);
+        }
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `process` is a valid handle opened with SYNCHRONIZE; wait up to 3s for exit.
+    match unsafe { WaitForSingleObject(process.as_raw(), 3000) } {
+        WAIT_OBJECT_0 => Ok(true),
+        WAIT_TIMEOUT => Ok(false),
+        _ => Err(io::Error::last_os_error()),
+    }
 }
 
 pub fn named_pipe_client_identity(pipe: &NamedPipeServer) -> io::Result<ProcessIdentity> {
@@ -285,5 +383,38 @@ pub fn current_process_thread_count() -> io::Result<u32> {
             }
         }
         Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn terminate_process_if_matches_checks_creation_time_and_stops_matching_child() {
+        let mut child = Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", "Start-Sleep -Seconds 30"])
+            .spawn()
+            .expect("spawn powershell child");
+        let pid = child.id();
+        let info =
+            running_process_info(pid).expect("query child").expect("child should be running");
+
+        assert!(terminate_process_if_matches(pid, 0).expect("mismatch refuses termination"));
+        assert!(
+            running_process_info(pid).expect("query child after mismatch").is_some(),
+            "child must remain alive when creation time does not match"
+        );
+
+        let max_time = info.creation_time_100ns.saturating_add(10_000_000);
+        assert!(
+            terminate_process_if_matches(pid, max_time).expect("matching termination succeeds")
+        );
+        let _ = child.wait();
+        assert!(
+            running_process_info(pid).expect("query child after stop").is_none(),
+            "child must be gone after matching termination"
+        );
     }
 }

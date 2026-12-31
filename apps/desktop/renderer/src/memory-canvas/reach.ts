@@ -5,12 +5,12 @@ import type { Web } from './web';
 export const SLACK = 1.12;
 /** A ball this many times as heavy as the dragged one stays where it is. */
 const HEAVIER = 1.5;
-const HOPS = 3;
+const HOPS = 2;
 /** The furthest that lines can be stretched, for a moment, past where a ball can stay. */
-const STRETCH = 90;
+const STRETCH = 64;
 /** Balls linked through others go along until this share of the picture does. */
-const SHARE = 0.45;
-const MOST = 80;
+const SHARE = 0.35;
+const MOST = 24;
 
 interface Tie {
   readonly at: Point;

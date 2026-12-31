@@ -89,10 +89,11 @@ export async function dispatchMemoryCommand(
   if (core === undefined) throw new Error(CORE_NOT_READY_MESSAGE);
   if (command === 'memory.import.choose') {
     const input = params as MemoryImportPick;
-    const paths = await chooseMemoryImportSources(owner(event, 'Memory import'), input.kind);
+    const mode = input.mode ?? 'aura_native';
+    const paths = await chooseMemoryImportSources(owner(event, 'Memory import'), input.kind, mode);
     return paths === null
       ? { task: null }
-      : core.domains.memory('memory.import.prepare', { ...input, paths });
+      : core.domains.memory('memory.import.prepare', { ...input, mode, paths });
   }
   if (command === 'memory.instructions.open_directory') {
     const view = await core.domains.memory('memory.instructions.get', {});

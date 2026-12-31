@@ -206,6 +206,7 @@ impl AgentApplication {
         let runtime = self.execution.runtime;
         // What running steps are writing into tool calls right now.
         let live = super::tool_input::snapshot();
+        let retrying = super::retry_status::snapshot();
         let mut projection = self
             .store
             .read(StoreStep::operation("agent.history"), move |db| {
@@ -235,6 +236,11 @@ impl AgentApplication {
             })
             .await?;
         self.project_pending_failure(&mut projection);
+        for turn in &mut projection.turns {
+            if matches!(turn.turn.state, aura_agent_domain::TurnTaskState::Running) {
+                turn.model_retrying = retrying.get(&turn.turn.turn_task_id).cloned();
+            }
+        }
         Ok(projection)
     }
 

@@ -76,18 +76,15 @@ fn model_tools_write_then_another_session_reads_and_updates_with_hash_conflict_p
         service.invoke("memory.update", &update, &workspace, &actor),
         Err(MemoryError::Conflict { .. })
     ));
-    let search: MemorySearchResult = serde_json::from_value(
-        service
-            .invoke(
-                "memory.search",
-                &json!({"scope":"project","query":"命令"}),
-                &workspace,
-                &second,
-            )
-            .expect("Chinese search"),
-    )
-    .expect("result");
-    assert_eq!(search.hits[0].metadata.id, first.id);
+    let search = service
+        .invoke(
+            "memory.search",
+            &json!({"scope":"project","queries":[{"fields":["body"],"query":"命令"}]}),
+            &workspace,
+            &second,
+        )
+        .expect("Chinese search");
+    assert_eq!(search["results"][0]["hits"][0]["metadata"]["id"], json!(first.id));
     assert!(!temp.path().join("global").exists());
     let other =
         MemoryWorkspace { workspace_id: WorkspaceId::new(), root: temp.path().join("other") };

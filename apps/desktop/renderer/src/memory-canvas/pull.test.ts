@@ -243,3 +243,58 @@ test('in a large picture only the neighbourhood takes part', () => {
   expect(pull.drop().size).toBeLessThan(150);
   expect(pull.places.size).toBeLessThan(400);
 });
+
+test('a pre-compressed link dragged rapidly does not snap together on the first frames', () => {
+  const at = START.map((p, i) => (i === 8 ? { x: p.x - 40, y: p.y } : p));
+  const pull = new Pull(web(at), 7);
+  const startDist = apart(at[7]!, at[8]!);
+  const { x, y } = pull.grip;
+  // Drag faster than 60 px/s to engage SOFT mode immediately.
+  pull.move({ x: x + 12, y });
+  pull.advance(1 / 60);
+  const afterOne = apart(pull.places.get(7)!, pull.places.get(8)!);
+  // No sudden impulse slamming the pre-compressed pair closer together or flinging them away.
+  expect(Math.abs(afterOne - startDist)).toBeLessThan(18);
+  expect(Math.hypot(pull.places.get(8)!.vx, pull.places.get(8)!.vy)).toBeLessThan(200);
+});
+
+test('brushing past an unlinked bystander returns it without waking its own neighbours', () => {
+  const pull = new Pull(web(), 22);
+  // Push ball 22 across the space beside unlinked ball 11 without parking directly on top of it.
+  const { x, y } = pull.grip;
+  const from = START[22]!;
+  const pass = START[11]!;
+  const beyond = { x: pass.x - 160, y: pass.y - 120 };
+  for (let n = 1; n <= 40; n++) {
+    const t = n / 40;
+    const goal =
+      t < 0.5
+        ? { x: pass.x + 18, y: pass.y + 8 }
+        : { x: from.x + (beyond.x - from.x) * t, y: from.y + (beyond.y - from.y) * t };
+    pull.move({ x: x + goal.x - from.x, y: y + goal.y - from.y });
+    pull.advance(1 / 60);
+  }
+  const rests = pull.drop();
+  // Bystander 11 is not linked to 22 and is clear of 22's final drop spot, so it stays home.
+  expect(rests.has(11)).toBe(false);
+  // And none of 11's own subgraph neighbours should have been detached or moved.
+  for (const i of [7, 8, 9, 10, 12, 13]) expect(rests.has(i)).toBe(false);
+});
+
+test('a gentle hub drag stays bounded in speed and blast radius', () => {
+  const pull = new Pull(web(), 7);
+  const { x, y } = pull.grip;
+  let peakSpeed = 0;
+  for (let n = 1; n <= 30; n++) {
+    const t = n / 30;
+    pull.move({ x: x + 120 * t, y: y - 40 * t });
+    pull.advance(1 / 60);
+    for (const [i, body] of pull.places) {
+      if (i === 7) continue;
+      peakSpeed = Math.max(peakSpeed, Math.hypot(body.vx, body.vy));
+    }
+  }
+  expect(peakSpeed).toBeLessThan(701);
+  const rests = pull.drop();
+  expect(rests.size).toBeLessThan(12);
+});

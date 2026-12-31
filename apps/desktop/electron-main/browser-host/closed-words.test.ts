@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { ipcMain, session } from 'electron';
+import { ipcMain } from 'electron';
 import { expect, test, vi } from 'vitest';
 import { BROWSER_COMMAND_CHANNEL } from '../../shared/browser-api.js';
 import { S } from './executor-fakes.js';
 import { installBrowserHost } from './index.js';
 
+vi.mock('./continuity.js', () => import('./continuity-fake.js'));
 vi.mock('electron', async () => {
   const { Contents, Tools } = await import('./executor-fakes.js');
   return {
@@ -83,22 +84,31 @@ test('a browser whose settings were not read from Core yet says to try again sho
   });
 });
 
-test('a browser command that failed inside Aura says so, and the failure is logged', async () => {
-  const { handler, log } = host(async () => settings(true));
-  vi.mocked(session.fromPartition).mockReturnValue({
-    clearStorageData: async () => {
-      throw new Error('EBUSY: resource busy or locked');
-    },
-    clearCache: async () => undefined,
-  } as never);
+test('a legacy renderer cannot clear all site data without a current preview', async () => {
+  const { handler } = host(async () => settings(true));
   expect(await handler({ kind: 'clear-data' })).toEqual({
     ok: false,
-    message: '浏览数据没有清除（Aura 内部出错，已写入日志）；请重试，仍不行请重启 Aura。',
+    message: '请在浏览器设置中先查看清除范围。',
   });
-  expect(log).toHaveBeenCalledWith('browser_command_failed', {
-    kind: 'clear-data',
-    error: 'EBUSY: resource busy or locked',
-  });
+});
+
+test('a browser command failure is explained without logging sensitive details', async () => {
+  const { handler, log } = host(async () => settings(true));
+  const { Contents } = await import('./executor-fakes.js');
+  const interrupted = vi
+    .spyOn(Contents.prototype, 'setWindowOpenHandler')
+    .mockImplementationOnce(() => {
+      throw Error('private contents');
+    });
+  try {
+    expect(await handler(open)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('内部出错'),
+    });
+    expect(log).toHaveBeenCalledWith('browser_command_failed', { kind: 'open' });
+  } finally {
+    interrupted.mockRestore();
+  }
 });
 
 test('answering a request the model no longer waits for says so', async () => {

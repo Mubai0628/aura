@@ -1,5 +1,4 @@
-//! A new conversation from one finished turn of another.
-//!
+//! A new conversation at a verified boundary in another.
 //! The conversation is created in the primary registry in the source's Workspace with the
 //! source's permission mode. The execution store then carries the source's history into it in one
 //! transaction. When that transaction fails, the new conversation is deleted again, so no half
@@ -42,6 +41,7 @@ pub(crate) async fn dispatch(
         source: source.session_id,
         source_title: source.title.clone(),
         turn_task_id: input.turn_task_id,
+        before_user_event_id: input.before_user_event_id,
         command_invocation_id: command,
         at: UtcTimestamp::now(),
     };

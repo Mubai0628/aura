@@ -2,8 +2,8 @@
 //! conversation shows what the user typed, with the attachments beside it.
 use super::*;
 
-/// A PNG's first bytes: enough for Core to recognise it, nothing decodes them.
-const PNG_BASE64: &str = "iVBORw0KGgoAAAAN";
+/// A complete one-pixel RGBA PNG used for the attachment and route-switching checks.
+pub(super) const PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 /// The fixture's profile, told whether its model takes images.
 async fn images(runtime: &crate::RuntimeState, model: ModelProfileId, on: bool) {
@@ -89,12 +89,15 @@ async fn a_picture_and_files_reach_the_model_with_their_message_and_show_beside_
         .expect("messages")
         .iter()
         .rev()
-        .find(|m| m["role"] == "user")
+        .find(|m| {
+            m["role"] == "user"
+                && !m["content"].as_str().is_some_and(|text| text.contains("<Current-Task-State>"))
+        })
         .cloned()
         .expect("the user message");
     let text = user["content"][0]["text"].as_str().expect("its text");
     assert!(text.starts_with("看看这些\n\nAttached to this message:\n"), "{text}");
-    assert!(text.contains("- picture `shot.png` (image/png, 12 B), included right after this text as an image you can see"), "{text}");
+    assert!(text.contains("- picture `shot.png` (image/png, 70 B), included right after this text as an image you can see"), "{text}");
     assert!(text.contains("- workspace file `docs/spec.pdf` (16 B), not included"), "{text}");
     assert!(text.ends_with("`notes.md`:\n```\n第一行\nsecond line\n```"), "{text}");
     assert_eq!(
@@ -139,6 +142,44 @@ async fn a_picture_and_files_reach_the_model_with_their_message_and_show_beside_
     )
     .await;
     assert_eq!(picture["data_base64"], PNG_BASE64);
+}
+
+#[tokio::test]
+async fn broken_image_payloads_never_claim_a_turn_or_reach_the_provider() {
+    let host = crate::r03_tests::Fixture::new();
+    let provider = Provider::scenario(Scenario::Text).await;
+    let (runtime, session, model) = prepare(&host, &provider).await;
+    images(&runtime, model, true).await;
+    bind(&runtime, session, model).await;
+    for (name, media, data) in [
+        ("broken.png", "image/png", "iVBORw0KGgoA"),
+        ("broken.jpg", "image/jpeg", "/9j/4AAQSkZJRg=="),
+        ("empty.jpg", "image/jpeg", "/9j/4AAQSkZJRv/Z"),
+    ] {
+        let result = crate::r03_tests::attempt(
+            &runtime,
+            "agent.submit",
+            message(
+                session,
+                json!([{"kind":"image","name":name,"media_type":media,"data_base64":data}]),
+            ),
+        )
+        .await;
+        assert!(
+            format!("{result:?}").contains("agent.attachment_image_invalid"),
+            "accepted {name}"
+        );
+    }
+    assert!(provider.requests.lock().expect("provider").is_empty());
+    crate::r03_tests::success(&runtime, "agent.submit", message(session, json!([]))).await;
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while provider.requests.lock().expect("provider").is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        }
+    })
+    .await
+    .expect("next valid message reached the provider");
+    assert_eq!(provider.requests.lock().expect("provider").len(), 1);
 }
 
 #[tokio::test]

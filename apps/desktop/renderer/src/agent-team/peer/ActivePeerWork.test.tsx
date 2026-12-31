@@ -147,3 +147,34 @@ test('an exhausted active collaboration can still increase its original budget a
     action: { kind: 'increase', delivery_id: 'evt_existing', expected_revision: 3, limit: 2 },
   });
 });
+
+test('transient ipc.handler_overloaded retries quietly without flashing an error banner', async () => {
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'ipc.handler_overloaded', message: 'busy', retryable: true },
+    })
+    .mockResolvedValueOnce({ ok: true, value: { ...view, entries: [] } });
+  vi.stubGlobal('aura', { v1: { readPeerMailbox: read } });
+  render(<ActivePeerWork sessionId="ses_current" names={new Map()} onChanged={vi.fn()} />);
+
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText('暂时无法读取同级协作，请重试。')).toBeNull();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2), { timeout: 1500 });
+  expect(screen.queryByText('暂时无法读取同级协作，请重试。')).toBeNull();
+});
+
+test('persistent ipc.handler_overloaded shows the error banner after retries are exhausted', async () => {
+  const read = vi.fn().mockResolvedValue({
+    ok: false,
+    error: { code: 'ipc.handler_overloaded', message: 'busy', retryable: true },
+  });
+  vi.stubGlobal('aura', { v1: { readPeerMailbox: read } });
+  render(<ActivePeerWork sessionId="ses_current" names={new Map()} onChanged={vi.fn()} />);
+
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3), { timeout: 3000 });
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    '暂时无法读取同级协作，请重试。',
+  );
+});

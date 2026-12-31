@@ -137,6 +137,19 @@ pub fn cancel_queued(tx: &Transaction<'_>, delivery: &Delivery) -> StoreResult<b
 }
 
 /// Cursor ownership is checked before using the opaque delivery position.
+/// A failed or interrupted attempt may already have been acknowledged by the sender.
+/// Keep one unread result for this delivery when the recipient explicitly continues it.
+pub fn reopen_result(tx: &Transaction<'_>, delivery: &Delivery) -> StoreResult<()> {
+    if delivery.target_run.is_none() || delivery.cancelled {
+        return Err(Error::Conflict);
+    }
+    tx.execute(
+        "DELETE FROM agent_collaboration_result_seen WHERE delivery_id=?1 AND session_id=?2",
+        params![delivery.id.to_string(), delivery.sender.session_id.to_string()],
+    )?;
+    Ok(())
+}
+
 pub fn mailbox(
     db: &Connection,
     session: SessionId,
@@ -164,7 +177,9 @@ pub fn mailbox(
            AND (NOT ?5 OR (
                NOT EXISTS(SELECT 1 FROM agent_collaboration_cancelled cancelled WHERE cancelled.delivery_id=d.id)
                AND (d.target_turn_id IS NULL OR EXISTS(
-                   SELECT 1 FROM turn_tasks t WHERE t.id=d.target_turn_id
+                   SELECT 1 FROM turn_tasks t WHERE t.id=coalesce(
+                       (SELECT json_extract(payload,'$') FROM events WHERE owner=d.id AND kind='agent.peer_head' ORDER BY sequence DESC LIMIT 1),
+                       d.target_turn_id)
                    AND t.state IN ('pending','running','awaiting_approval','awaiting_query')
                ))
            ))

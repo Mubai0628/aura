@@ -484,7 +484,9 @@ fn checked_read_bounded(held: &VerifiedFile, limit: u64) -> Result<VaultRead, Va
     if metadata.len() > limit {
         return Err(VaultFileError::FileTooLarge { limit });
     }
-    let mut bytes = vec![];
+    // Avoid a sequence of tiny reads on newly created notes. Keep the size guard on
+    // the actual stream and bound the reservation independently of the reported length.
+    let mut bytes = Vec::with_capacity(metadata.len().min(64 * 1024) as usize + 1);
     held.file().take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err(VaultFileError::FileTooLarge { limit });

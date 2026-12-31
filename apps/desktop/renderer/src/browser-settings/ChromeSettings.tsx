@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ChromeConnectionState,
   ChromeControlStatus,
@@ -46,6 +46,7 @@ export function ChromeSettings({ coreReady }: { coreReady: boolean }) {
   const [error, setError] = useState<string>();
   const [readFailure, setReadFailure] = useState<string>();
   const [pending, setPending] = useState<Pending>();
+  const busyRef = useRef(false);
   const busy = pending !== undefined;
   const [confirming, setConfirming] = useState<'off' | 'forget'>();
   const [now, setNow] = useState(Date.now);
@@ -84,6 +85,8 @@ export function ChromeSettings({ coreReady }: { coreReady: boolean }) {
     work: () => Promise<ResultEnvelope<T>> | undefined,
     fallback: string,
   ): Promise<T | undefined> => {
+    if (busyRef.current) return undefined;
+    busyRef.current = true;
     setPending(kind);
     try {
       const result = await work();
@@ -100,6 +103,7 @@ export function ChromeSettings({ coreReady }: { coreReady: boolean }) {
       setError(fallback);
       return undefined;
     } finally {
+      busyRef.current = false;
       setPending(undefined);
     }
   };

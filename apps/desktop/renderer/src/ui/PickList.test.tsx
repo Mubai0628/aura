@@ -112,3 +112,34 @@ test('turns its pages', async () => {
   expect(screen.getByRole('checkbox', { name: '笔记 10' })).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '下一页' }).disabled).toBe(true);
 });
+
+test('same-tick double-click invokes action.run only once', async () => {
+  const user = userEvent.setup();
+  let resolveRun!: (value: { done: readonly string[]; settle: () => void }) => void;
+  const run = vi.fn(
+    () =>
+      new Promise<{ done: readonly string[]; settle: () => void }>((resolve) => {
+        resolveRun = resolve;
+      }),
+  );
+  render(
+    <PickList
+      actions={[{ name: '处理', icon: null, run }]}
+      label="测试"
+      noun="条目"
+      rows={[row(1)]}
+    />,
+  );
+  await user.click(screen.getByRole('checkbox', { name: '笔记 1' }));
+  const button = screen.getByRole('button', { name: '处理选中的条目' });
+  await act(async () => {
+    button.click();
+    button.click();
+    await Promise.resolve();
+  });
+  expect(run).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    resolveRun({ done: [], settle: () => {} });
+    await Promise.resolve();
+  });
+});

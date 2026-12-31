@@ -497,6 +497,14 @@ impl AgentExecution {
         };
         *capabilities = caps;
         *action = json!(host);
+        if (host.is_input() || matches!(host, BrowserHostActionV1::Navigate { .. }))
+            && host.debug_binding().is_none()
+        {
+            let document = observed.as_ref().and_then(|page|page.document_id.as_deref())
+                .ok_or_else(|| anyhow!("browser.snapshot_needed: 请先用 browser.snapshot 读取当前页面，确认目标和元素后再操作。"))?;
+            // Bound into the approved operation, not looked up for the first time at dispatch.
+            action["expected_document_id"] = json!(document);
+        }
         Ok(BrowserResolution { resources, network, risks })
     }
 }

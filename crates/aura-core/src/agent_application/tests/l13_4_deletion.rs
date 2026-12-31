@@ -6,12 +6,32 @@ use super::*;
 use aura_agent_domain::AgentTaskMode;
 
 async fn run(mode: PermissionMode, calls: &'static [(&'static str, &'static str)]) -> Run {
+    run_in_tree(mode, calls, false).await
+}
+
+async fn run_in_tree(
+    mode: PermissionMode,
+    calls: &'static [(&'static str, &'static str)],
+    git: bool,
+) -> Run {
     let host = crate::r03_tests::Fixture::new();
     let provider = Provider::scenario(Scenario::Sequence { calls }).await;
     let (runtime, session, model) = waiting::prepare_in_mode(&host, &provider, mode).await;
     let root = host.root.path().join("waiting-workspace");
     for name in ["old.txt", "not-recyclable.txt", "keep.txt"] {
         std::fs::write(root.join(name), name).unwrap();
+    }
+    if git {
+        let program = std::env::var_os("AURA_GIT_TEST_BINARY")
+            .unwrap_or_else(|| "C:/Program Files/Git/cmd/git.exe".into());
+        let init = std::process::Command::new(program)
+            .current_dir(&root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "NUL")
+            .args(["init", "--initial-branch=main"])
+            .output()
+            .unwrap();
+        assert!(init.status.success());
     }
     let started = waiting::start(&runtime, session, model, AgentTaskMode::Normal).await;
     let request = AgentRunRequest { session_id: session, agent_run_id: started.run.agent_run_id };
@@ -55,6 +75,41 @@ async fn a_deletion_goes_to_the_recycle_bin_without_a_second_question() {
     assert!(run.root.join("keep.txt").exists());
     let text = told(&run.provider);
     assert!(text.contains("recycled"), "{text}");
+}
+
+#[tokio::test]
+async fn a_recycled_workspace_file_can_be_reviewed_and_restored_after_cancellation() {
+    let run = run_in_tree(
+        PermissionMode::WorkspaceReadWrite,
+        &[
+            ("fs.delete", r#"{"path":"old.txt"}"#),
+            ("fs.delete", r#"{"path":"keep.txt","permanent":true}"#),
+        ],
+        true,
+    )
+    .await;
+    let approval = waiting::wait(&run.runtime, &run.request, asking).await;
+    assert!(!run.root.join("old.txt").exists());
+    assert!(run.root.join(".test-recycle-bin/old.txt").is_file());
+    assert!(run.root.join("keep.txt").is_file());
+    crate::r03_tests::success(&run.runtime, "agent.cancel", json!(run.request)).await;
+    let mut request = json!({
+        "session_id":run.request.session_id, "turn_task_id":approval.turn.turn_task_id,
+    });
+    let preview =
+        crate::r03_tests::success(&run.runtime, "agent.changes.preview", request.clone()).await;
+    let entries = preview["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "expected the actual recycle path only: {preview}");
+    assert_eq!(entries[0]["path"], "old.txt");
+    assert_eq!(entries[0]["kind"], "deleted");
+    assert_eq!(entries[0]["can_restore"], true);
+    request["paths"] = json!(["old.txt"]);
+    request["revision"] = preview["revision"].clone();
+    let restored = crate::r03_tests::success(&run.runtime, "agent.changes.restore", request).await;
+    assert_eq!(restored["entries"][0]["kind"], "restored", "{restored}");
+    assert_eq!(std::fs::read(run.root.join("old.txt")).unwrap(), b"old.txt");
+    assert_eq!(std::fs::read(run.root.join("keep.txt")).unwrap(), b"keep.txt");
+    assert!(!run.root.join(".git/index").exists());
 }
 
 #[tokio::test]

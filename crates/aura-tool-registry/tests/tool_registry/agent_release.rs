@@ -8,7 +8,7 @@ fn closed_release_has_complete_unique_stable_identities() {
     assert_eq!(&generated, embedded.manifest());
     // The count is a completeness check on the closed release, so it moves when
     // the release legitimately gains or retires a tool and the entry is named below.
-    assert_eq!(generated.entries.len(), 134);
+    assert_eq!(generated.entries.len(), 138);
     assert!(embedded.entry("memory.link").is_none());
     for (name, writes) in [
         ("peers.list", false),
@@ -17,6 +17,10 @@ fn closed_release_has_complete_unique_stable_identities() {
         ("peers.status", false),
         ("peers.result", false),
         ("peers.read_source", false),
+        ("task_brief.upsert", true),
+        ("task_brief.close", true),
+        ("task_brief.history", false),
+        ("task_brief.reopen", true),
     ] {
         let entry = embedded.entry(name).expect("peer tool is published");
         let semantics = &entry.definition.execution_semantics;

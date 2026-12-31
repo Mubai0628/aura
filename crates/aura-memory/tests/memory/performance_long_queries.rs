@@ -135,9 +135,10 @@ pub(super) fn measure(
     values.sort_unstable();
     let percentile = |p: usize| values[(SAMPLES * p).div_ceil(100) - 1];
     println!(
-        "long_query name={name} operation={operation} samples={SAMPLES} p50_ms={:.2} p95_ms={:.2}",
+        "long_query name={name} operation={operation} samples={SAMPLES} p50_ms={:.2} p95_ms={:.2} max_ms={:.2}",
         percentile(50).as_secs_f64() * 1_000.0,
-        percentile(95).as_secs_f64() * 1_000.0
+        percentile(95).as_secs_f64() * 1_000.0,
+        percentile(100).as_secs_f64() * 1_000.0
     );
     percentile(95)
 }

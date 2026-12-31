@@ -46,6 +46,7 @@ fn snapshot(url: &str) -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions::output_only(512),
         historical_tool_call_wire_bindings: Vec::new(),
         credential_id: None,
@@ -54,6 +55,8 @@ fn snapshot(url: &str) -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: ContentHash::blake3(b"responses-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     }
 }
@@ -159,20 +162,36 @@ fn text(item: &Value) -> &str {
 }
 
 #[test]
-fn a_changed_state_is_added_where_it_changed_and_each_step_extends_the_one_before() {
-    let snapshot = snapshot("http://127.0.0.1:8317/v1/responses");
-    let session = SessionId::new();
-    let items = [user("hello"), user("and then?"), user("more")];
-    let first = input(&request(&snapshot, &items[..1], "<State>one</State>"), &snapshot, session);
-    assert_eq!(first[0]["role"], "developer");
-    assert_eq!(text(&first[0]), "<State>one</State>");
-    let second = input(&request(&snapshot, &items[..2], "<State>two</State>"), &snapshot, session);
-    assert_eq!(&second[..first.len()], first.as_slice(), "the step before stays as it was sent");
-    let added = second.last().expect("the change");
-    assert_eq!((added["role"].as_str(), text(added)), (Some("developer"), "<State>two</State>"));
-    let third = input(&request(&snapshot, &items, "<State>two</State>"), &snapshot, session);
-    assert_eq!(&third[..second.len()], second.as_slice());
-    assert_eq!(third.len(), second.len() + 1, "an unchanged state adds nothing");
+fn a_changed_state_replaces_only_the_single_tail_user_item_and_preserves_the_history_prefix() {
+    for url in ["http://127.0.0.1:8317/v1/responses", "https://api.openai.com/v1/responses"] {
+        let snapshot = snapshot(url);
+        let session = SessionId::new();
+        let items = [user("hello"), user("and then?"), user("more")];
+        let first =
+            input(&request(&snapshot, &items[..1], "<State>one</State>"), &snapshot, session);
+        assert_eq!(first.len(), 2, "{url}: {first:?}");
+        assert_eq!(
+            (first[1]["role"].as_str(), text(&first[1])),
+            (Some("user"), "<State>one</State>")
+        );
+        let second =
+            input(&request(&snapshot, &items[..2], "<State>two</State>"), &snapshot, session);
+        assert_eq!(second.len(), 3, "{url}: {second:?}");
+        assert_eq!(&second[..1], &first[..1], "earlier conversation stays byte-identical");
+        assert_eq!(
+            (second[2]["role"].as_str(), text(&second[2])),
+            (Some("user"), "<State>two</State>")
+        );
+        assert!(!second.iter().any(|item| text(item) == "<State>one</State>"));
+        let third = input(&request(&snapshot, &items, "<State>three</State>"), &snapshot, session);
+        assert_eq!(third.len(), 4, "{url}: {third:?}");
+        assert_eq!(&third[..2], &second[..2], "prior history prefix stays intact across changes");
+        assert_eq!(
+            (third[3]["role"].as_str(), text(&third[3])),
+            (Some("user"), "<State>three</State>")
+        );
+        assert!(!third.iter().any(|item| text(item) == "<State>two</State>"));
+    }
 }
 
 #[test]
@@ -184,6 +203,7 @@ fn another_providers_endpoint_keeps_the_state_after_the_conversation() {
     let second = input(&request(&snapshot, &items, "<State>two</State>"), &snapshot, session);
     assert_eq!(second.len(), 3, "{second:?}");
     assert_eq!([text(&second[0]), text(&second[1])], ["hello", "and then?"]);
+    assert_eq!(second.last().expect("the state")["role"], "user");
     assert_eq!(text(second.last().expect("the state")), "<State>two</State>");
     assert!(!second.iter().any(|item| text(item) == "<State>one</State>"));
 }

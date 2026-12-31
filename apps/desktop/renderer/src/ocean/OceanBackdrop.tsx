@@ -1,29 +1,31 @@
 import type { BackgroundMotion } from '@aura/contracts/generated';
 import { useEffect, useRef } from 'react';
 import { frameDue } from '../motion/frame-rate';
+import { SPLASH_LEAVING_EVENT } from '../startup-splash';
 import { useUiSettings } from '../ui-settings-store';
 import { createOcean } from './ocean-scene';
 import './ocean.css';
 
 /**
- * Behind the empty conversation: sharks in shaded tiles
- * circle the middle and pass under the frosted composer; a white haze keeps the title clear. It
- * moves only while the window shows it. 设置 → 通用 → 背景动画 turns it on or off; by default it
- * holds still for anyone who asked for less motion.
+ * Pixel wind field behind the empty conversation: crisp quantized ink streams deflect around the
+ * title and composer while a radial haze preserves contrast. Motion pauses when hidden, disabled
+ * in 设置 → 通用 → 背景动画, or when reduced motion is requested.
  */
 export function OceanBackdrop() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const chosen = useUiSettings().settings.background_motion ?? 'system';
-  // Set by the drawing effect, so that a choice arriving later neither redraws nor moves the sea.
+  // Set by the drawing effect so a setting arriving later updates motion without resetting streams.
   const choose = useRef<(motion: BackgroundMotion) => void>(undefined);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const scene = createOcean(canvas);
+    const body = canvas.closest('.new-session-body');
+    const welcome = body?.querySelector<HTMLElement>('.new-session-welcome');
+    const composer = body?.querySelector<HTMLElement>('.new-session-composer');
+    const scene = createOcean(canvas, { welcome, composer });
     if (!scene) return;
-    // Followed while the sea is shown: Windows changes it at any time, for example when
-    // animation effects are turned off for a remote session.
+    // Track live changes to the OS reduced-motion preference.
     const lessMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let motion: BackgroundMotion = 'system';
     const still = () => motion === 'off' || (motion === 'system' && (lessMotion?.matches ?? false));
@@ -62,9 +64,17 @@ export function OceanBackdrop() {
     const moved = (event: PointerEvent) => scene.pointer(where(event));
     const left = () => scene.pointer(undefined);
     const poked = (event: MouseEvent) => scene.poke(where(event));
+    const onSplashLeaving = (event: Event) => {
+      if (still()) return;
+      const detail = (event as CustomEvent<{ x: number; y: number } | undefined>).detail;
+      scene.triggerEntranceGust(detail);
+    };
     resized.observe(canvas);
+    if (welcome) resized.observe(welcome);
+    if (composer) resized.observe(composer);
     document.addEventListener('visibilitychange', visibility);
     lessMotion?.addEventListener('change', follow);
+    window.addEventListener(SPLASH_LEAVING_EVENT, onSplashLeaving);
     canvas.addEventListener('pointermove', moved);
     canvas.addEventListener('pointerleave', left);
     canvas.addEventListener('click', poked);
@@ -76,6 +86,7 @@ export function OceanBackdrop() {
       resized.disconnect();
       document.removeEventListener('visibilitychange', visibility);
       lessMotion?.removeEventListener('change', follow);
+      window.removeEventListener(SPLASH_LEAVING_EVENT, onSplashLeaving);
       canvas.removeEventListener('pointermove', moved);
       canvas.removeEventListener('pointerleave', left);
       canvas.removeEventListener('click', poked);

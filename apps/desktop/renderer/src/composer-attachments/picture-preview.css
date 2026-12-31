@@ -28,6 +28,25 @@
   touch-action: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .picture-preview[open] {
+    animation: picture-preview-in 160ms var(--ease-out);
+  }
+  .picture-preview[open] .picture-preview-image {
+    animation: picture-preview-fit 180ms var(--ease-out);
+  }
+}
+@keyframes picture-preview-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes picture-preview-fit {
+  from {
+    scale: 0.98;
+  }
+}
+
 .picture-preview::backdrop {
   background: transparent;
 }
@@ -59,11 +78,28 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-round);
-  color: var(--on-accent);
-  background: rgb(255 255 255 / 12%);
+  /* A zoomed image may put arbitrary pixels under this control. */
+  color: #fff;
+  background: rgb(38 38 37 / 72%);
   cursor: pointer;
 }
 
 .picture-preview-close:hover {
-  background: rgb(255 255 255 / 22%);
+  background: rgb(24 24 23 / 88%);
+}
+
+.picture-preview-close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .picture-preview-close {
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      transform var(--dur-fast) var(--ease-out);
+  }
+  .picture-preview-close:active {
+    transform: scale(0.93);
+  }
 }

@@ -37,7 +37,8 @@ pub(crate) fn routing_headers(
         (
             None,
             TransportOperationContext::MemoryEmbedding { correlation_id, .. }
-            | TransportOperationContext::MemoryEmbeddingTarget { correlation_id, .. },
+            | TransportOperationContext::MemoryEmbeddingTarget { correlation_id, .. }
+            | TransportOperationContext::MemoryImport { correlation_id, .. },
         ) => correlation_id.to_string(),
         (None, TransportOperationContext::ModelDiscovery { discovery_run_id }) => {
             discovery_run_id.to_string()

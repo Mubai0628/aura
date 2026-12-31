@@ -22,9 +22,53 @@
   position: absolute;
   animation: none;
 }
+
+.context-menu[data-side] {
+  min-width: min(174px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  border-color: var(--line-strong);
+  box-shadow:
+    var(--shadow-popover),
+    3px 3px 0 var(--pixel-shadow);
+}
+.context-menu[data-side] .context-menu-item {
+  min-height: 36px;
+  font-size: 13px;
+}
+.context-menu[data-side]::before {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-top: 1px solid var(--line-strong);
+  border-left: 1px solid var(--line-strong);
+  background: var(--surface);
+  pointer-events: none;
+}
+.context-menu[data-side='bottom']::before {
+  top: -6px;
+  left: var(--menu-pointer);
+  transform: translateX(-50%) rotate(45deg);
+}
+.context-menu[data-side='top']::before {
+  bottom: -6px;
+  left: var(--menu-pointer);
+  transform: translateX(-50%) rotate(225deg);
+}
+.context-menu[data-side='left']::before {
+  right: -6px;
+  top: var(--menu-pointer);
+  transform: translateY(-50%) rotate(135deg);
+}
+.context-menu[data-side='right']::before {
+  left: -6px;
+  top: var(--menu-pointer);
+  transform: translateY(-50%) rotate(-45deg);
+}
 .context-menu-items {
   max-height: calc(100vh - 30px);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .context-menu-chevron {
   font-size: 16px;

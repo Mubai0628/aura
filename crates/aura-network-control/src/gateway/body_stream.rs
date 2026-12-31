@@ -160,7 +160,7 @@ impl Stream for WireLimitedResponseStream {
 #[derive(Debug)]
 pub(super) enum WireBodyReadError {
     Timeout,
-    RateLimited,
+    RateLimited(crate::RateLimitExceeded),
     ResponseTooLarge,
     Transport,
 }
@@ -168,7 +168,7 @@ pub(super) enum WireBodyReadError {
 impl WireBodyReadError {
     fn from_network(error: NetworkControlError) -> Self {
         match error {
-            NetworkControlError::RateLimited => Self::RateLimited,
+            NetworkControlError::RateLimited(exceeded) => Self::RateLimited(exceeded),
             NetworkControlError::Timeout => Self::Timeout,
             NetworkControlError::DownloadLimitExceeded | NetworkControlError::ResponseTooLarge => {
                 Self::ResponseTooLarge
@@ -182,7 +182,7 @@ impl fmt::Display for WireBodyReadError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Timeout => "provider response body timed out",
-            Self::RateLimited => "provider response exceeded the download rate limit",
+            Self::RateLimited(_) => "provider response exceeded the download rate limit",
             Self::ResponseTooLarge => "provider response exceeded its wire byte limit",
             Self::Transport => "provider response body transport failed",
         })
@@ -231,7 +231,7 @@ pub(super) fn classify_wire_body_read_error(error: &io::Error) -> Option<Network
 pub(super) fn map_wire_body_read_error(failure: &WireBodyReadError) -> NetworkControlError {
     match failure {
         WireBodyReadError::Timeout => NetworkControlError::Timeout,
-        WireBodyReadError::RateLimited => NetworkControlError::RateLimited,
+        WireBodyReadError::RateLimited(exceeded) => NetworkControlError::RateLimited(*exceeded),
         WireBodyReadError::ResponseTooLarge => NetworkControlError::ResponseTooLarge,
         WireBodyReadError::Transport => {
             NetworkControlError::Transport("response body read failed".to_owned())

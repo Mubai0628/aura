@@ -369,6 +369,11 @@ impl McpRuntime {
                 (stored, stderr)
             }
         };
+        if stored.is_ok()
+            && let Ok(mut restarts) = self.restarts.lock()
+        {
+            restarts.retain(|(_, id), _| id != &server.id);
+        }
         // A removed server's entry is gone and stays gone; a listing dropped because the server
         // was stopped meanwhile is not its error.
         if let Ok(mut discoveries) = self.discoveries.lock()

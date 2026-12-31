@@ -96,6 +96,7 @@ const applyCatalogResult = (catalogResult: ResultEnvelope<ProviderCatalogProject
 };
 
 let settingsRead = 0;
+let inFlightRefresh: Promise<void> | undefined;
 const refresh = async () => {
   const read = ++settingsRead;
   if (changingReread !== undefined) window.clearTimeout(changingReread);
@@ -118,6 +119,32 @@ const refresh = async () => {
     });
   }
 };
+
+export function hasCachedModelSettings(): boolean {
+  return state.settings !== undefined;
+}
+
+/** Waits briefly for initial model settings before starting a cold screen-radial transition. */
+export async function ensureModelSettingsReady(maxWaitMs = 140): Promise<void> {
+  if (state.settings !== undefined) return;
+  if (typeof window === 'undefined' || typeof window.aura?.v1?.getModelSettings !== 'function') {
+    return;
+  }
+  const fetchPromise =
+    inFlightRefresh ??
+    (inFlightRefresh = refresh().finally(() => {
+      inFlightRefresh = undefined;
+    }));
+  let timer: number | undefined;
+  const timeoutPromise = new Promise<void>((resolve) => {
+    timer = window.setTimeout(resolve, maxWaitMs);
+  });
+  try {
+    await Promise.race([fetchPromise, timeoutPromise]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
 
 // A change to the local registry never invalidates the public provider catalog.
 let catalogRead = 0;
@@ -218,6 +245,7 @@ export function useModelSettingsControl() {
 export const resetModelSettingsStoreForTests = () => {
   ++settingsRead;
   ++catalogRead;
+  inFlightRefresh = undefined;
   if (changingReread !== undefined) window.clearTimeout(changingReread);
   changingReread = undefined;
   changingRereads = 0;

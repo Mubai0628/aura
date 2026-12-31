@@ -54,6 +54,7 @@ fn snapshot(url: &str) -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions::output_only(512),
         historical_tool_call_wire_bindings: Vec::new(),
         credential_id: None,
@@ -62,6 +63,8 @@ fn snapshot(url: &str) -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: ContentHash::blake3(b"responses-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     }
 }
@@ -244,9 +247,8 @@ fn the_question_is_a_user_message_after_the_steps_input_and_names_no_tool_choice
         let step = request(&snapshot, true);
         let (sent, compaction) = (body(&step, &snapshot), body(&asked(step), &snapshot));
         let (before, now) = (input(&sent), input(&compaction));
-        let state = json!([{"type":"input_text","text":"<TaskState>TaskState</TaskState>"}]);
-        let at = if url.contains("example") { before.len() - 1 } else { 0 };
-        assert_eq!(before[at]["content"], state, "the task state where the step puts it: {url}");
+        let state = json!({"role":"user","content":[{"type":"input_text","text":"<TaskState>TaskState</TaskState>"}]});
+        assert_eq!(before.last(), Some(&state), "the task state at the conversation tail: {url}");
         assert_eq!(now.len(), before.len() + 1, "{now:?}");
         assert_eq!(&now[..before.len()], before.as_slice(), "the step's input, unchanged: {url}");
         assert_eq!(now[before.len()], question(), "{url}");

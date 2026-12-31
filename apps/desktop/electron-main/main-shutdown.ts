@@ -2,6 +2,7 @@ interface QuitEvent {
   preventDefault(): void;
 }
 interface QuitPorts {
+  canQuit?(): boolean;
   stop(): void;
   flush(): Promise<unknown> | undefined;
   quit(): void;
@@ -10,9 +11,11 @@ interface QuitPorts {
 /** Stop once, await window-state writes, then allow the second before-quit through. */
 export function createMainQuitHandler(ports: QuitPorts) {
   let stopping = false;
+  let ready = false;
   return (event: QuitEvent) => {
-    if (stopping) return;
+    if (ready) return;
     event.preventDefault();
+    if (stopping || ports.canQuit?.() === false) return;
     stopping = true;
     try {
       ports.stop();
@@ -22,7 +25,10 @@ export function createMainQuitHandler(ports: QuitPorts) {
     }
     void Promise.resolve()
       .then(() => ports.flush())
-      .then(() => ports.quit())
+      .then(() => {
+        ready = true;
+        ports.quit();
+      })
       .catch((error) => ports.report('unhandled_rejection', error));
   };
 }

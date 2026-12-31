@@ -17,6 +17,9 @@ pub fn insert(tx: &Transaction<'_>, lineage: &TaskLineage) -> StoreResult<()> {
     {
         return Err(Error::Conflict);
     }
+    insert_checked(tx, lineage)
+}
+pub(super) fn insert_checked(tx: &Transaction<'_>, lineage: &TaskLineage) -> StoreResult<()> {
     check_sources(tx, lineage)?;
     insert_for_input(tx, lineage)
 }
@@ -249,4 +252,84 @@ fn active_step(
         return Err(Error::Conflict);
     }
     Ok(current)
+}
+
+/// Retire interrupted same-root continuation ancestors once a descendant owns the task.
+/// Stops at the first lineage with a different root user event so cross-task
+/// `reference_prior` links and topic-switched siblings stay open.
+pub(super) fn retire_same_root_ancestors(
+    tx: &Transaction<'_>,
+    state: &mut super::session::AgentSessionState,
+    descendant: &TaskLineage,
+    at: UtcTimestamp,
+) -> StoreResult<Vec<TaskLineageId>> {
+    let mut visited = std::collections::BTreeSet::new();
+    let mut retired = Vec::new();
+    let mut cursor = descendant.derived_from_lineage_id;
+    while let Some(ancestor_id) = cursor {
+        if !visited.insert(ancestor_id) {
+            break;
+        }
+        let ancestor = load(tx, ancestor_id)?;
+        if ancestor.session_id != descendant.session_id
+            || ancestor.root_user_event_id != descendant.root_user_event_id
+        {
+            break;
+        }
+        if ancestor.state == TaskLineageState::InterruptedResumable {
+            let mut next = ancestor.clone();
+            next.state = TaskLineageState::Expired;
+            let expire_at = at.max(ancestor.updated_at);
+            next.advance_revision(ancestor.revision, expire_at).map_err(|_| Error::Conflict)?;
+            save(tx, &ancestor, &next)?;
+            state.open_lineages.retain(|id| *id != ancestor.lineage_id);
+            retired.push(ancestor.lineage_id);
+        }
+        cursor = ancestor.derived_from_lineage_id;
+    }
+    Ok(retired)
+}
+
+/// Self-heal interrupted lineages left open in older databases after a same-root continuation
+/// already recorded an indexed `agent.successor` fact.
+pub(super) fn retire_legacy_superseded_continuations(
+    tx: &Transaction<'_>,
+    state: &mut super::session::AgentSessionState,
+    at: UtcTimestamp,
+) -> StoreResult<Vec<TaskLineageId>> {
+    let candidate_ids = state.open_lineages.clone();
+    let mut retired = Vec::new();
+    for id in candidate_ids {
+        if state.active_lineage == Some(id) {
+            continue;
+        }
+        let old = load(tx, id)?;
+        if old.state != TaskLineageState::InterruptedResumable {
+            continue;
+        }
+        let mut successor: Option<TurnTaskId> =
+            facts::latest(tx, &old.last_active_turn_task_id.to_string(), "agent.successor")?;
+        if successor.is_none() && old.created_by_turn_task_id != old.last_active_turn_task_id {
+            successor =
+                facts::latest(tx, &old.created_by_turn_task_id.to_string(), "agent.successor")?;
+        }
+        let Some(succ_turn_id) = successor else {
+            continue;
+        };
+        let succ_turn = super::turns::load(tx, succ_turn_id)?;
+        let succ_lineage = load(tx, succ_turn.lineage_id)?;
+        if succ_lineage.session_id == old.session_id
+            && succ_lineage.root_user_event_id == old.root_user_event_id
+            && succ_lineage.derived_from_lineage_id == Some(old.lineage_id)
+        {
+            let mut next = old.clone();
+            next.state = TaskLineageState::Expired;
+            let expire_at = at.max(old.updated_at);
+            next.advance_revision(old.revision, expire_at).map_err(|_| Error::Conflict)?;
+            save(tx, &old, &next)?;
+            state.open_lineages.retain(|open_id| *open_id != old.lineage_id);
+            retired.push(old.lineage_id);
+        }
+    }
+    Ok(retired)
 }

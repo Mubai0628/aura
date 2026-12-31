@@ -71,7 +71,7 @@ impl AgentApplication {
                     && old.budget.runtime_effective_window_tokens
                         > snapshot.runtime_effective_window_tokens
             });
-        if smaller_model && !missing_adopted.is_empty() && recovery::has_gap(&input) {
+        if smaller_model && !missing_adopted.is_empty() && recovery::has_group_gap(&input) {
             // This is a new turn on a narrower route. The read plan already reported the
             // oldest groups outside its hard limit for history.read. A summary may cover
             // only the suffix the target can actually see, never those deferred groups.
@@ -83,13 +83,15 @@ impl AgentApplication {
         // What this preparation gave back, for the line the conversation shows -
         // the request's estimate when it first did not fit, results cleared, history compacted.
         let mut reduction: Option<PromptInspectorReductionView> = None;
+        let mut original_references = None;
         let mut referenced_results = Vec::new();
         let mut prepared = loop {
             self.refresh_prior_materials(turn, &mut input).await;
             let images = screenshots.attach(&mut input, &deferred_images);
             let compiler = ContextPreparationCompiler::new(&estimators)
                 .for_request(snapshot, closing_question, fixed_tool_ids, native_prefixes)
-                .with_image_notices(&images.notices);
+                .with_image_notices(&images.notices)
+                .with_allow_above_threshold_when_uncompactable(attempted);
             // Boundary: the manual-compaction request read, one bounded section per pass.
             let (record, is_compaction_command) = {
                 let journal = Arc::clone(&self.execution.journal);
@@ -166,23 +168,26 @@ impl AgentApplication {
                 }
                 ContextPreparationCompilationOutcome::Prepared(_) => None,
             };
+            if let Some(budget) = overflow {
+                original_references.get_or_insert_with(|| {
+                    (
+                        budget.estimated_input_tokens,
+                        cleared_tool_results(&input.recent_history_items),
+                    )
+                });
+            }
             if manual.is_none()
                 && let Some(budget) = overflow
+                && matches!(
+                    compiled,
+                    ContextPreparationCompilationOutcome::AwaitingRemediation { .. }
+                )
             {
                 let needed = budget
                     .estimated_input_tokens
                     .saturating_sub(budget.request_input_budget_tokens);
                 let shortened = super::new_results::shorten(&mut input, budget, needed)?;
                 if !shortened.originals.is_empty() {
-                    reduction
-                        .get_or_insert(PromptInspectorReductionView {
-                            input_tokens_before: budget.estimated_input_tokens,
-                            cleared_tool_results: 0,
-                            compacted: false,
-                            history_on_demand: false,
-                            summary_cache: None,
-                        })
-                        .cleared_tool_results += shortened.originals.len() as u32;
                     referenced_results.extend(shortened.originals);
                     selected_history_bytes =
                         selected_history_bytes.saturating_sub(shortened.bytes_released);
@@ -211,6 +216,10 @@ impl AgentApplication {
                         snapshot.request_options.effective_max_output_tokens,
                         snapshot.historical_snapshot_max_tokens,
                         has_addition,
+                        input
+                            .tool_continuation_facts
+                            .as_ref()
+                            .and(input.previous_snapshot.as_ref()),
                     );
                     if manual.is_none()
                         && missing_adopted.is_empty()
@@ -219,6 +228,12 @@ impl AgentApplication {
                         if let Some(plan) =
                             recovery::no_progress(window_trial.as_ref(), &prepared.context.snapshot)
                         {
+                            original_references.get_or_insert_with(|| {
+                                (
+                                    prepared.context.snapshot.budget.estimated_input_tokens,
+                                    cleared_tool_results(&input.recent_history_items),
+                                )
+                            });
                             if recovery::fit(
                                 &mut input,
                                 &prepared.context.snapshot.budget,
@@ -323,6 +338,8 @@ impl AgentApplication {
                 snapshot,
                 endpoint,
                 CompactionRequest {
+                    step,
+                    force_rebuild,
                     budget: &budget,
                     non_history_tokens,
                     manual: manual.as_ref(),
@@ -398,6 +415,32 @@ impl AgentApplication {
                             .retain(|action| action != "compact_sealed_history");
                     }
                     if let Some((plan, budget)) = over {
+                        let hard_limit = aura_context_domain::hard_window_input_limit(
+                            budget.runtime_effective_window_tokens,
+                            snapshot.request_options.effective_max_output_tokens,
+                        );
+                        if budget.estimated_input_tokens <= hard_limit {
+                            continue;
+                        }
+                        if manual.is_none() {
+                            let needed = budget
+                                .estimated_input_tokens
+                                .saturating_sub(budget.request_input_budget_tokens);
+                            let shortened =
+                                super::new_results::shorten(&mut input, &budget, needed)?;
+                            if !shortened.originals.is_empty() {
+                                referenced_results.extend(shortened.originals);
+                                selected_history_bytes =
+                                    selected_history_bytes.saturating_sub(shortened.bytes_released);
+                                if missing_adopted.is_empty()
+                                    && selected_history_bytes
+                                        < budget.request_input_budget_tokens.saturating_mul(4)
+                                {
+                                    history_read_pressure = false;
+                                }
+                                continue;
+                            }
+                        }
                         if recovery::fit(&mut input, &budget, &mut deferred_images)? {
                             continue;
                         }
@@ -458,18 +501,14 @@ impl AgentApplication {
             // locks inside the loop body; they are now two bounded sections over the same
             // statements, and the JSON they feed is still built from exactly the same rows.
             let refreshed = {
-                let journal = Arc::clone(&self.execution.journal);
                 let turn_task_id = turn.turn_task_id;
                 let session_id = turn.session_id;
                 let session_id_guard = turn.session_id;
                 let goal = turn.mode == AgentTaskMode::Goal;
                 self.store
-                    .run_critical(
+                    .read_snapshot(
                         StoreStep::run(run_id, "agent.context.refresh_after_compaction"),
-                        StoreAccess::Read,
-                        move || {
-                            let journal = journal.lock()?;
-                            let db = journal.database.connection();
+                        move |db| {
                             let (revision, hash) = checkpoint::current_state(db, turn_task_id)?;
                             let lineages = serde_json::to_value(
                                 session::load(db, session_id)?
@@ -495,20 +534,12 @@ impl AgentApplication {
                     .await?
             };
             {
-                let journal = Arc::clone(&self.execution.journal);
                 let turn_task_id = turn.turn_task_id;
                 input.inspector.active_task_lineage = self
                     .store
-                    .run_critical(
-                        StoreStep::run(run_id, "agent.context.active_lineage"),
-                        StoreAccess::Read,
-                        move || {
-                            Ok(aura_persistence_v2::agent::inspector::active_lineage_view(
-                                journal.lock()?.database.connection(),
-                                turn_task_id,
-                            )?)
-                        },
-                    )
+                    .read(StoreStep::run(run_id, "agent.context.active_lineage"), move |db| {
+                        aura_persistence_v2::agent::inspector::active_lineage_view(db, turn_task_id)
+                    })
                     .await?;
             }
             state["state_revision"] = serde_json::to_value(refreshed.0)?;
@@ -530,6 +561,17 @@ impl AgentApplication {
                     summary_cache: None,
                 })
                 .history_on_demand = true;
+        }
+        // New-result admission and local recovery can both replace tool bodies
+        // in the same preparation. Count the final, distinct transitions only.
+        if let Some((before, prior)) = original_references
+            && let Some(reduced) = reduction.as_mut()
+        {
+            reduced.input_tokens_before = before;
+            reduced.cleared_tool_results =
+                cleared_tool_results(&prepared.context.snapshot.conversation_items)
+                    .difference(&prior)
+                    .count() as u32;
         }
         prepared.prompt_inspector.reduction = reduction.filter(|reduced| {
             reduced.compacted || reduced.cleared_tool_results > 0 || reduced.history_on_demand

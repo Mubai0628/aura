@@ -19,7 +19,7 @@ use aura_ipc::JsonRpcRequest;
 ///   quarantine and artifact routes: global configuration or repository-wide state, not
 ///   one session's, so they keep the original order.
 /// * `projection.subscribe` / `projection.unsubscribe`: connection state, not a session's.
-pub(super) const SESSION_BOUND_WRITE_ROUTES: [&str; 17] = [
+pub(super) const SESSION_BOUND_WRITE_ROUTES: [&str; 18] = [
     // Sending a message and editing the pending queue of one session.
     "agent.submit",
     "agent.inbox.mutate",
@@ -31,6 +31,7 @@ pub(super) const SESSION_BOUND_WRITE_ROUTES: [&str; 17] = [
     // One session's own run/approval/query control.
     "agent.start",
     "agent.continue",
+    "agent.changes.restore",
     "agent.related.start",
     "agent.cancel",
     "agent.mode.control",

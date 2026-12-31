@@ -16,6 +16,7 @@ export function useSessionAgentPolicy(sessionId: string, demoMode: boolean) {
   const [uncertain, setUncertain] = useState(false);
   const [retry, setRetry] = useState(0);
   const active = useRef(true);
+  const busyRef = useRef(false);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -47,7 +48,9 @@ export function useSessionAgentPolicy(sessionId: string, demoMode: boolean) {
     };
   }, [api, sessionId, supported, retry]);
   const save = async (allowed: boolean) => {
-    if (!api?.setSessionAgentPolicy || !policy || busy || reading || uncertain) return;
+    if (busyRef.current || !api?.setSessionAgentPolicy || !policy || busy || reading || uncertain)
+      return;
+    busyRef.current = true;
     setBusy(true);
     try {
       const result = await api.setSessionAgentPolicy({
@@ -69,6 +72,7 @@ export function useSessionAgentPolicy(sessionId: string, demoMode: boolean) {
         setUncertain(true);
       }
     } finally {
+      busyRef.current = false;
       if (active.current) setBusy(false);
     }
   };

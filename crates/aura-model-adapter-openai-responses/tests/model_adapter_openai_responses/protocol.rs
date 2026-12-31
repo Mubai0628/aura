@@ -22,7 +22,7 @@ use aura_tool_contract::{
 };
 use serde_json::{Value, json};
 
-fn snapshot() -> ModelExecutionSnapshot {
+pub(super) fn snapshot() -> ModelExecutionSnapshot {
     ModelExecutionSnapshot {
         id: ModelExecutionSnapshotId::new(),
         model_step_id: ModelStepId::new(),
@@ -46,6 +46,7 @@ fn snapshot() -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions {
             effective_max_output_tokens: 512,
             temperature: None,
@@ -62,6 +63,8 @@ fn snapshot() -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: ContentHash::blake3(b"responses-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     }
 }
@@ -128,7 +131,7 @@ fn tool_schema_set() -> ToolSchemaSetSnapshotV1 {
     .expect("schema set")
 }
 
-fn logical_request(snapshot: &ModelExecutionSnapshot) -> LogicalModelRequest {
+pub(super) fn logical_request(snapshot: &ModelExecutionSnapshot) -> LogicalModelRequest {
     LogicalModelRequest {
         fixed_tool_ids: vec![],
         model_step_id: snapshot.model_step_id,
@@ -590,7 +593,7 @@ fn rejects_refusal_done_that_does_not_match_streamed_text() {
     assert_eq!(error.code, "openai_responses_refusal_mismatch");
 }
 
-fn wire_body(request: &LogicalModelRequest, snapshot: &ModelExecutionSnapshot) -> Value {
+pub(super) fn wire_body(request: &LogicalModelRequest, snapshot: &ModelExecutionSnapshot) -> Value {
     let operation = TransportOperationContext::AgentModelAttempt {
         model_step_id: snapshot.model_step_id,
         model_execution_snapshot_id: snapshot.id,
@@ -778,38 +781,50 @@ fn an_addition_stays_a_separate_user_message_after_function_output() {
     let assistant_at =
         input.iter().position(|item| item["role"] == "assistant").expect("assistant");
     assert!(reasoning_at < assistant_at);
-    assert_eq!(input.last().expect("current state")["role"], "developer");
+    assert_eq!(input.last().expect("current state")["role"], "user");
     assert_ne!(body["instructions"], input.last().expect("current state")["content"][0]["text"]);
 }
 
-/// At OpenAI and at a local gateway the task's current state comes before the conversation, not
-/// after it: OpenAI's cache kept a turn's steps only as far as the instructions while anything
-/// sizeable followed the conversation, and as far as the last step once nothing did. A later
-/// step's input with the same state begins with the earlier step's input, item for item. Another
-/// provider's endpoint keeps the state after the conversation, where DeepSeek cached nearly all.
+/// Every Responses endpoint places the single latest task state at the conversation tail as a
+/// standalone user item so the leading instructions and prior conversation history stay
+/// byte-identical as a prefix when task state updates on later steps.
 #[test]
-fn the_task_state_comes_before_the_conversation_and_a_later_step_extends_the_input() {
-    let third_party = snapshot();
-    let body = wire_body(&logical_request(&third_party), &third_party);
-    let input = body["input"].as_array().expect("input");
-    assert_eq!(input.last().expect("an item")["role"], "developer", "{input:?}");
-    let mut snapshot = snapshot();
-    snapshot.resolved_request_url = "http://127.0.0.1:8317/v1/responses".to_owned();
-    let request = logical_request(&snapshot);
-    let earlier = wire_body(&request, &snapshot);
-    let earlier = earlier["input"].as_array().expect("input").clone();
-    assert_eq!(earlier[0]["role"], "developer", "{earlier:?}");
-    assert_ne!(earlier.last().expect("an item")["role"], "developer");
-    let mut later = request.clone();
-    later.conversation_items.push(LogicalConversationItem::User {
-        source_event_id: EventId::new(),
-        content: "And then?".to_owned(),
-        content_hash: ContentHash::sha256(b"And then?"),
-    });
-    let later = wire_body(&later, &snapshot);
-    let later = later["input"].as_array().expect("input");
-    assert_eq!(later.len(), earlier.len() + 1);
-    assert_eq!(&later[..earlier.len()], earlier.as_slice());
+fn the_task_state_stays_at_the_conversation_tail_and_earlier_history_remains_an_exact_prefix() {
+    for url in ["https://api.example.test/v1/responses", "http://127.0.0.1:8317/v1/responses"] {
+        let mut snapshot = snapshot();
+        snapshot.resolved_request_url = url.to_owned();
+        let request = logical_request(&snapshot);
+        let earlier = wire_body(&request, &snapshot);
+        let earlier_input = earlier["input"].as_array().expect("input").clone();
+        assert_eq!(
+            earlier_input.last().expect("tail state")["role"],
+            "user",
+            "{url}: {earlier_input:?}"
+        );
+        assert_eq!(
+            earlier_input.last().expect("tail state")["content"][0]["text"],
+            "<TaskState>TaskState</TaskState>",
+            "{url}"
+        );
+        let mut later =
+            with_block(&request, LogicalInstructionKind::TaskState, "<TaskState>next</TaskState>");
+        later.conversation_items.push(LogicalConversationItem::User {
+            source_event_id: EventId::new(),
+            content: "And then?".to_owned(),
+            content_hash: ContentHash::sha256(b"And then?"),
+        });
+        let later_body = wire_body(&later, &snapshot);
+        assert_eq!(later_body["instructions"], earlier["instructions"], "{url}");
+        let later_input = later_body["input"].as_array().expect("input");
+        let stable_prefix_len = earlier_input.len() - 1;
+        assert_eq!(&later_input[..stable_prefix_len], &earlier_input[..stable_prefix_len], "{url}");
+        assert_eq!(later_input.last().expect("tail state")["role"], "user", "{url}");
+        assert_eq!(
+            later_input.last().expect("tail state")["content"][0]["text"],
+            "<TaskState>next</TaskState>",
+            "{url}"
+        );
+    }
 }
 
 /// A profile's thinking level is `reasoning.effort`; none named sends none.

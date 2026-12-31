@@ -73,9 +73,8 @@ async fn courtesy_answer_still_recalls_the_active_file_rule() {
         "the latest answer supplies the courtesy words"
     );
     let release = aura_tool_registry::agent_release::release().expect("tool release");
-    let write_tool = release.entry(EDIT.0).expect("fixture file write");
-    let write_name =
-        aura_model_domain::provider_wire_tool_name(EDIT.0, write_tool.definition.tool_id);
+    let _write_tool = release.entry(EDIT.0).expect("fixture file write");
+    let write_name = aura_model_domain::provider_clean_wire_tool_name(EDIT.0);
     assert!(
         messages
             .iter()
@@ -93,9 +92,17 @@ async fn courtesy_answer_still_recalls_the_active_file_rule() {
         "the resumed request retains the write to {LEDGER}"
     );
     assert!(
-        messages.iter().filter(|message| message["role"] == "user").all(|message| {
-            !message["content"].as_str().expect("text-only user message").contains("opalfinch")
-        }),
+        messages
+            .iter()
+            .filter(|message| {
+                message["role"] == "user"
+                    && !message["content"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("<Current-Task-State>"))
+            })
+            .all(|message| {
+                !message["content"].as_str().expect("text-only user message").contains("opalfinch")
+            }),
         "user messages leave the file name unspecified"
     );
     assert_recalled(resumed, "the courtesy answer left this file active");

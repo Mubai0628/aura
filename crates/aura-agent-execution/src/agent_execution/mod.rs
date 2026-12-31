@@ -129,6 +129,9 @@ pub struct AgentExecution {
     pub task_resources: std::sync::Mutex<
         std::collections::BTreeMap<AgentRunId, Vec<aura_activity_domain::ActivityResource>>,
     >,
+    /// Bounded per-batch coordination for concurrent `fs.read` picture calls so batch-level
+    /// `replace_images` releases, slot numbering, and 16-slot accounting stay atomic and ordered.
+    pub(crate) fs_image_batches: files::picture::BatchImageCoordinator,
     /// R1 evidence seam: an observer of the exact instant a real attempt is reserved.
     ///
     /// It is `None` in every ordinary run, its return value is discarded, and it cannot influence
@@ -242,6 +245,7 @@ impl AgentExecution {
             runtime,
             orchestrator: ExecutionOrchestrator::new(global_tool_concurrency)?,
             task_resources: std::sync::Mutex::new(std::collections::BTreeMap::new()),
+            fs_image_batches: files::picture::BatchImageCoordinator::default(),
             active_calls: Arc::new(active_calls::ActiveCalls::default()),
             activity_start_probe: std::sync::Mutex::new(None),
             mcp: std::sync::OnceLock::new(),

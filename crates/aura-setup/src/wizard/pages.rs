@@ -145,6 +145,62 @@ pub fn running_frame(kind: &Kind, version: &str) -> Frame {
     frame(kind, version, 0)
 }
 
+pub(crate) fn offer(
+    kind: &Kind,
+    version: &str,
+    root: &Path,
+    name: &str,
+    summary: &crate::coordination::Summary,
+) -> Page {
+    let label = if *kind == Kind::Repair { "退出并修复" } else { "退出并安装" };
+    page(
+        frame(kind, version, 0),
+        true,
+        heading(kind, version),
+        vec![
+            Block::Text(Line::new(format!("{name}　{}", root.display()), Tone::Ink, Face::Reading)),
+            Block::Text(Line::new(
+                format!(
+                    "{} 个窗口，{} 份草稿，{} 项运行中，{} 项等待处理",
+                    summary.windows, summary.drafts, summary.work, summary.waiting
+                ),
+                Tone::Ink,
+                Face::Reading,
+            )),
+            Block::Text(Line::new(
+                "请逐个确认窗口中的更改。未保存或仍在运行的工作会阻止安装。",
+                Tone::Muted,
+                Face::Reading,
+            )),
+        ],
+        ends(vec![
+            Button::new("cancel", "稍后", Look::Normal),
+            Button::new("exit", label, Look::Primary),
+        ]),
+    )
+}
+
+pub(crate) fn waiting(kind: &Kind, version: &str, detail: &str, cancel: bool) -> Page {
+    page(
+        frame(kind, version, 0),
+        false,
+        heading(kind, version),
+        vec![Block::Text(Line::new(detail, Tone::Ink, Face::Reading))],
+        if cancel {
+            ends(vec![Button::new("cancel", "取消", Look::Normal)])
+        } else {
+            Footer::default()
+        },
+    )
+}
+
+pub(crate) fn blocked(kind: &Kind, version: &str, detail: &str) -> Page {
+    let mut page = running(frame(kind, version, 0));
+    page.heading = heading(kind, version);
+    page.blocks = vec![Block::Text(Line::new(detail, Tone::Ink, Face::Reading))];
+    page
+}
+
 /// The copy, then the check of what was copied; the bar follows the copy.
 pub fn working(kind: &Kind, version: &str, progress: &Snapshot) -> Page {
     let copying = progress.total == 0 || progress.done < progress.total;

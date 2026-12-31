@@ -2,12 +2,15 @@ use super::*;
 use aura_domain_common::ContentHash;
 
 pub(super) fn chat_context(request: &Value) -> (&str, &str, Value) {
-    let first = &request["messages"][0];
+    let messages = request["messages"].as_array().expect("OpenAI Chat messages");
+    let first = &messages[0];
     assert_eq!(first["role"], "system");
-    let text = first["content"].as_str().expect("OpenAI Chat system message");
-    // Chat puts the per-turn checkpoint at the end of its system message, after the
-    // reusable instructions. Other adapters need not serialize those sections together.
-    let (prefix, checkpoint) = text.split_once("<Current-Task-State>\n").expect("task checkpoint");
+    let prefix = first["content"].as_str().expect("OpenAI Chat system message");
+    assert!(!prefix.contains("<Current-Task-State>"));
+    let tail = messages.last().expect("trailing task state message");
+    assert_eq!(tail["role"], "user");
+    let text = tail["content"].as_str().expect("trailing task state");
+    let (_, checkpoint) = text.split_once("<Current-Task-State>\n").expect("task checkpoint");
     let (checkpoint, suffix) =
         checkpoint.split_once("</Current-Task-State>").expect("closed task checkpoint");
     let mut values = serde_json::Deserializer::from_str(checkpoint).into_iter::<Value>();
@@ -30,9 +33,18 @@ async fn session_agent_dispatch_context_comparison_without_automatic_delegation(
         .expect("isolated fixture state")
         .workspace_id;
     let b = Box::pin(create_session(&runtime, workspace, PermissionMode::ReadOnly)).await;
+    let local = call(&runtime, "agent.team.profile.get", json!({"session_id":a})).await;
+    let role = "Review each incoming revision and forward it to the final reviewer.";
+    call(
+        &runtime,
+        "agent.team.profile.set",
+        json!({"session_id":a,"expected_revision":local["revision"],"description":role}),
+    )
+    .await;
     Box::pin(turn(&runtime, a, model, "B7 unlinked comparison")).await;
     let unlinked = request_with(&provider, "B7 unlinked comparison").await;
     assert!(!unlinked.to_string().contains("peer_collaboration"));
+    assert!(!unlinked.to_string().contains(role));
     Box::pin(connect(&runtime, a, b)).await;
     Box::pin(turn(&runtime, a, model, "B7 linked comparison")).await;
     let linked = request_with(&provider, "B7 linked comparison").await;
@@ -43,6 +55,14 @@ async fn session_agent_dispatch_context_comparison_without_automatic_delegation(
     let revised = request_with(&provider, "B7 revised comparison").await;
     let (linked_prefix, linked_suffix, linked_task) = chat_context(&linked);
     let (revised_prefix, revised_suffix, revised_task) = chat_context(&revised);
+    let directory = &linked_task["peer_collaboration"]["directory"];
+    let own = &directory["current_session"];
+    assert_eq!(own["session_id"], json!(a), "the current role is missing from the directory");
+    assert_eq!(own["name"], local["name"]);
+    assert_eq!(own["description"], role);
+    assert!(!linked_prefix.contains(role));
+    assert_eq!(directory["preview"]["peers"].as_array().expect("one neighbor").len(), 1);
+    assert_eq!(revised_task["peer_collaboration"]["directory"]["current_session"], *own);
     let peer =
         |task: &Value| task["peer_collaboration"]["directory"]["preview"]["peers"][0].clone();
     let revised_peer = peer(&revised_task);

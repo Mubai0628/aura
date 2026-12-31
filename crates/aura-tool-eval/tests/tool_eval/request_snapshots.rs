@@ -4,10 +4,7 @@ use aura_tool_eval::snapshots::current_requests;
 fn reconcile_keeps_its_conditional_schema_in_all_three_protocols() {
     let release = aura_tool_registry::agent_release::release().expect("tool release");
     let definition = &release.entry("task_lineage.reconcile").expect("reconcile tool").definition;
-    let name = aura_model_domain::provider_wire_tool_name(
-        definition.canonical_name.as_str(),
-        definition.tool_id,
-    );
+    let name = aura_model_domain::provider_clean_wire_tool_name(definition.canonical_name.as_str());
     for (protocol, request) in current_requests().expect("compile real tool declarations") {
         let tool = request["body"]["tools"]
             .as_array()

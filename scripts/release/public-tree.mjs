@@ -60,9 +60,15 @@ export const EXCLUDE = [
     /^apps\/desktop\/tests\/(l13-3-[^/]*\.spec\.ts|l13-3\/)/u,
     'needs a locally built media host and isolated Core',
   ],
+  // These checks launch the private two-generation desktop and browser fixtures.
+  [/^apps\/desktop\/tests\/browser-site-controls\.spec\.mjs$/u, 'isolated browser site fixture'],
+  [
+    /^crates\/aura-launcher\/src\/data_backup_browser_tests\.rs$/u,
+    'paired desktop upgrade fixture',
+  ],
   // Measurements on a development Core and recorded model answers.
   [
-    /^apps\/desktop\/tests\/memory-(canvas-ipc|online-calibration|release-canvas)\.spec\.mjs$/u,
+    /^apps\/desktop\/tests\/memory-(canvas-ipc|online-calibration|release-canvas|release-import)\.spec\.mjs$/u,
     'development memory measurement',
   ],
 ];
@@ -87,6 +93,20 @@ export function selectPublicFiles(entries) {
 
 /** Rewrites of exported files, by path; each gets the text and the set of exported paths. */
 export const TRANSFORMS = {
+  // Keep every ordinary Launcher test. Only the paired desktop module is private.
+  'crates/aura-launcher/src/data_backup.rs': (text) => {
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const paired = [
+      '#[cfg(test)]',
+      '#[path = "data_backup_browser_tests.rs"]',
+      'mod browser_tests;',
+      '',
+    ].join(eol);
+    const result = text.replace(paired, '');
+    if (result.includes('data_backup_browser_tests.rs'))
+      throw new Error('Review the Launcher paired desktop module declaration before export');
+    return result;
+  },
   'package.json': (text) => {
     const value = JSON.parse(text);
     for (const name of ['dev:acceptance', 'dev:acceptance:install']) delete value.scripts[name];

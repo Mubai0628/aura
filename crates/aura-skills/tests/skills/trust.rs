@@ -16,7 +16,8 @@ fn found(root: &Path, name: &str, body: &str) -> FoundSkill {
     )
     .expect("SKILL.md");
     let scanned = scan_skill(&directory, &FileHashCache::default());
-    FoundSkill { relative: name.into(), directory, scanned }
+    let canonical_root = std::fs::canonicalize(&directory).ok();
+    FoundSkill { relative: name.into(), directory, canonical_root, linked: false, scanned }
 }
 
 fn setting(source: SkillSource, workspace: Option<WorkspaceId>, relative: &str) -> SkillSetting {

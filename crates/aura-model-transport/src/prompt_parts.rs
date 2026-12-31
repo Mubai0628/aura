@@ -22,9 +22,12 @@ impl ProviderTools {
         schemas: &ToolSchemaSetSnapshotV1,
         format: ModelApiFormat,
     ) -> Result<Self, ModelAdapterError> {
+        let pairs: Vec<(&str, ToolId)> =
+            schemas.tools.iter().map(|tool| (tool.canonical_name.as_str(), tool.tool_id)).collect();
+        let wire_names = aura_model_domain::assign_provider_wire_tool_names(&pairs);
         let mut bindings = Vec::with_capacity(schemas.tools.len());
         let mut definitions = Vec::with_capacity(schemas.tools.len());
-        for tool in &schemas.tools {
+        for (tool, wire_name) in schemas.tools.iter().zip(wire_names) {
             let (schema, hash) = provider_arguments_envelope_schema_v3(&tool.input_schema)
                 .map_err(|error| {
                     ModelAdapterError::invalid_request(
@@ -32,8 +35,12 @@ impl ProviderTools {
                         format!("provider tool schema envelope is invalid: {error}"),
                     )
                 })?;
-            let binding =
-                ProviderToolNameBinding::from_snapshot(&schemas.registry_snapshot_ref, tool, hash);
+            let binding = ProviderToolNameBinding::from_snapshot_with_wire_name(
+                &schemas.registry_snapshot_ref,
+                tool,
+                hash,
+                wire_name,
+            );
             binding.validate_contract_shape().map_err(|error| {
                 ModelAdapterError::invalid_request(
                     "model_request.tool_binding_invalid",

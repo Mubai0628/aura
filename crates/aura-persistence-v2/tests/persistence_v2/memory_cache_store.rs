@@ -227,7 +227,22 @@ fn body_hash_and_alias_rows_follow_the_entry_revision() -> Result<(), Box<dyn st
     index
         .replace_all(&[note("lf.md", body.into()), note("crlf.md", body.replace('\n', "\r\n"))])?;
     let terms = QueryTerms::new("交付清单");
-    assert_eq!(index.candidate_aliases("lf.md", &terms)?, vec!["Release Manifest"]);
+    assert!(
+        index
+            .candidate_aliases("lf.md", &QueryTerms::new("交付"), Some("内部交付记录"))?
+            .is_empty()
+    );
+    assert_eq!(
+        index.candidate_aliases("lf.md", &terms, Some("交付清单怎么写"))?,
+        vec!["Release Manifest"]
+    );
+    let reverse = QueryTerms::new("release manifest");
+    assert!(index.candidate_aliases("lf.md", &reverse, Some("preRelease Manifesto"))?.is_empty());
+    assert_eq!(
+        index.candidate_aliases("lf.md", &reverse, Some("Check Release Manifest."))?,
+        vec!["交付清单"]
+    );
+    assert_eq!(index.candidate_aliases("lf.md", &terms, None)?, vec!["Release Manifest"]);
     let db = Connection::open(&path)?;
     let bodies: u32 =
         db.query_row("SELECT count(DISTINCT body_hash) FROM memory_entries", [], |row| row.get(0))?;
@@ -239,7 +254,7 @@ fn body_hash_and_alias_rows_follow_the_entry_revision() -> Result<(), Box<dyn st
     )?;
     assert_eq!(stamps, 2);
     index.update_files(&[note("lf.md", "# Unrelated update\n".into())], &["crlf.md".into()])?;
-    assert!(index.candidate_aliases("lf.md", &terms)?.is_empty());
+    assert!(index.candidate_aliases("lf.md", &terms, None)?.is_empty());
     let aliases: u32 = db.query_row("SELECT count(*) FROM memory_aliases", [], |row| row.get(0))?;
     assert_eq!(aliases, 0);
     Ok(())

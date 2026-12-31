@@ -5,6 +5,7 @@ export type SettingsSection =
   | 'models'
   | 'tools'
   | 'advanced'
+  | 'shortcuts'
   | 'memory'
   | 'personal-instructions'
   | 'commands'

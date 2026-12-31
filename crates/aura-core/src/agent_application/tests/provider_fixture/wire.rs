@@ -157,17 +157,20 @@ pub(in crate::agent_application::tests) fn state(body: &Value) -> Value {
 }
 
 pub(super) fn json_object(body: &Value, key: &str) -> Value {
-    for message in body["messages"].as_array().expect("real Provider fixture request and response")
-    {
-        if !matches!(message["role"].as_str(), Some("system" | "developer")) {
-            continue;
-        }
+    let messages = body["messages"].as_array().expect("real Provider fixture request and response");
+    for message in messages.iter().rev() {
         let Some(content) = message["content"].as_str() else {
             continue;
         };
-        for (position, _) in content.match_indices('{') {
+        let is_state = content.contains("<Current-Task-State>");
+        let is_instruction = matches!(message["role"].as_str(), Some("system" | "developer"));
+        if !is_state && !is_instruction {
+            continue;
+        }
+        let slice = content.split_once("<Current-Task-State>").map_or(content, |(_, rest)| rest);
+        for (position, _) in slice.match_indices('{') {
             let mut stream =
-                serde_json::Deserializer::from_str(&content[position..]).into_iter::<Value>();
+                serde_json::Deserializer::from_str(&slice[position..]).into_iter::<Value>();
             if let Some(Ok(value)) = stream.next()
                 && value.get(key).is_some()
             {
@@ -210,11 +213,11 @@ pub(super) async fn break_off(stream: &mut tokio::net::TcpStream, ordinal: usize
 /// A compaction answered with a write instead of its summary. The request carries the
 /// step's tools, so the model could ask for one; Core must never run it.
 pub(super) fn compaction_tool_call(body: &Value) -> Value {
-    let entry = aura_tool_registry::agent_release::release()
+    let _entry = aura_tool_registry::agent_release::release()
         .expect("real Provider fixture request and response")
         .entry("fs.write")
         .expect("real Provider fixture request and response");
-    let wire = aura_model_domain::provider_wire_tool_name("fs.write", entry.definition.tool_id);
+    let wire = aura_model_domain::provider_clean_wire_tool_name("fs.write");
     assert!(
         body["tools"]
             .as_array()

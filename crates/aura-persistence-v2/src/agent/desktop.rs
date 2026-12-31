@@ -101,7 +101,7 @@ pub fn projection(
                         request.within_turn.as_ref(),
                     )
                 } else {
-                    turn_view(db, id, request.within_turn.as_ref())
+                    turn_view(db, id, request.within_turn.as_ref(), Some(runtime_instance_id))
                 }
             })
             .collect::<StoreResult<_>>()?,
@@ -109,6 +109,11 @@ pub fn projection(
         mode_episode: Some(super::mode::view(db, request.session_id)?),
         branch_origin: super::branch::origin(db, request.session_id)?,
         branch_copying: super::branch::progress(db, request.session_id)?,
+        task_brief: {
+            let view = super::task_brief::session_view(db, request.session_id)?;
+            (view.active.is_some() || !view.archived.is_empty()).then_some(view)
+        },
+        task_boundaries: super::task_brief::boundaries(db, request.session_id)?,
     };
     // Reject an oversized legacy plan/control fact explicitly before IPC framing.
     // No historical fact is silently dropped to make a response fit.
@@ -142,10 +147,10 @@ fn branch_page(
 /// Every message and step of one turn in a single view, for a branch to carry. The
 /// pages are the ones the conversation reads, joined oldest first.
 pub(crate) fn full_turn_view(db: &Connection, id: TurnTaskId) -> StoreResult<AgentTurnView> {
-    let mut view = turn_view(db, id, None)?;
+    let mut view = turn_view(db, id, None, None)?;
     let mut cursor = view.next_messages.take();
     while let Some(next) = cursor {
-        let mut older = turn_view(db, id, Some(&next))?;
+        let mut older = turn_view(db, id, Some(&next), None)?;
         older.user_messages.append(&mut view.user_messages);
         older.assistant_messages.append(&mut view.assistant_messages);
         view.user_messages = older.user_messages;
@@ -159,6 +164,7 @@ fn turn_view(
     db: &Connection,
     id: TurnTaskId,
     cursor: Option<&AgentTurnHistoryCursor>,
+    current_runtime: Option<RuntimeInstanceId>,
 ) -> StoreResult<AgentTurnView> {
     let (turn, completion) = projected_turn(db, id)?;
     let messages = desktop_messages::page(db, &turn, cursor)?;
@@ -204,6 +210,8 @@ fn turn_view(
         completion,
         imported: false,
         auto_continued: super::restart_continuation::view(db, id)?,
+        memory_organization: super::memory_organization::view(db, id, current_runtime)?,
+        model_retrying: None,
     })
 }
 

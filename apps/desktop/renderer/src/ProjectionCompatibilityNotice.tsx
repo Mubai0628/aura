@@ -9,6 +9,7 @@ type Surface =
   | 'models'
   | 'tools'
   | 'advanced'
+  | 'shortcuts'
   | 'general'
   | 'terminal'
   | 'memory'

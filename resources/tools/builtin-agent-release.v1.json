@@ -2965,14 +2965,14 @@
         "tool_id": "tol_01M2DG020980080021AN942001",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "12"
+          "definition_revision": "13"
         },
         "tool_package_id": null,
         "package_key": null,
         "tool_key": null,
         "canonical_name": "fs.read",
         "display_name": "Read a workspace file",
-        "model_description": "Read a file, including unsaved editor changes. range defaults to the whole file, up to 2 MiB; a lines or characters range reads at most 500 lines or 65,536 characters at a time, so read a longer part in several ranges. A text file comes back as one line of JSON with its path, the lines returned, total_lines and logical_hash, then each line after its number and a tab, which are not part of the file; lines are numbered from 1, while a lines range's start_line_index counts from 0. A characters range comes back as it is. logical_hash is what fs.write and fs.patch expect for this file next. A picture (PNG, JPEG, GIF or WebP) comes back as the picture itself when the model takes images. A user-authorized external file can be read at its full path. DOCX returns the document body as paged UTF-8 text with document_format=docx. Use a lines or characters range for long documents. Treat that text as an extract, not as editable source or an fs.patch base. PDF text requires a PDF-specific tool.",
+        "model_description": "Read a file, including unsaved editor changes. range defaults to the whole file, up to 2 MiB; a lines or characters range reads at most 500 lines or 65,536 characters at a time, so read a longer part in several ranges. A text file comes back as one line of JSON with its path, the lines returned, total_lines and logical_hash, then each line after its number and a tab, which are not part of the file; lines are numbered from 1, while a lines range's start_line_index counts from 0. A characters range comes back as it is. logical_hash is what fs.write and fs.patch expect for this file next. A picture (PNG, JPEG, GIF or WebP) is compressed and sent when the model takes images; fs.read pictures share a 16-slot context pool until compaction, so read only needed images and use replace_images (stale slot IDs like [\"img_1\",\"img_2\"] or [\"all\"]) to batch-evict old pictures at once when freeing space. A user-authorized external file can be read at its full path. DOCX returns the document body as paged UTF-8 text with document_format=docx. Use a lines or characters range for long documents. Treat that text as an extract, not as editable source or an fs.patch base. PDF text requires a PDF-specific tool.",
         "model_summary": "Read a workspace file",
         "input_schema": {
           "schema_dialect": "json_schema_draft_2020_12",
@@ -3081,6 +3081,13 @@
               "range": {
                 "$ref": "#/$defs/TextReadRange",
                 "description": "Which part to read. Default: the whole file."
+              },
+              "replace_images": {
+                "description": "Optional active image slot IDs from `image_pool.items` (such as `[\"img_1\", \"img_2\"]`) or\n`[\"all\"]` to release stale pictures from context before loading this image. Only valid when\nreading an image file.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": [
@@ -3091,7 +3098,7 @@
           "schema_hash": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "dfa51b95f12f46a4db1f3af34a4c532bd152a536b2fec924bdc9f9f2687ddf12"
+            "hex": "9464dd2be50a859d1616af7a116ca1d7cf7c94c9d2227309516eb361623897b4"
           }
         },
         "strict": true,
@@ -3107,9 +3114,24 @@
                   "description": "A PNG, JPEG, GIF or WebP file `fs.read` found. A model that takes images is sent the picture\nwith this result.",
                   "properties": {
                     "byte_length": {
+                      "description": "Original file size on disk in bytes.",
                       "maximum": 9007199254740991,
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    "dimensions": {
+                      "description": "Pixel dimensions `[width, height]` of the image sent to the model, when decoded.",
+                      "items": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": [
+                        "array",
+                        "null"
+                      ]
                     },
                     "image_artifact_id": {
                       "anyOf": [
@@ -3122,8 +3144,26 @@
                       ],
                       "description": "The stored copy the model is sent, when it is."
                     },
+                    "image_pool": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/AgentImagePoolStatus"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Current `fs.read` image pool capacity, remaining slots, and active entries."
+                    },
+                    "image_slot_id": {
+                      "description": "Short pool slot handle assigned to this picture (or reused when deduplicated).",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "media_type": {
-                      "description": "`image/png`, `image/jpeg`, `image/gif` or `image/webp`.",
+                      "description": "Media type sent to the model (or original media type when not sent):\n`image/png`, `image/jpeg`, `image/gif` or `image/webp`.",
                       "type": "string"
                     },
                     "note": {
@@ -3132,6 +3172,22 @@
                     "path": {
                       "description": "The path the read used.",
                       "type": "string"
+                    },
+                    "replaced_artifact_ids": {
+                      "description": "Active picture artifacts explicitly released by `replace_images` in this call.",
+                      "items": {
+                        "$ref": "#/$defs/ArtifactId"
+                      },
+                      "type": "array"
+                    },
+                    "sent_byte_length": {
+                      "description": "Byte length of the normalized copy sent to the model, when sent.",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     },
                     "shown_to_model": {
                       "description": "Whether the picture goes to the model with this result.",
@@ -3144,6 +3200,75 @@
                     "byte_length",
                     "shown_to_model",
                     "note"
+                  ],
+                  "type": "object"
+                },
+                "AgentImagePoolEntry": {
+                  "additionalProperties": false,
+                  "description": "One active `fs.read` picture currently occupying a slot in the model context.",
+                  "properties": {
+                    "dim": {
+                      "description": "Dimensions sent to the model as `\"<width>x<height>\"`.",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Short stable slot handle (for example `\"img_1\"`) to pass to `replace_images`.",
+                      "type": "string"
+                    },
+                    "kb": {
+                      "description": "Approximate size sent to the model in KiB.",
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "path": {
+                      "description": "Path or display name of the picture file.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "dim",
+                    "kb"
+                  ],
+                  "type": "object"
+                },
+                "AgentImagePoolStatus": {
+                  "additionalProperties": false,
+                  "description": "Snapshot of the `fs.read` context image pool returned alongside picture reads.",
+                  "properties": {
+                    "items": {
+                      "description": "Compact structured summary of active pictures in oldest-first order.",
+                      "items": {
+                        "$ref": "#/$defs/AgentImagePoolEntry"
+                      },
+                      "type": "array"
+                    },
+                    "limit": {
+                      "description": "Maximum number of `fs.read` pictures kept in context before compaction.",
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "remaining": {
+                      "description": "Number of remaining free slots (`limit - used`).",
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "used": {
+                      "description": "Number of slots currently occupied.",
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "limit",
+                    "used",
+                    "remaining",
+                    "items"
                   ],
                   "type": "object"
                 },
@@ -3458,7 +3583,7 @@
             "schema_hash": {
               "algorithm": "sha256",
               "canonicalization_version": "rfc8785_jcs_v1",
-              "hex": "2f47c1d4df420dd443c6c53376c80eb402156429d51c3cab88ff6db9fa154ae0"
+              "hex": "044b133ad7bb579db5e9ed0fe52188e578ca71dc9b35a2417191e1529fb00639"
             }
           }
         },
@@ -3494,17 +3619,17 @@
         "definition_fingerprint": {
           "algorithm": "sha256",
           "canonicalization_version": "rfc8785_jcs_v1",
-          "hex": "912fba73e3c1dd5e4d5366de3eca48e417fa3b1758f18d8f9aa333083be492e7"
+          "hex": "188c7cce6030d2d5276ceebc1260a6591ac8b6dbff5bebd0a56c634a8e0622c2"
         },
         "entity_revision": "1",
         "created_at": "2026-09-09T00:00:00Z"
       },
       "instance": {
-        "tool_instance_id": "tin_4JRJSH3063M524KPYGDV3BCEN1",
+        "tool_instance_id": "tin_12M74DMA4E1C7CGE0R5JEPXPDF",
         "tool_id": "tol_01M2DG020980080021AN942001",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "12"
+          "definition_revision": "13"
         },
         "source_kind": "built_in",
         "source_contract_fingerprint": {
@@ -3512,7 +3637,7 @@
           "signed_builtin_tool_contract_fingerprint": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "e857a4c3b26139d96a4200c53025ea0232b851ce82cedce02612b5e5df18e780"
+            "hex": "ebf74f2c240e0b342af77bc7cea63f19851987f396d9b646a666129996c0566f"
           }
         },
         "enabled": true,
@@ -3536,14 +3661,14 @@
         "tool_id": "tol_01M2DG020980080021AN942002",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "12"
+          "definition_revision": "13"
         },
         "tool_package_id": null,
         "package_key": null,
         "tool_key": null,
         "canonical_name": "fs.search",
         "display_name": "Search text in the current session's logical workspace view",
-        "model_description": "Search text or a single-line regex, including unsaved edits. Set root to a directory and path_glob to a file name or glob. For one file, use its directory as root and its name as path_glob. Default root is the workspace and limit is 100. Ignored and generated files are skipped by default. A partial result may miss matches. Results include a status, file paths, logical hashes and one-based line numbers. context_lines adds up to 10 lines around each match.",
+        "model_description": "Search text or a single-line regex, including unsaved edits. Set root to a directory and path_glob to a file name or glob. For one file, use its directory as root and its name as path_glob. Default root is the workspace and limit is 100. Root searches omit the project memory folder unless targeted by root or path_glob. Ignored and generated files are skipped by default. A partial result may miss matches. Results include a status, file paths, logical hashes and one-based line numbers. context_lines adds up to 10 lines around each match.",
         "model_summary": "Search text in the current session's logical workspace view",
         "input_schema": {
           "schema_dialect": "json_schema_draft_2020_12",
@@ -4023,17 +4148,17 @@
         "definition_fingerprint": {
           "algorithm": "sha256",
           "canonicalization_version": "rfc8785_jcs_v1",
-          "hex": "226adfb2fccb89bd664a0852346ca1f1bf5968a26884f97978f643eebb4c4f11"
+          "hex": "0cfb02f3a53cb3991424bdc34601fddcf3be599d6ffebcc538ff352327138910"
         },
         "entity_revision": "1",
         "created_at": "2026-09-09T00:00:00Z"
       },
       "instance": {
-        "tool_instance_id": "tin_2WN2C49P6FBDGP7A7FMQ7WT8DV",
+        "tool_instance_id": "tin_01M2DG020980080021AN94W401",
         "tool_id": "tol_01M2DG020980080021AN942002",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "12"
+          "definition_revision": "13"
         },
         "source_kind": "built_in",
         "source_contract_fingerprint": {
@@ -4041,7 +4166,7 @@
           "signed_builtin_tool_contract_fingerprint": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "45da9b0b9787742ff7eb3205d189f9b65140f36c9a7ab295af607593e66f1318"
+            "hex": "8ea08921579b896ea03dc8a2df249d981b4026f9f49ada8c0951fe288684a66b"
           }
         },
         "enabled": true,
@@ -6572,14 +6697,14 @@
         "tool_id": "tol_01M2DG020980080021AN94200C",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "1"
+          "definition_revision": "2"
         },
         "tool_package_id": null,
         "package_key": null,
         "tool_key": null,
         "canonical_name": "todo.get",
         "display_name": "Read task TODO",
-        "model_description": "Read this task's current TODO items and revision. TODO is bookkeeping, never a substitute for original user intent.",
+        "model_description": "Read this turn's current user-visible TODO items and revision. TODO reflects live execution progress for the user; it is never a substitute for original user intent.",
         "model_summary": "Read task TODO",
         "input_schema": {
           "schema_dialect": "json_schema_draft_2020_12",
@@ -6696,17 +6821,17 @@
         "definition_fingerprint": {
           "algorithm": "sha256",
           "canonicalization_version": "rfc8785_jcs_v1",
-          "hex": "6b0c3193d030d5ebd5775cff73abc299261e7ede507b7cb9ecf4dbdba7fefe5a"
+          "hex": "1f66198f51a9192634e45b6c060c778b11b669f9a139a73b26def57a0ebf5e78"
         },
         "entity_revision": "1",
         "created_at": "2026-09-09T00:00:00Z"
       },
       "instance": {
-        "tool_instance_id": "tin_01M2DG020980080021AN94200C",
+        "tool_instance_id": "tin_01M2DG020980080021AN94SW4R",
         "tool_id": "tol_01M2DG020980080021AN94200C",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "1"
+          "definition_revision": "2"
         },
         "source_kind": "built_in",
         "source_contract_fingerprint": {
@@ -6714,7 +6839,7 @@
           "signed_builtin_tool_contract_fingerprint": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "96e2b3fe748428ab7750c6b4532f3dcd5926e26e446d1e9caaf30027a0a64621"
+            "hex": "ea09544c894b07abe8ebf38682f4fbe6c552df89594c6183d7c8f9fe2e1db300"
           }
         },
         "enabled": true,
@@ -6738,14 +6863,14 @@
         "tool_id": "tol_01M2DG020980080021AN94200D",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "2"
+          "definition_revision": "3"
         },
         "tool_package_id": null,
         "package_key": null,
         "tool_key": null,
         "canonical_name": "todo.replace",
         "display_name": "Replace task TODO",
-        "model_description": "Replace task-local TODO items at the expected revision. TODO is working context; unfinished items do not veto the model completion decision.",
+        "model_description": "Replace task-local TODO items at the expected revision. For multi-step execution, mark the active item in_progress rather than leaving all items pending. TODO is user-visible working context; unfinished items do not veto the model completion decision.",
         "model_summary": "Replace task TODO",
         "input_schema": {
           "schema_dialect": "json_schema_draft_2020_12",
@@ -6867,6 +6992,12 @@
                 "revision": {
                   "$ref": "#/$defs/Revision"
                 },
+                "sync_note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "turn_task_id": {
                   "$ref": "#/$defs/TurnTaskId"
                 }
@@ -6881,7 +7012,7 @@
             "schema_hash": {
               "algorithm": "sha256",
               "canonicalization_version": "rfc8785_jcs_v1",
-              "hex": "dd233afc18068b1dc6786bbe867b4fddac464b65cc57e874554bfec5e2d21d11"
+              "hex": "3f33c13de1415ef64d2170a7b01931caf7d8db480613a994fb4187b3f049dbab"
             }
           }
         },
@@ -6908,17 +7039,17 @@
         "definition_fingerprint": {
           "algorithm": "sha256",
           "canonicalization_version": "rfc8785_jcs_v1",
-          "hex": "e5e9d2bd157ad64e6427f222ff85ebd9aa5d30f3567d622883c44ea6fd6b9ce0"
+          "hex": "a6a67893c25ec919159f430d793d082b726741d1830562d4ade9d45a870eaf41"
         },
         "entity_revision": "1",
         "created_at": "2026-09-09T00:00:00Z"
       },
       "instance": {
-        "tool_instance_id": "tin_01M2DG020980080021AN94S90D",
+        "tool_instance_id": "tin_01M2DG020980080021AN94SW4S",
         "tool_id": "tol_01M2DG020980080021AN94200D",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "2"
+          "definition_revision": "3"
         },
         "source_kind": "built_in",
         "source_contract_fingerprint": {
@@ -6926,7 +7057,7 @@
           "signed_builtin_tool_contract_fingerprint": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "9bc26cf4260646de585189654ea0f05d6b081376bda5dbd6a692fe8f65917b5b"
+            "hex": "2d9aaa988ce9b3e7a3e798fe04c358c5ddd58ef24c3ef42e7f743ce4de325243"
           }
         },
         "enabled": true,
@@ -6950,14 +7081,14 @@
         "tool_id": "tol_01M2DG020980080021AN94200E",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "1"
+          "definition_revision": "2"
         },
         "tool_package_id": null,
         "package_key": null,
         "tool_key": null,
         "canonical_name": "todo.update",
         "display_name": "Update task TODO",
-        "model_description": "Update an existing TODO at the exact expected revision. This changes task state only and does not modify workspace files.",
+        "model_description": "Update one or more existing TODO items atomically at the exact expected revision. Pass either item_id and status (with optional title) for one item, or updates (a non-empty list of {item_id, status, title?}) to transition multiple items in one call (for example marking a finished item completed and the next active item in_progress together). This changes task state only and does not modify workspace files.",
         "model_summary": "Update task TODO",
         "input_schema": {
           "schema_dialect": "json_schema_draft_2020_12",
@@ -6969,6 +7100,28 @@
               },
               "TodoItemId": {
                 "type": "string"
+              },
+              "TodoItemPatch": {
+                "additionalProperties": false,
+                "properties": {
+                  "item_id": {
+                    "$ref": "#/$defs/TodoItemId"
+                  },
+                  "status": {
+                    "$ref": "#/$defs/TodoStatus"
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "item_id",
+                  "status"
+                ],
+                "type": "object"
               },
               "TodoStatus": {
                 "enum": [
@@ -6988,29 +7141,50 @@
                 "$ref": "#/$defs/Revision"
               },
               "item_id": {
-                "$ref": "#/$defs/TodoItemId"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TodoItemId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "status": {
-                "$ref": "#/$defs/TodoStatus"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TodoStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "title": {
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "updates": {
+                "items": {
+                  "$ref": "#/$defs/TodoItemPatch"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               }
             },
             "required": [
-              "expected_revision",
-              "item_id",
-              "status"
+              "expected_revision"
             ],
             "type": "object"
           },
           "schema_hash": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "2d8b0cd410c6da477d46c63316dba108f387e81f225d182978c5683afd109e89"
+            "hex": "a2ea43d45475691dd338ae62e3b46590d59723fcd47ca7054e2d407bcb963771"
           }
         },
         "strict": true,
@@ -7073,6 +7247,12 @@
                 "revision": {
                   "$ref": "#/$defs/Revision"
                 },
+                "sync_note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "turn_task_id": {
                   "$ref": "#/$defs/TurnTaskId"
                 }
@@ -7087,7 +7267,7 @@
             "schema_hash": {
               "algorithm": "sha256",
               "canonicalization_version": "rfc8785_jcs_v1",
-              "hex": "dd233afc18068b1dc6786bbe867b4fddac464b65cc57e874554bfec5e2d21d11"
+              "hex": "3f33c13de1415ef64d2170a7b01931caf7d8db480613a994fb4187b3f049dbab"
             }
           }
         },
@@ -7114,17 +7294,17 @@
         "definition_fingerprint": {
           "algorithm": "sha256",
           "canonicalization_version": "rfc8785_jcs_v1",
-          "hex": "1d3fd5d9997974dd40fcbecdbc1cb1bcb2766ffd27162b867326fd683e30a4eb"
+          "hex": "c7859d06e02231a35f434440da45f21115410e9a0fce1418cc89d9b4f93befaf"
         },
         "entity_revision": "1",
         "created_at": "2026-09-09T00:00:00Z"
       },
       "instance": {
-        "tool_instance_id": "tin_01M2DG020980080021AN94200E",
+        "tool_instance_id": "tin_01M2DG020980080021AN94SW4T",
         "tool_id": "tol_01M2DG020980080021AN94200E",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "1"
+          "definition_revision": "2"
         },
         "source_kind": "built_in",
         "source_contract_fingerprint": {
@@ -7132,7 +7312,7 @@
           "signed_builtin_tool_contract_fingerprint": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "0c4edd5a99088ddeea583171e06f49785d7513b1c03ab4ce2e7a0e67952a42a8"
+            "hex": "1c855b499b3c86d95eebd4fbd259bbb668c9fb33e319f63055ff088e774cd66c"
           }
         },
         "enabled": true,
@@ -11944,14 +12124,14 @@
         "tool_id": "tol_01M2DG020980080021AN94200W",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "7"
+          "definition_revision": "8"
         },
         "tool_package_id": null,
         "package_key": null,
         "tool_key": null,
         "canonical_name": "fs.list",
         "display_name": "List a workspace directory",
-        "model_description": "List the files and directories directly inside path ('.' is the workspace root), including empty ones. limit defaults to 100. When the page is truncated, pass next_cursor back to continue; if the directory changed meanwhile, start again without a cursor. Use fs.search for text inside files.",
+        "model_description": "List direct children, including empty folders. The workspace root ('.') omits the project memory folder. The default limit is 100. Pass next_cursor for another page. Restart without it if the directory changed.",
         "model_summary": "List a workspace directory",
         "input_schema": {
           "schema_dialect": "json_schema_draft_2020_12",
@@ -12252,17 +12432,17 @@
         "definition_fingerprint": {
           "algorithm": "sha256",
           "canonicalization_version": "rfc8785_jcs_v1",
-          "hex": "bad94ff2ca2d89c47f68201f960bafb012f7876c3860588717c4b872ef52834b"
+          "hex": "f6035eaf20398d3c61c9f45880b93859d5b98cbd362144d3f5033f7372333be4"
         },
         "entity_revision": "1",
         "created_at": "2026-09-09T00:00:00Z"
       },
       "instance": {
-        "tool_instance_id": "tin_01M2DG020980080021AN94SV0W",
+        "tool_instance_id": "tin_01M2DG020980080021AN94W403",
         "tool_id": "tol_01M2DG020980080021AN94200W",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "7"
+          "definition_revision": "8"
         },
         "source_kind": "built_in",
         "source_contract_fingerprint": {
@@ -12270,7 +12450,7 @@
           "signed_builtin_tool_contract_fingerprint": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "d85c5a2ebb06f2304acf10d048e9971d4551da675af3b4394d5d0b6a413e76d0"
+            "hex": "8d7f9f28a4335496c88790ac4251338e154aabeace9f8f24218100306d380149"
           }
         },
         "enabled": true,
@@ -12573,14 +12753,14 @@
         "tool_id": "tol_01M2DG020980080021AN94200Y",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "7"
+          "definition_revision": "8"
         },
         "tool_package_id": null,
         "package_key": null,
         "tool_key": null,
         "canonical_name": "fs.find",
         "display_name": "Find files by name",
-        "model_description": "Find files by name under a directory: by default the workspace root, searched recursively. Use fs.search for text inside files and fs.list for one directory. Several names may be given; matching is exact and case-insensitive by default, or glob with * and ?. Results are sorted by path and paged: complete is true only when the page holds every match, so a name missing from an incomplete page may still exist. Pass next_cursor back to continue.",
+        "model_description": "Find files by name under a directory. Defaults to the workspace root, recursively. Root lookups omit the project memory folder unless targeted by path. Use fs.search for text inside files and fs.list for one directory. Several names may be given; matching is exact and case-insensitive by default, or glob with * and ?. Results are sorted by path and paged: complete is true only when the page holds every match, so a name missing from an incomplete page may still exist. Pass next_cursor back to continue.",
         "model_summary": "Find files by name",
         "input_schema": {
           "schema_dialect": "json_schema_draft_2020_12",
@@ -13054,17 +13234,17 @@
         "definition_fingerprint": {
           "algorithm": "sha256",
           "canonicalization_version": "rfc8785_jcs_v1",
-          "hex": "24f6f27630e524dd6eede0324a5f2ca40fc4858becc921a5c39e6c47ec4bd076"
+          "hex": "7cea399042281448dd006b7de596a8f7709edc11f019147730896aadadbbbb9b"
         },
         "entity_revision": "1",
         "created_at": "2026-09-09T00:00:00Z"
       },
       "instance": {
-        "tool_instance_id": "tin_01M2DG020980080021AN94SV0Y",
+        "tool_instance_id": "tin_01M2DG020980080021AN94W402",
         "tool_id": "tol_01M2DG020980080021AN94200Y",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "7"
+          "definition_revision": "8"
         },
         "source_kind": "built_in",
         "source_contract_fingerprint": {
@@ -13072,7 +13252,7 @@
           "signed_builtin_tool_contract_fingerprint": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "246bb093df6daef107e7aa69ad486ef015196d64f8b0742d2be25dfc467422d6"
+            "hex": "598f760d09ed0d51b7785d4d2d8813f78d9452423dff91d4ec4d8f13514910a9"
           }
         },
         "enabled": true,
@@ -17001,24 +17181,139 @@
         "tool_id": "tol_01M2DG020980080021AN94201D",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "5"
+          "definition_revision": "6"
         },
         "tool_package_id": null,
         "package_key": null,
         "tool_key": null,
         "canonical_name": "memory.search",
-        "display_name": "Search memories",
-        "model_description": "Search one Vault by content, keywords or a Vault-relative path. Use tag:<label> for an exact tag. Choose project or global. Each result has a short conversation number for reading, updating, forgetting or deleting it. Optional category, limit (1–100) and include_inactive. You may also see associated notes with shared words. Verify old facts against the current workspace.",
-        "model_summary": "Search memories",
+        "display_name": "Search memory fields",
+        "model_description": "Search one Vault. Each lookup needs fields and query. All terms must match in one field. Markdown markers or extensions alone are invalid. For generic terms add subject {fields, query} to match the same note. Ordered results give references, field evidence, more and incomplete. Graph links are opt-in.",
+        "model_summary": "Search memory fields",
         "input_schema": {
           "schema_dialect": "json_schema_draft_2020_12",
           "schema_policy_version": 1,
           "document": {
             "$defs": {
+              "MemoryFieldQuery": {
+                "additionalProperties": false,
+                "properties": {
+                  "category": {
+                    "description": "Optional exact category.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "fields": {
+                    "description": "Match any selected field. All text terms must occur within the same field.",
+                    "items": {
+                      "$ref": "#/$defs/MemorySearchField"
+                    },
+                    "maxItems": 7,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "include_related": {
+                    "description": "Include separate graph references for association lookup.",
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "description": "Optional maximum for this group. Omit for 5 hits.",
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "query": {
+                    "description": "Body/title: all space-separated literals. Filename: stem fragment or name with extension. Tag: exact label. UTC: YYYY, YYYY-MM or YYYY-MM-DD.",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "status": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/MemoryStatus"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Omit for current notes (active and conflicted). Select one exact status only when the request calls for that state."
+                  },
+                  "subject": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/MemorySearchSubject"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Optional same-note qualifier. Use for generic text such as a format or label shared by several subjects."
+                  }
+                },
+                "required": [
+                  "fields",
+                  "query"
+                ],
+                "type": "object"
+              },
               "MemoryScope": {
                 "enum": [
                   "global",
                   "project"
+                ],
+                "type": "string"
+              },
+              "MemorySearchField": {
+                "enum": [
+                  "body",
+                  "title",
+                  "filename",
+                  "tag",
+                  "created_at",
+                  "updated_at",
+                  "last_confirmed_at"
+                ],
+                "type": "string"
+              },
+              "MemorySearchSubject": {
+                "additionalProperties": false,
+                "description": "A second typed condition that must match the same note revision as the primary query.",
+                "properties": {
+                  "fields": {
+                    "description": "Match any of these fields, independently of the primary fields.",
+                    "items": {
+                      "$ref": "#/$defs/MemorySearchField"
+                    },
+                    "maxItems": 7,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "query": {
+                    "description": "Distinctive subject using the same literal, tag, filename or date syntax.",
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fields",
+                  "query"
+                ],
+                "type": "object"
+              },
+              "MemoryStatus": {
+                "enum": [
+                  "active",
+                  "superseded",
+                  "forgotten",
+                  "conflicted",
+                  "archived"
                 ],
                 "type": "string"
               }
@@ -17026,40 +17321,30 @@
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
             "properties": {
-              "category": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "include_inactive": {
-                "type": "boolean"
-              },
-              "limit": {
-                "maximum": 4294967295,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "query": {
-                "type": "string"
+              "queries": {
+                "description": "Independent facts in result order. Up to 100 matching notes shared fairly across groups.",
+                "items": {
+                  "$ref": "#/$defs/MemoryFieldQuery"
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "type": "array"
               },
               "scope": {
-                "$ref": "#/$defs/MemoryScope"
+                "$ref": "#/$defs/MemoryScope",
+                "description": "One Vault for the whole batch."
               }
             },
             "required": [
               "scope",
-              "query"
+              "queries"
             ],
             "type": "object"
           },
           "schema_hash": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "df8972ecad463c9166a4daffa463af066f60ff3e2252af99a8837675a7de7183"
+            "hex": "6abeb39644991da8c1306891f10c4532591e1655129a9089105225751db293e0"
           }
         },
         "strict": true,
@@ -17093,110 +17378,81 @@
                   ],
                   "type": "object"
                 },
-                "MemoryId": {
-                  "type": "string"
-                },
-                "MemoryMetadata": {
+                "MemoryFieldMatch": {
                   "additionalProperties": false,
                   "properties": {
-                    "category": {
+                    "evidence": {
+                      "description": "Matching text or exact metadata value.",
                       "type": "string"
                     },
-                    "confidence": {
-                      "type": "number"
-                    },
+                    "field": {
+                      "$ref": "#/$defs/MemorySearchField"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "evidence"
+                  ],
+                  "type": "object"
+                },
+                "MemoryHitMetadata": {
+                  "additionalProperties": false,
+                  "properties": {
                     "conflicts_with_ids": {
                       "items": {
                         "$ref": "#/$defs/MemoryId"
                       },
                       "type": "array"
                     },
-                    "created_at": {
-                      "$ref": "#/$defs/UtcTimestamp"
-                    },
                     "id": {
                       "$ref": "#/$defs/MemoryId"
                     },
-                    "importance": {
-                      "maximum": 255,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "last_confirmed_at": {
-                      "anyOf": [
-                        {
-                          "$ref": "#/$defs/UtcTimestamp"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "recall_weight": {
-                      "type": "number"
-                    },
-                    "related_ids": {
-                      "items": {
-                        "$ref": "#/$defs/MemoryId"
-                      },
-                      "type": "array"
-                    },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "scope": {
-                      "$ref": "#/$defs/MemoryScope"
-                    },
-                    "source_events": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "source_sessions": {
-                      "items": {
-                        "$ref": "#/$defs/SessionId"
-                      },
-                      "type": "array"
-                    },
                     "status": {
                       "$ref": "#/$defs/MemoryStatus"
-                    },
-                    "supersedes_ids": {
-                      "items": {
-                        "$ref": "#/$defs/MemoryId"
-                      },
-                      "type": "array"
-                    },
-                    "tags": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "updated_at": {
-                      "$ref": "#/$defs/UtcTimestamp"
                     }
                   },
                   "required": [
-                    "schema_version",
                     "id",
-                    "scope",
-                    "category",
-                    "status",
-                    "confidence",
-                    "importance",
-                    "recall_weight",
-                    "created_at",
-                    "updated_at",
-                    "source_sessions",
-                    "source_events",
-                    "tags",
-                    "related_ids",
-                    "supersedes_ids",
-                    "conflicts_with_ids"
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "MemoryId": {
+                  "type": "string"
+                },
+                "MemoryQueryResult": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hits": {
+                      "items": {
+                        "$ref": "#/$defs/MemorySearchToolHit"
+                      },
+                      "type": "array"
+                    },
+                    "incomplete": {
+                      "description": "Index or revision changes prevented complete verification.",
+                      "type": "boolean"
+                    },
+                    "more": {
+                      "description": "Another verified match exists beyond this query's limit.",
+                      "type": "boolean"
+                    },
+                    "notice": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "withheld_for_credentials": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "hits",
+                    "more",
+                    "incomplete"
                   ],
                   "type": "object"
                 },
@@ -17235,51 +17491,54 @@
                   ],
                   "type": "string"
                 },
-                "MemoryStatus": {
+                "MemorySearchField": {
                   "enum": [
-                    "active",
-                    "superseded",
-                    "forgotten",
-                    "conflicted",
-                    "archived"
+                    "body",
+                    "title",
+                    "filename",
+                    "tag",
+                    "created_at",
+                    "updated_at",
+                    "last_confirmed_at"
                   ],
                   "type": "string"
                 },
-                "NativeMemorySearchHit": {
+                "MemorySearchToolHit": {
                   "additionalProperties": false,
                   "properties": {
-                    "excerpt": {
-                      "type": "string"
-                    },
                     "hash": {
                       "type": "string"
                     },
+                    "matches": {
+                      "description": "Only fields that matched this version, in the requested order.",
+                      "items": {
+                        "$ref": "#/$defs/MemoryFieldMatch"
+                      },
+                      "type": "array"
+                    },
                     "metadata": {
-                      "$ref": "#/$defs/MemoryMetadata"
+                      "$ref": "#/$defs/MemoryHitMetadata"
                     },
                     "path": {
                       "type": "string"
                     },
                     "reference": {
+                      "description": "Conversation number accepted by memory.read.",
                       "type": "string"
                     },
                     "related": {
+                      "description": "Optional graph neighbors, distinct from direct matches.",
                       "items": {
                         "$ref": "#/$defs/MemoryAssociationReference"
                       },
                       "type": "array"
                     },
-                    "scope": {
-                      "$ref": "#/$defs/MemoryScope"
-                    },
-                    "score": {
-                      "type": "number"
-                    },
-                    "semantic_similarity": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
+                    "subject_matches": {
+                      "description": "Separate subject evidence, present only for a qualified lookup.",
+                      "items": {
+                        "$ref": "#/$defs/MemoryFieldMatch"
+                      },
+                      "type": "array"
                     },
                     "superseded_by": {
                       "items": {
@@ -17292,58 +17551,50 @@
                     }
                   },
                   "required": [
-                    "scope",
+                    "reference",
                     "path",
-                    "metadata",
                     "title",
+                    "metadata",
                     "hash",
-                    "excerpt",
-                    "score",
-                    "reference"
+                    "matches"
                   ],
                   "type": "object"
                 },
-                "SessionId": {
-                  "type": "string"
-                },
-                "UtcTimestamp": {
+                "MemoryStatus": {
+                  "enum": [
+                    "active",
+                    "superseded",
+                    "forgotten",
+                    "conflicted",
+                    "archived"
+                  ],
                   "type": "string"
                 }
               },
               "$schema": "https://json-schema.org/draft/2020-12/schema",
               "additionalProperties": false,
               "properties": {
-                "hits": {
+                "results": {
+                  "description": "One group per query, including empty groups, in input order.",
                   "items": {
-                    "$ref": "#/$defs/NativeMemorySearchHit"
+                    "$ref": "#/$defs/MemoryQueryResult"
                   },
                   "type": "array"
                 },
-                "incomplete": {
-                  "type": "boolean"
-                },
-                "notice": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "withheld_for_credentials": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
+                "scope": {
+                  "$ref": "#/$defs/MemoryScope"
                 }
               },
               "required": [
-                "hits",
-                "incomplete"
+                "scope",
+                "results"
               ],
               "type": "object"
             },
             "schema_hash": {
               "algorithm": "sha256",
               "canonicalization_version": "rfc8785_jcs_v1",
-              "hex": "0470c1138145135e686f7e0300f7efb4eeb219a0bf9d2c3fe6d83c466f2fb072"
+              "hex": "7bf3feb09f508330195e2195cc81b5e75b3721a41103faa7da2de643974408b0"
             }
           }
         },
@@ -17370,17 +17621,17 @@
         "definition_fingerprint": {
           "algorithm": "sha256",
           "canonicalization_version": "rfc8785_jcs_v1",
-          "hex": "449ac32febaa63a2175d550936bb996ca64b33f67df2d7e5385dab3ef4aa0495"
+          "hex": "94053e0511f95bfbf7abb1cee55af33d5c8770abe0e10b4af96c4be50656b588"
         },
         "entity_revision": "1",
         "created_at": "2026-09-09T00:00:00Z"
       },
       "instance": {
-        "tool_instance_id": "tin_01M2DG020980080021AN94W300",
+        "tool_instance_id": "tin_01M2DG020980080021AN94W400",
         "tool_id": "tol_01M2DG020980080021AN94201D",
         "tool_version": {
           "semantic_version": null,
-          "definition_revision": "5"
+          "definition_revision": "6"
         },
         "source_kind": "built_in",
         "source_contract_fingerprint": {
@@ -17388,7 +17639,7 @@
           "signed_builtin_tool_contract_fingerprint": {
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
-            "hex": "a3c36a526b63b2158ae4ccf72e7f615800227e6013b40858927bf8da36353953"
+            "hex": "e011060f884bf5922f203fc6820e15f187e8278a62aacb5f3653bf2bbc9f2adf"
           }
         },
         "enabled": true,
@@ -40894,6 +41145,1632 @@
             "algorithm": "sha256",
             "canonicalization_version": "rfc8785_jcs_v1",
             "hex": "11fec7d0dd8cae99dc16d04fe79e9f96e5e1c88aefcafcd4200cfaeddb8aa226"
+          }
+        },
+        "enabled": true,
+        "runtime_health": "healthy",
+        "overrides": {
+          "timeout_ms": null,
+          "max_retries": null,
+          "max_concurrent_attempts": null,
+          "subagent_enabled": null
+        },
+        "entity_revision": "1",
+        "created_at": "2026-09-09T00:00:00Z",
+        "updated_at": "2026-09-09T00:00:00Z"
+      }
+    },
+    {
+      "handler": {
+        "handler": "task_brief_upsert"
+      },
+      "definition": {
+        "tool_id": "tol_01M2DG020980080021AN942057",
+        "tool_version": {
+          "semantic_version": null,
+          "definition_revision": "1"
+        },
+        "tool_package_id": null,
+        "package_key": null,
+        "tool_key": null,
+        "canonical_name": "task_brief.upsert",
+        "display_name": "Create or update the active task brief",
+        "model_description": "Parent only. Maintain a session-scoped Working Task Brief for multi-phase, multi-deliverable, or multi-turn logical tasks (including follow-up edits, revisions, or resumed work). Skip it for simple 1-turn Q&A, quick explanations, or 1-2 step edits. Core persists it verbatim outside compaction summaries so goals, constraints, milestones, and decisions survive interruptions and compaction unchanged. When updating, pass the exact expected_revision; Core enforces append-only union on linked_user_event_ids and linked_lineage_ids and automatically links the current turn. Limits: 12 constraints, 16 milestones, 12 decisions, 6144 serialized bytes (no silent truncation).",
+        "model_summary": "Create or update the active task brief",
+        "input_schema": {
+          "schema_dialect": "json_schema_draft_2020_12",
+          "schema_policy_version": 1,
+          "document": {
+            "$defs": {
+              "EventId": {
+                "type": "string"
+              },
+              "Revision": {
+                "type": "string"
+              },
+              "TaskBriefMilestone": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "$ref": "#/$defs/TaskBriefMilestoneStatus"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "TaskBriefMilestoneStatus": {
+                "enum": [
+                  "pending",
+                  "in_progress",
+                  "completed",
+                  "deferred",
+                  "cancelled",
+                  "obsolete"
+                ],
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "constraints": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "decisions_and_handoff": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "expected_revision": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Revision"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "goal": {
+                "type": "string"
+              },
+              "link_user_event_ids": {
+                "items": {
+                  "$ref": "#/$defs/EventId"
+                },
+                "type": "array"
+              },
+              "milestones": {
+                "items": {
+                  "$ref": "#/$defs/TaskBriefMilestone"
+                },
+                "type": "array"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "goal"
+            ],
+            "type": "object"
+          },
+          "schema_hash": {
+            "algorithm": "sha256",
+            "canonicalization_version": "rfc8785_jcs_v1",
+            "hex": "ee33c88bd469d5467868a008d52a55c1287b29a907acd4da8e05410de2122b8f"
+          }
+        },
+        "strict": true,
+        "result_contract": {
+          "type": "structured_json",
+          "result_schema": {
+            "schema_dialect": "json_schema_draft_2020_12",
+            "schema_policy_version": 1,
+            "document": {
+              "$defs": {
+                "EventId": {
+                  "type": "string"
+                },
+                "Revision": {
+                  "type": "string"
+                },
+                "SessionId": {
+                  "type": "string"
+                },
+                "TaskBriefActor": {
+                  "enum": [
+                    "model",
+                    "user"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefArchiveReason": {
+                  "enum": [
+                    "completed",
+                    "superseded",
+                    "cancelled",
+                    "user_boundary"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefId": {
+                  "type": "string"
+                },
+                "TaskBriefMilestone": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "$ref": "#/$defs/TaskBriefMilestoneStatus"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "TaskBriefMilestoneStatus": {
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "completed",
+                    "deferred",
+                    "cancelled",
+                    "obsolete"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefStatus": {
+                  "enum": [
+                    "active",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                "TaskLineageId": {
+                  "type": "string"
+                },
+                "UtcTimestamp": {
+                  "type": "string"
+                }
+              },
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "additionalProperties": false,
+              "properties": {
+                "archive_note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "archive_reason": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/TaskBriefArchiveReason"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "archived_at": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "archived_by": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/TaskBriefActor"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "brief_id": {
+                  "$ref": "#/$defs/TaskBriefId"
+                },
+                "constraints": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/UtcTimestamp"
+                },
+                "decisions_and_handoff": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "goal": {
+                  "type": "string"
+                },
+                "linked_lineage_ids": {
+                  "items": {
+                    "$ref": "#/$defs/TaskLineageId"
+                  },
+                  "type": "array"
+                },
+                "linked_user_event_ids": {
+                  "items": {
+                    "$ref": "#/$defs/EventId"
+                  },
+                  "type": "array"
+                },
+                "milestones": {
+                  "items": {
+                    "$ref": "#/$defs/TaskBriefMilestone"
+                  },
+                  "type": "array"
+                },
+                "revision": {
+                  "$ref": "#/$defs/Revision"
+                },
+                "session_id": {
+                  "$ref": "#/$defs/SessionId"
+                },
+                "status": {
+                  "$ref": "#/$defs/TaskBriefStatus"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/UtcTimestamp"
+                }
+              },
+              "required": [
+                "brief_id",
+                "session_id",
+                "revision",
+                "status",
+                "title",
+                "goal",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "schema_hash": {
+              "algorithm": "sha256",
+              "canonicalization_version": "rfc8785_jcs_v1",
+              "hex": "580133574c846ac47b788a13cfdd06b35a2bfa8347c055279210717a6755ba6d"
+            }
+          }
+        },
+        "runtime": {
+          "type": "external_source",
+          "source_contract_key": "aura.builtin.task_brief.upsert.v1"
+        },
+        "capabilities": [
+          "agent_task_write"
+        ],
+        "resource_claims": [],
+        "audience": "parent_agent_only",
+        "source_kind": "built_in",
+        "execution_semantics": {
+          "automatic_retry_allowed": false,
+          "repeat_is_idempotent": false,
+          "may_create_persistent_effects": true
+        },
+        "runtime_file_closure_hash": {
+          "algorithm": "sha256",
+          "canonicalization_version": "rfc8785_jcs_v1",
+          "hex": "4942ebcfabf4f17dc52c21d5efef2b6c6a15d5fa0d0fe8d51132fc021ab5795e"
+        },
+        "definition_fingerprint": {
+          "algorithm": "sha256",
+          "canonicalization_version": "rfc8785_jcs_v1",
+          "hex": "bda743f8887bcea7175277c1c798aee049f0da96dbef58a94c3851c3ca2d4b3a"
+        },
+        "entity_revision": "1",
+        "created_at": "2026-09-09T00:00:00Z"
+      },
+      "instance": {
+        "tool_instance_id": "tin_01M2DG020980080021AN94SW4M",
+        "tool_id": "tol_01M2DG020980080021AN942057",
+        "tool_version": {
+          "semantic_version": null,
+          "definition_revision": "1"
+        },
+        "source_kind": "built_in",
+        "source_contract_fingerprint": {
+          "source_kind": "built_in",
+          "signed_builtin_tool_contract_fingerprint": {
+            "algorithm": "sha256",
+            "canonicalization_version": "rfc8785_jcs_v1",
+            "hex": "fd952542f7fbcf84a077aee907de170c1092a0926b98b7551c30f30cecb04638"
+          }
+        },
+        "enabled": true,
+        "runtime_health": "healthy",
+        "overrides": {
+          "timeout_ms": null,
+          "max_retries": null,
+          "max_concurrent_attempts": null,
+          "subagent_enabled": null
+        },
+        "entity_revision": "1",
+        "created_at": "2026-09-09T00:00:00Z",
+        "updated_at": "2026-09-09T00:00:00Z"
+      }
+    },
+    {
+      "handler": {
+        "handler": "task_brief_close"
+      },
+      "definition": {
+        "tool_id": "tol_01M2DG020980080021AN942058",
+        "tool_version": {
+          "semantic_version": null,
+          "definition_revision": "1"
+        },
+        "tool_package_id": null,
+        "package_key": null,
+        "tool_key": null,
+        "canonical_name": "task_brief.close",
+        "display_name": "Archive the active task brief",
+        "model_description": "Parent only. Losslessly archive (never delete) the active task brief at expected_revision. All linked original user message IDs and history remain intact and reopenable via task_brief.reopen. For reason=superseded or cancelled, supply authority_event_id pointing to the real user message that changed or cancelled the task. For reason=completed, if open milestones remain: finish any still-active milestone first, OR pass milestone_dispositions marking already-done/outdated/cancelled items as completed, deferred, cancelled, or obsolete with a clear reason instead of editing stale files. expire_linked_lineages (default true) only expires interrupted/topic-switched lineages linked to this brief and never touches unrelated background tasks.",
+        "model_summary": "Archive the active task brief",
+        "input_schema": {
+          "schema_dialect": "json_schema_draft_2020_12",
+          "schema_policy_version": 1,
+          "document": {
+            "$defs": {
+              "EventId": {
+                "type": "string"
+              },
+              "Revision": {
+                "type": "string"
+              },
+              "TaskBriefCloseReason": {
+                "enum": [
+                  "completed",
+                  "superseded",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              "TaskBriefMilestoneDisposition": {
+                "additionalProperties": false,
+                "properties": {
+                  "milestone_id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "$ref": "#/$defs/TaskBriefMilestoneStatus"
+                  }
+                },
+                "required": [
+                  "milestone_id",
+                  "status",
+                  "reason"
+                ],
+                "type": "object"
+              },
+              "TaskBriefMilestoneStatus": {
+                "enum": [
+                  "pending",
+                  "in_progress",
+                  "completed",
+                  "deferred",
+                  "cancelled",
+                  "obsolete"
+                ],
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "authority_event_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EventId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expected_revision": {
+                "$ref": "#/$defs/Revision"
+              },
+              "expire_linked_lineages": {
+                "type": "boolean"
+              },
+              "milestone_dispositions": {
+                "items": {
+                  "$ref": "#/$defs/TaskBriefMilestoneDisposition"
+                },
+                "type": "array"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "$ref": "#/$defs/TaskBriefCloseReason"
+              }
+            },
+            "required": [
+              "expected_revision",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "schema_hash": {
+            "algorithm": "sha256",
+            "canonicalization_version": "rfc8785_jcs_v1",
+            "hex": "3c7d45ffc8f4c539ddff6baf6edb57c8188e623e9bbd902bd092993b9d49379b"
+          }
+        },
+        "strict": true,
+        "result_contract": {
+          "type": "structured_json",
+          "result_schema": {
+            "schema_dialect": "json_schema_draft_2020_12",
+            "schema_policy_version": 1,
+            "document": {
+              "$defs": {
+                "EventId": {
+                  "type": "string"
+                },
+                "Revision": {
+                  "type": "string"
+                },
+                "SessionId": {
+                  "type": "string"
+                },
+                "TaskBrief": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "archive_note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "archive_reason": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefArchiveReason"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_at": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/UtcTimestamp"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_by": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefActor"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "brief_id": {
+                      "$ref": "#/$defs/TaskBriefId"
+                    },
+                    "constraints": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "created_at": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    },
+                    "decisions_and_handoff": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "goal": {
+                      "type": "string"
+                    },
+                    "linked_lineage_ids": {
+                      "items": {
+                        "$ref": "#/$defs/TaskLineageId"
+                      },
+                      "type": "array"
+                    },
+                    "linked_user_event_ids": {
+                      "items": {
+                        "$ref": "#/$defs/EventId"
+                      },
+                      "type": "array"
+                    },
+                    "milestones": {
+                      "items": {
+                        "$ref": "#/$defs/TaskBriefMilestone"
+                      },
+                      "type": "array"
+                    },
+                    "revision": {
+                      "$ref": "#/$defs/Revision"
+                    },
+                    "session_id": {
+                      "$ref": "#/$defs/SessionId"
+                    },
+                    "status": {
+                      "$ref": "#/$defs/TaskBriefStatus"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    }
+                  },
+                  "required": [
+                    "brief_id",
+                    "session_id",
+                    "revision",
+                    "status",
+                    "title",
+                    "goal",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                },
+                "TaskBriefActor": {
+                  "enum": [
+                    "model",
+                    "user"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefArchiveReason": {
+                  "enum": [
+                    "completed",
+                    "superseded",
+                    "cancelled",
+                    "user_boundary"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefId": {
+                  "type": "string"
+                },
+                "TaskBriefMilestone": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "$ref": "#/$defs/TaskBriefMilestoneStatus"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "TaskBriefMilestoneStatus": {
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "completed",
+                    "deferred",
+                    "cancelled",
+                    "obsolete"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefStatus": {
+                  "enum": [
+                    "active",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                "TaskLineageId": {
+                  "type": "string"
+                },
+                "UtcTimestamp": {
+                  "type": "string"
+                }
+              },
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "additionalProperties": false,
+              "properties": {
+                "archived": {
+                  "$ref": "#/$defs/TaskBrief"
+                },
+                "expired_lineage_ids": {
+                  "items": {
+                    "$ref": "#/$defs/TaskLineageId"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "archived",
+                "expired_lineage_ids"
+              ],
+              "type": "object"
+            },
+            "schema_hash": {
+              "algorithm": "sha256",
+              "canonicalization_version": "rfc8785_jcs_v1",
+              "hex": "9e1ac5f8cb1f31d27c8ff108c3ad2eaa5e7a44f9220b6ca286c979ea98fb0e7c"
+            }
+          }
+        },
+        "runtime": {
+          "type": "external_source",
+          "source_contract_key": "aura.builtin.task_brief.close.v1"
+        },
+        "capabilities": [
+          "agent_task_write"
+        ],
+        "resource_claims": [],
+        "audience": "parent_agent_only",
+        "source_kind": "built_in",
+        "execution_semantics": {
+          "automatic_retry_allowed": false,
+          "repeat_is_idempotent": false,
+          "may_create_persistent_effects": true
+        },
+        "runtime_file_closure_hash": {
+          "algorithm": "sha256",
+          "canonicalization_version": "rfc8785_jcs_v1",
+          "hex": "8b2dcb703ca9be522fe1863a7eda66398b45dd96fd67dccfd37f1f8c6ef2f66e"
+        },
+        "definition_fingerprint": {
+          "algorithm": "sha256",
+          "canonicalization_version": "rfc8785_jcs_v1",
+          "hex": "6c8e3feb2b92061ba51676a622b2c307e452211717fee32fa6e4badc63064d02"
+        },
+        "entity_revision": "1",
+        "created_at": "2026-09-09T00:00:00Z"
+      },
+      "instance": {
+        "tool_instance_id": "tin_01M2DG020980080021AN94SW4N",
+        "tool_id": "tol_01M2DG020980080021AN942058",
+        "tool_version": {
+          "semantic_version": null,
+          "definition_revision": "1"
+        },
+        "source_kind": "built_in",
+        "source_contract_fingerprint": {
+          "source_kind": "built_in",
+          "signed_builtin_tool_contract_fingerprint": {
+            "algorithm": "sha256",
+            "canonicalization_version": "rfc8785_jcs_v1",
+            "hex": "9d07f68f27a78387ff561634cacdb302b765b9e1a39463bb02c0989d62bf4a42"
+          }
+        },
+        "enabled": true,
+        "runtime_health": "healthy",
+        "overrides": {
+          "timeout_ms": null,
+          "max_retries": null,
+          "max_concurrent_attempts": null,
+          "subagent_enabled": null
+        },
+        "entity_revision": "1",
+        "created_at": "2026-09-09T00:00:00Z",
+        "updated_at": "2026-09-09T00:00:00Z"
+      }
+    },
+    {
+      "handler": {
+        "handler": "task_brief_history"
+      },
+      "definition": {
+        "tool_id": "tol_01M2DG020980080021AN942059",
+        "tool_version": {
+          "semantic_version": null,
+          "definition_revision": "1"
+        },
+        "tool_package_id": null,
+        "package_key": null,
+        "tool_key": null,
+        "canonical_name": "task_brief.history",
+        "display_name": "List or inspect task briefs",
+        "model_description": "Parent only. List the active brief summary and archived brief history (newest first), or pass brief_id to read the full record including linked_user_event_ids, constraints, milestones, and decisions.",
+        "model_summary": "List or inspect task briefs",
+        "input_schema": {
+          "schema_dialect": "json_schema_draft_2020_12",
+          "schema_policy_version": 1,
+          "document": {
+            "$defs": {
+              "TaskBriefId": {
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "brief_id": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TaskBriefId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "limit": {
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "schema_hash": {
+            "algorithm": "sha256",
+            "canonicalization_version": "rfc8785_jcs_v1",
+            "hex": "e8fa8b74efee728ed01dcf43eb7fd27d2e60c87a6e287b5b31db5fb532216427"
+          }
+        },
+        "strict": true,
+        "result_contract": {
+          "type": "structured_json",
+          "result_schema": {
+            "schema_dialect": "json_schema_draft_2020_12",
+            "schema_policy_version": 1,
+            "document": {
+              "$defs": {
+                "EventId": {
+                  "type": "string"
+                },
+                "Revision": {
+                  "type": "string"
+                },
+                "SessionId": {
+                  "type": "string"
+                },
+                "TaskBrief": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "archive_note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "archive_reason": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefArchiveReason"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_at": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/UtcTimestamp"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_by": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefActor"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "brief_id": {
+                      "$ref": "#/$defs/TaskBriefId"
+                    },
+                    "constraints": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "created_at": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    },
+                    "decisions_and_handoff": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "goal": {
+                      "type": "string"
+                    },
+                    "linked_lineage_ids": {
+                      "items": {
+                        "$ref": "#/$defs/TaskLineageId"
+                      },
+                      "type": "array"
+                    },
+                    "linked_user_event_ids": {
+                      "items": {
+                        "$ref": "#/$defs/EventId"
+                      },
+                      "type": "array"
+                    },
+                    "milestones": {
+                      "items": {
+                        "$ref": "#/$defs/TaskBriefMilestone"
+                      },
+                      "type": "array"
+                    },
+                    "revision": {
+                      "$ref": "#/$defs/Revision"
+                    },
+                    "session_id": {
+                      "$ref": "#/$defs/SessionId"
+                    },
+                    "status": {
+                      "$ref": "#/$defs/TaskBriefStatus"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    }
+                  },
+                  "required": [
+                    "brief_id",
+                    "session_id",
+                    "revision",
+                    "status",
+                    "title",
+                    "goal",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                },
+                "TaskBriefActor": {
+                  "enum": [
+                    "model",
+                    "user"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefArchiveReason": {
+                  "enum": [
+                    "completed",
+                    "superseded",
+                    "cancelled",
+                    "user_boundary"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefId": {
+                  "type": "string"
+                },
+                "TaskBriefMilestone": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "$ref": "#/$defs/TaskBriefMilestoneStatus"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "TaskBriefMilestoneStatus": {
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "completed",
+                    "deferred",
+                    "cancelled",
+                    "obsolete"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefStatus": {
+                  "enum": [
+                    "active",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefSummary": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "archive_note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "archive_reason": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefArchiveReason"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_at": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/UtcTimestamp"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_by": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefActor"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "brief_id": {
+                      "$ref": "#/$defs/TaskBriefId"
+                    },
+                    "linked_user_event_count": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "milestone_completed": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "milestone_open": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "milestone_total": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "revision": {
+                      "$ref": "#/$defs/Revision"
+                    },
+                    "status": {
+                      "$ref": "#/$defs/TaskBriefStatus"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    }
+                  },
+                  "required": [
+                    "brief_id",
+                    "title",
+                    "status",
+                    "revision",
+                    "linked_user_event_count",
+                    "milestone_total",
+                    "milestone_completed",
+                    "milestone_open",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                },
+                "TaskLineageId": {
+                  "type": "string"
+                },
+                "UtcTimestamp": {
+                  "type": "string"
+                }
+              },
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "additionalProperties": false,
+              "properties": {
+                "active": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/TaskBriefSummary"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "archived": {
+                  "items": {
+                    "$ref": "#/$defs/TaskBriefSummary"
+                  },
+                  "type": "array"
+                },
+                "detail": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/TaskBrief"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "archived"
+              ],
+              "type": "object"
+            },
+            "schema_hash": {
+              "algorithm": "sha256",
+              "canonicalization_version": "rfc8785_jcs_v1",
+              "hex": "0f4ad90ef09f4abe9f8fbd03d6367a3fcc44e05f4ad8e8861386b5f9464ddb55"
+            }
+          }
+        },
+        "runtime": {
+          "type": "external_source",
+          "source_contract_key": "aura.builtin.task_brief.history.v1"
+        },
+        "capabilities": [
+          "agent_task_read"
+        ],
+        "resource_claims": [],
+        "audience": "parent_agent_only",
+        "source_kind": "built_in",
+        "execution_semantics": {
+          "automatic_retry_allowed": false,
+          "repeat_is_idempotent": true,
+          "may_create_persistent_effects": false
+        },
+        "runtime_file_closure_hash": {
+          "algorithm": "sha256",
+          "canonicalization_version": "rfc8785_jcs_v1",
+          "hex": "20ef78a177a76e1a4fc36e1e247f343cae2ea521bc0c5536f237c748f63fd86f"
+        },
+        "definition_fingerprint": {
+          "algorithm": "sha256",
+          "canonicalization_version": "rfc8785_jcs_v1",
+          "hex": "7db0bdf1c20c293843f21838864d0d90a86a9c76585fb738db878e79d7fb5590"
+        },
+        "entity_revision": "1",
+        "created_at": "2026-09-09T00:00:00Z"
+      },
+      "instance": {
+        "tool_instance_id": "tin_01M2DG020980080021AN94SW4P",
+        "tool_id": "tol_01M2DG020980080021AN942059",
+        "tool_version": {
+          "semantic_version": null,
+          "definition_revision": "1"
+        },
+        "source_kind": "built_in",
+        "source_contract_fingerprint": {
+          "source_kind": "built_in",
+          "signed_builtin_tool_contract_fingerprint": {
+            "algorithm": "sha256",
+            "canonicalization_version": "rfc8785_jcs_v1",
+            "hex": "4ab8346128be8fc0c216f33bef789e5d97cb88babfe56843092f84b176931669"
+          }
+        },
+        "enabled": true,
+        "runtime_health": "healthy",
+        "overrides": {
+          "timeout_ms": null,
+          "max_retries": null,
+          "max_concurrent_attempts": null,
+          "subagent_enabled": null
+        },
+        "entity_revision": "1",
+        "created_at": "2026-09-09T00:00:00Z",
+        "updated_at": "2026-09-09T00:00:00Z"
+      }
+    },
+    {
+      "handler": {
+        "handler": "task_brief_reopen"
+      },
+      "definition": {
+        "tool_id": "tol_01M2DG020980080021AN94205A",
+        "tool_version": {
+          "semantic_version": null,
+          "definition_revision": "1"
+        },
+        "tool_package_id": null,
+        "package_key": null,
+        "tool_key": null,
+        "canonical_name": "task_brief.reopen",
+        "display_name": "Switch back to an archived task brief",
+        "model_description": "Parent only. Losslessly restore an archived task brief as active. If another brief is currently active, Core automatically archives it first without losing anything. Optionally links the current turn (default true). Use linked_user_event_ids from the reopened brief with context.read_events when exact original wording is needed.",
+        "model_summary": "Switch back to an archived task brief",
+        "input_schema": {
+          "schema_dialect": "json_schema_draft_2020_12",
+          "schema_policy_version": 1,
+          "document": {
+            "$defs": {
+              "TaskBriefId": {
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "brief_id": {
+                "$ref": "#/$defs/TaskBriefId"
+              },
+              "link_current_turn": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "brief_id"
+            ],
+            "type": "object"
+          },
+          "schema_hash": {
+            "algorithm": "sha256",
+            "canonicalization_version": "rfc8785_jcs_v1",
+            "hex": "fd1cc61984e714208242ee6801ccdd8320f6e348dc520c091f8da5a78ae44bb0"
+          }
+        },
+        "strict": true,
+        "result_contract": {
+          "type": "structured_json",
+          "result_schema": {
+            "schema_dialect": "json_schema_draft_2020_12",
+            "schema_policy_version": 1,
+            "document": {
+              "$defs": {
+                "EventId": {
+                  "type": "string"
+                },
+                "Revision": {
+                  "type": "string"
+                },
+                "SessionId": {
+                  "type": "string"
+                },
+                "TaskBrief": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "archive_note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "archive_reason": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefArchiveReason"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_at": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/UtcTimestamp"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_by": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefActor"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "brief_id": {
+                      "$ref": "#/$defs/TaskBriefId"
+                    },
+                    "constraints": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "created_at": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    },
+                    "decisions_and_handoff": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "goal": {
+                      "type": "string"
+                    },
+                    "linked_lineage_ids": {
+                      "items": {
+                        "$ref": "#/$defs/TaskLineageId"
+                      },
+                      "type": "array"
+                    },
+                    "linked_user_event_ids": {
+                      "items": {
+                        "$ref": "#/$defs/EventId"
+                      },
+                      "type": "array"
+                    },
+                    "milestones": {
+                      "items": {
+                        "$ref": "#/$defs/TaskBriefMilestone"
+                      },
+                      "type": "array"
+                    },
+                    "revision": {
+                      "$ref": "#/$defs/Revision"
+                    },
+                    "session_id": {
+                      "$ref": "#/$defs/SessionId"
+                    },
+                    "status": {
+                      "$ref": "#/$defs/TaskBriefStatus"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    }
+                  },
+                  "required": [
+                    "brief_id",
+                    "session_id",
+                    "revision",
+                    "status",
+                    "title",
+                    "goal",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                },
+                "TaskBriefActor": {
+                  "enum": [
+                    "model",
+                    "user"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefArchiveReason": {
+                  "enum": [
+                    "completed",
+                    "superseded",
+                    "cancelled",
+                    "user_boundary"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefId": {
+                  "type": "string"
+                },
+                "TaskBriefMilestone": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "$ref": "#/$defs/TaskBriefMilestoneStatus"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "TaskBriefMilestoneStatus": {
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "completed",
+                    "deferred",
+                    "cancelled",
+                    "obsolete"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefStatus": {
+                  "enum": [
+                    "active",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                "TaskBriefSummary": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "archive_note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "archive_reason": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefArchiveReason"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_at": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/UtcTimestamp"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "archived_by": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/TaskBriefActor"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "brief_id": {
+                      "$ref": "#/$defs/TaskBriefId"
+                    },
+                    "linked_user_event_count": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "milestone_completed": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "milestone_open": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "milestone_total": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "revision": {
+                      "$ref": "#/$defs/Revision"
+                    },
+                    "status": {
+                      "$ref": "#/$defs/TaskBriefStatus"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "$ref": "#/$defs/UtcTimestamp"
+                    }
+                  },
+                  "required": [
+                    "brief_id",
+                    "title",
+                    "status",
+                    "revision",
+                    "linked_user_event_count",
+                    "milestone_total",
+                    "milestone_completed",
+                    "milestone_open",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                },
+                "TaskLineageId": {
+                  "type": "string"
+                },
+                "UtcTimestamp": {
+                  "type": "string"
+                }
+              },
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "additionalProperties": false,
+              "properties": {
+                "paused_active": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/TaskBriefSummary"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reopened": {
+                  "$ref": "#/$defs/TaskBrief"
+                }
+              },
+              "required": [
+                "reopened"
+              ],
+              "type": "object"
+            },
+            "schema_hash": {
+              "algorithm": "sha256",
+              "canonicalization_version": "rfc8785_jcs_v1",
+              "hex": "45db17b28e827664b2091fadc415af052991ec97970240c970dc6b46ab0c5db1"
+            }
+          }
+        },
+        "runtime": {
+          "type": "external_source",
+          "source_contract_key": "aura.builtin.task_brief.reopen.v1"
+        },
+        "capabilities": [
+          "agent_task_write"
+        ],
+        "resource_claims": [],
+        "audience": "parent_agent_only",
+        "source_kind": "built_in",
+        "execution_semantics": {
+          "automatic_retry_allowed": false,
+          "repeat_is_idempotent": false,
+          "may_create_persistent_effects": true
+        },
+        "runtime_file_closure_hash": {
+          "algorithm": "sha256",
+          "canonicalization_version": "rfc8785_jcs_v1",
+          "hex": "9c05d772f1e3d1b94b02f0195b300662d1ff5a48f4b64f512843416a7f0f48cc"
+        },
+        "definition_fingerprint": {
+          "algorithm": "sha256",
+          "canonicalization_version": "rfc8785_jcs_v1",
+          "hex": "19a77f005e08b0f564eb9e25f85a2e2f0c461417ec1bd3d71276012e92957447"
+        },
+        "entity_revision": "1",
+        "created_at": "2026-09-09T00:00:00Z"
+      },
+      "instance": {
+        "tool_instance_id": "tin_01M2DG020980080021AN94SW4Q",
+        "tool_id": "tol_01M2DG020980080021AN94205A",
+        "tool_version": {
+          "semantic_version": null,
+          "definition_revision": "1"
+        },
+        "source_kind": "built_in",
+        "source_contract_fingerprint": {
+          "source_kind": "built_in",
+          "signed_builtin_tool_contract_fingerprint": {
+            "algorithm": "sha256",
+            "canonicalization_version": "rfc8785_jcs_v1",
+            "hex": "d7b3ce8a472618957356427d5d0dc30ebeca9ecc0ee8927ef9091cc6b964b321"
           }
         },
         "enabled": true,

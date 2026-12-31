@@ -34,9 +34,9 @@ async fn session_agent_tools_call_cannot_bypass_session_off_or_zero_temporary_li
             carried.as_array().expect("messages").iter().any(|message| {
                 message["tool_calls"].as_array().is_some_and(|calls| {
                     calls.iter().any(|call| {
-                        call["function"]["name"]
-                            .as_str()
-                            .is_some_and(|name| name.starts_with("tools_call__"))
+                        call["function"]["name"].as_str().is_some_and(|name| {
+                            name == "tools_call" || name.starts_with("tools_call__")
+                        })
                     })
                 })
             }),
@@ -164,9 +164,16 @@ async fn session_agent_policy_defaults_off_and_changes_only_at_its_revision() {
     assert_eq!(saved["revision"], 1);
     turn(&runtime, session, model, "请使用一个临时 Agent 检查入口").await;
     let (_, ours) = requests(&provider);
-    let guide = texts(ours.first().expect("actual model request"), "system").join("\n");
+    let tail_state = ours.first().expect("actual model request")["messages"]
+        .as_array()
+        .expect("messages")
+        .last()
+        .expect("tail task state")["content"]
+        .as_str()
+        .expect("tail text");
     assert!(
-        guide.contains("\"allow_proactive_temporary_agents\":true"),
-        "missing real policy: {guide}"
+        tail_state.contains("<Current-Task-State>")
+            && tail_state.contains("\"allow_proactive_temporary_agents\":true"),
+        "missing real policy: {tail_state}"
     );
 }

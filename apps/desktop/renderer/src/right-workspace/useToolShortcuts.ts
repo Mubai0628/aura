@@ -1,23 +1,29 @@
 import { useEffect } from 'react';
+import {
+  DEFAULT_SHORTCUTS,
+  isRecordingShortcutTarget,
+  matchesShortcut,
+  type ShortcutId,
+} from '../shortcuts/shortcut-keys';
+import { getShortcuts } from '../shortcuts/shortcut-store';
 import type { ToolKind } from './tool-tabs';
 
-/** The shortcut each tool shows in the tool menu. */
-export const TOOL_SHORTCUTS: Partial<Record<ToolKind, string>> = {
-  review: 'Ctrl+Shift+G',
-  terminal: 'Ctrl+`',
-  browser: 'Ctrl+T',
-  files: 'Ctrl+P',
+/** Maps each right-sidebar tool to its configurable shortcut id. */
+export const TOOL_SHORTCUT_IDS: Partial<Record<ToolKind, ShortcutId>> = {
+  review: 'toolReview',
+  terminal: 'toolTerminal',
+  browser: 'toolBrowser',
+  files: 'toolFiles',
+  process: 'toolProcess',
+  agents: 'toolAgents',
 };
 
-function toolFor(event: KeyboardEvent): ToolKind | undefined {
-  const key = event.key.toLowerCase();
-  if (event.shiftKey && !event.altKey) return key === 'g' ? 'review' : undefined;
-  if (event.altKey || event.shiftKey) return undefined;
-  if (event.code === 'Backquote' || key === '`') return 'terminal';
-  return key === 'p' ? 'files' : key === 't' ? 'browser' : undefined;
-}
+/** The default shortcut each tool shows in the tool menu. */
+export const TOOL_SHORTCUTS: Partial<Record<ToolKind, string>> = Object.fromEntries(
+  Object.entries(TOOL_SHORTCUT_IDS).map(([kind, id]) => [kind, DEFAULT_SHORTCUTS[id!]]),
+) as Partial<Record<ToolKind, string>>;
 
-/** Opens (or shows) a tool from its shortcut; a modal dialog keeps the keyboard to itself. */
+/** Opens (or shows) a tool from its configured shortcut; modals and recorders keep the keyboard. */
 export function useToolShortcuts(show: (kind: ToolKind) => void) {
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -25,14 +31,24 @@ export function useToolShortcuts(show: (kind: ToolKind) => void) {
         event.defaultPrevented ||
         event.isComposing ||
         event.repeat ||
-        !event.ctrlKey ||
-        event.metaKey
-      )
+        event.metaKey ||
+        isRecordingShortcutTarget() ||
+        document.querySelector('dialog[open]')
+      ) {
         return;
-      const kind = toolFor(event);
-      if (kind === undefined || document.querySelector('dialog[open]')) return;
-      event.preventDefault();
-      show(kind);
+      }
+      const bindings = getShortcuts();
+      for (const [kind, id] of Object.entries(TOOL_SHORTCUT_IDS) as [
+        ToolKind,
+        ShortcutId | undefined,
+      ][]) {
+        if (!id) continue;
+        if (matchesShortcut(event, bindings[id])) {
+          event.preventDefault();
+          show(kind);
+          return;
+        }
+      }
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);

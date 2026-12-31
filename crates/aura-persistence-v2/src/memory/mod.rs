@@ -3,6 +3,8 @@
 //! and none of these tables is part of the shared V2 database.
 mod cache;
 mod canvas;
+mod catalog;
+mod field_search;
 mod history;
 mod index;
 mod maintenance;
@@ -18,6 +20,7 @@ mod term_frequency;
 pub use aura_memory_domain::{MemorySearch, MemorySearchHit, MemorySearchResult};
 pub use cache::CACHE_SCHEMA_VERSION;
 pub use canvas::{CanvasChanges, CanvasSourceRow};
+pub use catalog::{ActiveMemoryCatalogRow, HighPriorityPreferenceRow};
 pub use index::{IndexedFile, IndexedFileStamp, MemoryIndex, VaultIndexStatus};
 pub use ranked::RankedCandidate;
 pub use reconcile::IndexedRevision;

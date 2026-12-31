@@ -45,7 +45,18 @@ pub(crate) fn place(
         .transpose()
         .map_err(|_| ContextPreparationError::CanonicalSerialization)?
         .unwrap_or(Value::Null);
-    let authority = hash(&(
+    // A catalog entry is insufficient. A peer receipt belongs to its sender
+    // turn. Never carry a prior turn's acceptance as this turn's checkpoint.
+    let sender_turn = control["peer_collaboration"]["directory"]["preview"]["peers"]
+        .as_array()
+        .filter(|peers| peers.iter().any(|p| p["can_dispatch"] == true))
+        .and_then(|_| control["turn"]["turn_task_id"].as_str());
+    let leading = aura_model_transport::state_before_conversation(route);
+    let file = aura_model_transport::inline_file_checkpoint(route, &input.tool_schema_set);
+    if !leading && !control["goal"].is_object() && sender_turn.is_none() && !file {
+        return Ok(None);
+    }
+    let mut authority = hash(&(
         "aura.task_state_replay.v1",
         input.request.session_id,
         input.request.invocation_identity.workspace_id,
@@ -58,6 +69,15 @@ pub(crate) fn place(
         &layout.background,
         control_scope(&control),
     ))?;
+    if !leading && let Some(turn) = sender_turn {
+        authority = hash(&(&authority, turn))?;
+    }
+    if let Some(identity) = control["peer_collaboration"]["directory"].get("current_session") {
+        authority = hash(&(&authority, identity))?;
+    }
+    if file {
+        authority = hash(&(&authority, input.request.turn_task_id))?;
+    }
     let mut active_sources = lineage_grants(&control)?;
     for fragment in fragments {
         if ["agent.control_state.v1", "agent.multi_agent_controls.v1", "agent.web_search_limits.v1"]
@@ -91,7 +111,6 @@ pub(crate) fn place(
         snapshot.session_id == input.request.session_id
             && snapshot.model_profile_id == input.request.model_profile_id
             && snapshot.tool_schema_set.tools == input.tool_schema_set.tools
-            && prefix_matches(&snapshot.conversation_items, items)
             && snapshot.attachments.iter().all(|a| input.attachments.contains(a))
     }) else {
         return Ok(Some(current));
@@ -101,7 +120,30 @@ pub(crate) fn place(
     else {
         return Ok(Some(current));
     };
+    // File-only turns retain the original header only for a byte-exact,
+    // additive observation. All other changes start from the current state.
+    if file
+        && admitted.current() != current.leading
+        && aura_model_transport::read_observation_update(admitted.current(), &current.leading)
+            .is_none()
+    {
+        return Ok(Some(current));
+    }
+    let Some(boundary) = replay_boundary(&previous.conversation_items, items) else {
+        return Ok(Some(current));
+    };
     let mut continued = admitted.clone();
+    if boundary < previous.conversation_items.len() {
+        // The beginning of the request is identical. Drop checkpoints at and
+        // beyond the first changed result, then publish one complete current
+        // checkpoint at the new tail. Never replay the old tool body itself.
+        let preserved = items[..boundary]
+            .iter()
+            .map(LogicalConversationItem::source_event_id)
+            .collect::<std::collections::BTreeSet<_>>();
+        let count = continued.updates.iter().take_while(|u| preserved.contains(&u.after)).count();
+        continued.updates.truncate(count);
+    }
     if continued.current() != current.leading {
         let Some(last) = items.last() else { return Ok(Some(current)) };
         continued.updates.push(TaskStateUpdate {
@@ -164,42 +206,86 @@ fn lineage_grants(state: &Value) -> Result<Vec<ContentHash>, ContextPreparationE
         .collect()
 }
 
-fn prefix_matches(
+/// A locally generated reference is a projection of the same result. Any
+/// other rewrite invalidates the previous conversation for state replay.
+fn replay_boundary(
     admitted: &[LogicalConversationItem],
     current: &[LogicalConversationItem],
-) -> bool {
-    let Some(prefix) = current.get(..admitted.len()) else { return false };
-    admitted.iter().zip(prefix).all(|(old, new)| match (old, new) {
-        // Revalidate native payloads separately at their producing request boundaries.
-        (
-            LogicalConversationItem::Assistant {
-                source_event_id: old_id,
-                content: old_content,
-                content_hash: old_hash,
-                tool_calls: old_calls,
-                ..
-            },
-            LogicalConversationItem::Assistant {
-                source_event_id: new_id,
-                content: new_content,
-                content_hash: new_hash,
-                tool_calls: new_calls,
-                ..
-            },
-        ) => {
-            (old_id, old_content, old_hash, old_calls) == (new_id, new_content, new_hash, new_calls)
+) -> Option<usize> {
+    let prefix = current.get(..admitted.len())?;
+    let mut boundary = admitted.len();
+    for (index, (old, new)) in admitted.iter().zip(prefix).enumerate() {
+        let matches = match (old, new) {
+            // Revalidate native payloads separately at their producing request boundaries.
+            (
+                LogicalConversationItem::Assistant {
+                    source_event_id: old_id,
+                    content: old_content,
+                    content_hash: old_hash,
+                    tool_calls: old_calls,
+                    ..
+                },
+                LogicalConversationItem::Assistant {
+                    source_event_id: new_id,
+                    content: new_content,
+                    content_hash: new_hash,
+                    tool_calls: new_calls,
+                    ..
+                },
+            ) => {
+                (old_id, old_content, old_hash, old_calls)
+                    == (new_id, new_content, new_hash, new_calls)
+            }
+            _ => old == new,
+        };
+        if !matches {
+            if !same_result_reference(old, new) {
+                return None;
+            }
+            boundary = boundary.min(index);
         }
-        _ => old == new,
-    })
+    }
+    Some(boundary)
 }
 
-pub(crate) fn admitted_egress(
-    replay: &TaskStateReplay,
-) -> impl Iterator<Item = ModelEgressSourceDraft> + '_ {
+fn same_result_reference(old: &LogicalConversationItem, new: &LogicalConversationItem) -> bool {
+    let (
+        LogicalConversationItem::ToolResult {
+            source_event_id,
+            tool_call_id,
+            tool_name,
+            content,
+            is_error,
+            ..
+        },
+        LogicalConversationItem::ToolResult {
+            source_event_id: event,
+            tool_call_id: call,
+            tool_name: name,
+            content: reference,
+            is_error: error,
+            ..
+        },
+    ) = (old, new)
+    else {
+        return false;
+    };
+    (source_event_id, tool_call_id, tool_name, is_error) == (event, call, name, error)
+        && !crate::is_cleared_tool_result(content)
+        && *reference == crate::cleared_tool_result(tool_name, content.len(), *tool_call_id)
+}
+
+pub(crate) fn admitted_egress<'a>(
+    leading: &'a str,
+    updates: &'a [TaskStateUpdate],
+) -> impl Iterator<Item = ModelEgressSourceDraft> + 'a {
     // The live checkpoint already has one item per contributing source. Non-Core
     // fragments remain admitted only while those original classified items still apply.
-    replay.messages().take(replay.updates.len()).enumerate().map(|(index, content)| {
-        ModelEgressSourceDraft {
+    std::iter::once(leading)
+        .chain(updates.iter().map(|u| u.content.as_str()))
+        .take(updates.len())
+        .enumerate()
+        .map(|(index, content)| ModelEgressSourceDraft {
             source_ref: ContextSourceRef::RuntimeState {
                 state_kind: ADMITTED_STATE.into(),
                 state_revision: Revision::new(index as u64 + 1),
@@ -209,8 +295,7 @@ pub(crate) fn admitted_egress(
             authorization_basis: ModelEgressAuthorizationBasis::ModelChannelPolicy,
             content_hash: ContentHash::sha256(content.as_bytes()),
             byte_length: content.len() as u64,
-        }
-    })
+        })
 }
 
 fn hash(value: &impl Serialize) -> Result<ContentHash, ContextPreparationError> {

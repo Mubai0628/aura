@@ -127,6 +127,7 @@ pub fn parse_result(event: HookEvent, stdout: &[u8]) -> Result<HookDecision, Hoo
     }
     let text =
         std::str::from_utf8(stdout).map_err(|_| HookResultError::NotJson("不是 UTF-8".into()))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let raw: RawResult =
         serde_json::from_str(text.trim()).map_err(|e| HookResultError::NotJson(e.to_string()))?;
     let fields = raw.fields();

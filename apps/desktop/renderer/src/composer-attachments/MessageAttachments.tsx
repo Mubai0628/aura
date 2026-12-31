@@ -8,6 +8,7 @@ import type { FileActionScope } from '../files/file-menu';
 import { useContextMenu } from '../ui/useContextMenu';
 import { useNearView } from '../ui/useNearView';
 import { FileCard } from './AttachmentCards';
+import type { SendingAttachmentPreview } from './attachment-files';
 import { PicturePreview } from './PicturePreview';
 import { pictureMenuEntries } from './picture-menu';
 import { cachedPicture, readPicture } from './picture-reads';
@@ -26,7 +27,7 @@ function SentPicture({
   scope: FileActionScope | undefined;
 }) {
   const [url, setUrl] = useState<string | null | undefined>(() =>
-    cachedPicture(sessionId, artifactId),
+    cachedPicture(sessionId, artifactId, name),
   );
   const [previewing, setPreviewing] = useState(false);
   const [spot, near] = useNearView<HTMLLIElement>();
@@ -106,7 +107,47 @@ function SentFile({
 }
 
 /**
- * The pictures and files sent with a message, under what the user typed: the pictures in
+ * Rich attachment thumbnails and file cards rendered during sending and the send flight arc,
+ * sharing the exact DOM structure and dimensions of `MessageAttachments`.
+ */
+export function SendingAttachments({
+  attachments,
+}: {
+  attachments: readonly SendingAttachmentPreview[];
+}) {
+  if (!attachments.length) return null;
+  const pictures = attachments.filter((attachment) => attachment.kind === 'image');
+  const files = attachments.filter((attachment) => attachment.kind === 'file');
+  return (
+    <div className="message-attachments">
+      {pictures.length ? (
+        <ul aria-label="发送的图片" className="attachment-pictures">
+          {pictures.map((picture) => (
+            <li className="attachment-picture" key={picture.id} title={picture.name}>
+              {picture.src ? (
+                <img alt={picture.name} src={picture.src} />
+              ) : (
+                <span className="attachment-picture-placeholder">
+                  <AppIcon name="file" />
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {files.length ? (
+        <ul aria-label="发送的文件" className="attachment-files">
+          {files.map((file) => (
+            <FileCard bytes={file.bytes} key={file.id} name={file.name} />
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The pictures and files sent with a message, above what the user typed: the pictures in
  * a row, the files as cards. A card opens its file in the sidebar, and every
  * picture and file has a menu; a model's message showing pictures and files will use the same.
  */

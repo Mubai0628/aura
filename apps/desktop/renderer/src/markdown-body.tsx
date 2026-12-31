@@ -1,4 +1,4 @@
-import { useContext, type ComponentPropsWithoutRef } from 'react';
+import { memo, useContext, type ComponentPropsWithoutRef } from 'react';
 import { Streamdown, defaultRehypePlugins, defaultRemarkPlugins } from 'streamdown';
 import type { Components, ExtraProps, StreamdownProps } from 'streamdown';
 import { MessageProgram } from './composer-references/MessagePrograms';
@@ -100,7 +100,7 @@ export function MarkdownBlocks({
   );
 }
 
-function StreamdownHost({
+const StreamdownHost = memo(function StreamdownHost({
   message = false,
   text,
   className,
@@ -140,7 +140,7 @@ function StreamdownHost({
       </HtmlPreviewMode.Provider>
     </div>
   );
-}
+});
 
 /** The installed renderer's own cleanup passes, without its raw-HTML pass.
  *  Defined once so every body shares one reference and its block memoization is

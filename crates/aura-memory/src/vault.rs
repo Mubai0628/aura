@@ -23,7 +23,7 @@ pub struct Vault {
     pub(crate) recall_reader: Mutex<Option<MemoryIndex>>,
     pub(crate) rebuilding: std::sync::atomic::AtomicBool,
     pub(crate) index_wait: (Mutex<()>, std::sync::Condvar),
-    pub(crate) import_lock: Mutex<()>,
+    pub(crate) import_lock: Mutex<crate::import::ImportState>,
     #[cfg(any(test, feature = "test-fixtures"))]
     pub(crate) reconcile_pause: crate::index_fixture::ReconcilePauseSlot,
     pub(crate) recall_updates: AtomicU64,
@@ -175,6 +175,10 @@ impl Vault {
     pub fn recall_revision(&self) -> MemoryResult<u64> {
         let state = self.try_recall_lock()?;
         Ok(self.revision_with(&state))
+    }
+    pub(crate) fn recall_revision_blocking(&self) -> u64 {
+        let state = self.lock();
+        self.revision_with(&state)
     }
     fn revision_with(&self, state: &VaultState) -> u64 {
         state.index.source_revision().wrapping_add(self.recall_updates.load(Ordering::Acquire))

@@ -266,15 +266,26 @@ fn failed_attempts_keep_one_manual_request_and_never_publish_partial_compaction(
                         terminal_at: None,
                     },
                 )?;
-                compaction::finish_attempt(
-                    tx,
-                    value.id,
-                    ordinal,
-                    CompactionModelAttemptState::Failed,
-                    None,
-                    Some("context.invalid_compaction".into()),
-                    f.at,
-                )?;
+                if ordinal < MAX_COMPACTION_ATTEMPTS {
+                    compaction::fail_attempt_for_retry(
+                        tx,
+                        value.id,
+                        ordinal,
+                        None,
+                        Some("context.compaction.model_output_invalid.tool_calls".into()),
+                        f.at,
+                    )?;
+                } else {
+                    compaction::finish_attempt(
+                        tx,
+                        value.id,
+                        ordinal,
+                        CompactionModelAttemptState::Failed,
+                        None,
+                        Some("context.invalid_compaction".into()),
+                        f.at,
+                    )?;
+                }
                 let status = manual::status(
                     tx,
                     &AgentRunRequest {

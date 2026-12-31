@@ -22,6 +22,7 @@ import { storage } from './bridge';
 import { NOT_CLOSED, moveFailed, storageFailure } from './storage-words';
 import { StorageUses } from './StorageUses';
 import { OldData } from './OldData';
+import { CheckpointStorage } from './CheckpointStorage';
 import { WorktreeLocationRow } from './WorktreeLocationRow';
 import { size } from './size';
 import './storage-settings.css';
@@ -298,6 +299,9 @@ export function StorageSettings({ coreReady }: { coreReady: boolean }) {
               </Items>
             </div>
           </div>
+          {storage()?.checkpoints ? (
+            <CheckpointStorage coreReady={coreReady} onUsageChange={() => void read()} />
+          ) : null}
           <OldData coreReady={coreReady} />
         </>
       ) : !coreReady ? (

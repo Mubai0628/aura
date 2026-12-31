@@ -271,6 +271,7 @@ fn apply_current(
         )?;
         changed_turn.state = TurnTaskState::Cancelled;
         state.open_lineages.retain(|id| *id != selected.lineage_id);
+        lineage::retire_same_root_ancestors(tx, &mut state, &selected, at)?;
         state.active_lineage = None;
         state.active_turn = None;
     }

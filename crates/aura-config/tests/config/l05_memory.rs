@@ -90,19 +90,19 @@ fn assist_recall_defaults_on_in_old_documents_persists_and_fails_closed() {
     assert!(snapshot()["issue"].is_null());
     assert_eq!(snapshot()["settings"]["assist_recall"], true);
     assert_eq!(snapshot()["settings"]["global_auto_recall"], true);
+    assert_eq!(snapshot()["settings"]["auto_organize"], true);
 
     let legacy_wire = json!({});
-    assert!(
-        serde_json::from_value::<aura_config::MemorySettings>(legacy_wire.clone())
-            .expect("legacy wire settings")
-            .global_auto_recall
-    );
+    let parsed_legacy = serde_json::from_value::<aura_config::MemorySettings>(legacy_wire.clone())
+        .expect("legacy wire settings");
+    assert!(parsed_legacy.global_auto_recall);
+    assert!(parsed_legacy.auto_organize);
     let mut invalid_wire = legacy_wire;
     invalid_wire["global_auto_recall"] = json!("false");
     assert!(serde_json::from_value::<aura_config::MemorySettings>(invalid_wire).is_err());
 
     let settings = serde_json::from_value(json!({
-        "assist_recall":false,"global_auto_recall":false
+        "assist_recall":false,"global_auto_recall":false,"auto_organize":false
     }))
     .expect("typed update");
     let revision = facade.memory_settings().revision.expect("revision");
@@ -111,6 +111,7 @@ fn assist_recall_defaults_on_in_old_documents_persists_and_fails_closed() {
     let saved = serde_json::to_value(reopened.memory_settings()).expect("saved settings");
     assert_eq!(saved["settings"]["assist_recall"], false);
     assert_eq!(saved["settings"]["global_auto_recall"], false);
+    assert_eq!(saved["settings"]["auto_organize"], false);
     assert!(saved["settings"].get("automatic_maintenance").is_none());
     assert!(saved["settings"].get("event_retention_days").is_none());
 
@@ -120,6 +121,7 @@ fn assist_recall_defaults_on_in_old_documents_persists_and_fails_closed() {
     let degraded = serde_json::to_value(reopened.memory_settings()).expect("degraded settings");
     assert_eq!(degraded["settings"]["assist_recall"], false);
     assert_eq!(degraded["settings"]["global_auto_recall"], false);
+    assert_eq!(degraded["settings"]["auto_organize"], false);
     let issue = degraded["issue"].as_str().expect("reason for unavailable settings");
     assert!(issue.contains("辅助召回") && issue.contains("关闭"));
 }

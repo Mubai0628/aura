@@ -9,6 +9,35 @@ fn marker(host: &Fixture) -> PathBuf {
     host.paths.data_dir.join("v2-execution").join("clean-exit.json")
 }
 
+#[tokio::test]
+async fn installer_exit_needs_a_live_vote_and_never_marks_a_cancelled_preparation() {
+    let host = Fixture::new();
+    let runtime = host.start().await;
+    let first = "a".repeat(32);
+    let second = "b".repeat(32);
+    for (id, step) in [
+        (&first, "inspect"),
+        (&first, "begin"),
+        (&first, "begin"),
+        (&first, "seal"),
+        (&first, "abort"),
+        (&second, "begin"),
+        (&second, "seal"),
+    ] {
+        let answer =
+            success(&runtime, "runtime.installer_exit", json!({"id":id, "step":step})).await;
+        assert_eq!(answer["result"], "ok", "{step} {answer}");
+        assert!(!marker(&host).exists(), "preparation must never mark a clean exit");
+        assert!(!runtime_lifecycle::committed(&runtime));
+    }
+    let answer =
+        success(&runtime, "runtime.installer_exit", json!({"id":second, "step":"commit"})).await;
+    assert_eq!(answer["result"], "ok");
+    assert!(runtime_lifecycle::committed(&runtime));
+    assert!(marker(&host).exists());
+    assert_eq!(legacy_log_bytes(&host), 0);
+}
+
 fn legacy_log_bytes(host: &Fixture) -> u64 {
     std::fs::metadata(host.paths.data_dir.join("aura.db-wal")).map_or(0, |file| file.len())
 }

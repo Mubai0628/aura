@@ -29,7 +29,7 @@ import { ForgottenNotes } from './ForgottenNotes';
 import { GeneralSettings } from './GeneralSettings';
 import { HiddenLines } from './HiddenLines';
 import { keepPageState, pageState, usePageState, type CanvasProject } from './page-state';
-import { buildScene, byTitle, emptyScene, type SceneNode } from './scene';
+import { buildScene, titleCursor, emptyScene, type SceneNode } from './scene';
 import { SettingsDrawer } from './SettingsDrawer';
 import { useCanvasActions } from './useCanvasActions';
 import { useLiveSettings } from './useLiveSettings';
@@ -110,7 +110,22 @@ export function MemoryPage({
   );
   const ownerPolicy =
     memory.settings?.settings.native_association?.cross_vault_link_owner ?? 'project';
-  const actions = useCanvasActions(call, graph, scene, ownerPolicy, failure);
+  const actions = useCanvasActions(call, graph, scene, place, ownerPolicy, failure);
+  const hasPlaced = useMemo(() => scene.nodes.some((entry) => entry.placed), [scene]);
+  const fitAfterResetRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (fitAfterResetRef.current === undefined || scene.version === fitAfterResetRef.current)
+      return;
+    fitAfterResetRef.current = undefined;
+    if (layout !== 'canvas') return;
+    const frame = requestAnimationFrame(() => setCommand({ kind: 'fit' }));
+    return () => cancelAnimationFrame(frame);
+  }, [scene.version, layout]);
+  const resetPositions = async () => {
+    const versionBefore = scene.version;
+    const done = await actions.resetPositions();
+    if (done && layout === 'canvas') fitAfterResetRef.current = versionBefore;
+  };
   const resetCanvasInput = () => {
     setLinkSource(undefined);
     setCommand(undefined);
@@ -222,12 +237,10 @@ export function MemoryPage({
     select(i);
   };
 
+  const nextMatch = useMemo(() => titleCursor(scene, matches), [scene, matches]);
   const searchNext = () => {
-    if (!matches?.size) return;
-    // Enter walks the matches in list order, starting from the selection when it is one of them.
-    const ordered = byTitle(scene, matches);
-    const at = selected === undefined ? -1 : ordered.indexOf(selected);
-    const next = ordered[(at + 1) % ordered.length]!;
+    const next = nextMatch(selected);
+    if (next === undefined) return;
     select(next);
     if (layout === 'canvas') setCommand({ kind: 'focus', key: scene.nodes[next]!.key });
   };
@@ -247,8 +260,7 @@ export function MemoryPage({
   const undo = () => void changedLists(actions.undo());
   const forgetting = forgetKey === undefined ? undefined : scene.index.get(forgetKey);
   const askForget = (i: number) => setForgetKey(scene.nodes[i]?.key);
-  // The selection is kept: the note leaves the canvas with its next pull and comes back
-  // selected if the forgetting is undone.
+  // Keep the selection key so undo can reopen the restored memory.
   const forget = async (i: number) => {
     await changedLists(actions.forget(i));
     setForgetKey(undefined);
@@ -300,6 +312,7 @@ export function MemoryPage({
       if (link.wikilink) entries.push({ label: '删除这条手动连线', run: () => removeLink(i) });
     } else {
       entries.push({ label: '显示全部记忆', run: () => setCommand({ kind: 'fit' }) });
+      if (hasPlaced) entries.push({ label: '重置位置', run: () => void resetPositions() });
     }
     if (actions.canUndo) entries.push('separator', { label: '撤销', run: undo });
     menu.openAt(x, y, node?.node.title ?? (link ? '关联' : '记忆画布'), entries);
@@ -332,6 +345,7 @@ export function MemoryPage({
           entrance={lively}
           enterAfter={enterAfter}
           loading={graph.loading}
+          onInput={graph.interact}
           scene={scene}
           label={view ? '项目记忆画布' : '记忆画布'}
           selected={selected}
@@ -422,6 +436,8 @@ export function MemoryPage({
           onPanel={setPanel}
           layout={layout}
           onLayout={changeLayout}
+          canReset={hasPlaced}
+          onReset={() => void resetPositions()}
           canUndo={actions.canUndo}
           onUndo={undo}
           busy={actions.busy}
@@ -447,6 +463,7 @@ export function MemoryPage({
           onForget={askForget}
           onHide={hide}
           onRemoveLink={removeLink}
+          onRefresh={graph.refresh}
         />
       </div>
       <div className="memory-stage-status">

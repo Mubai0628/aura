@@ -121,6 +121,31 @@ fn every_page() -> Vec<(&'static str, Page)> {
         ("setup-location-upgrade", pages::location(&location(&upgrade, false, None))),
         ("setup-location-repair", pages::location(&location(&Kind::Repair, false, None))),
         ("setup-running", pages::running(pages::running_frame(&upgrade, "0.3.0"))),
+        (
+            "setup-exit",
+            pages::offer(
+                &upgrade,
+                "0.3.0",
+                &root,
+                "Aura",
+                &crate::coordination::Summary { windows: 2, drafts: 3, work: 1, waiting: 4 },
+            ),
+        ),
+        (
+            "setup-repair-exit",
+            pages::offer(
+                &Kind::Repair,
+                "0.3.0",
+                &root,
+                "Aura",
+                &crate::coordination::Summary::default(),
+            ),
+        ),
+        ("setup-wait", pages::waiting(&upgrade, "0.3.0", "请在 Aura 窗口中确认退出。", true)),
+        (
+            "setup-blocked",
+            pages::blocked(&upgrade, "0.3.0", "窗口状态没有保存。请检查磁盘空间后重试。"),
+        ),
         ("setup-starting", pages::working(&fresh, "0.3.0", &Snapshot::default())),
         ("setup-copying", pages::working(&upgrade, "0.3.0", &copying)),
         ("setup-checking", pages::working(&upgrade, "0.3.0", &checking)),

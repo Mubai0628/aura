@@ -10,6 +10,8 @@ mod model_makers;
 mod platforms;
 mod shape;
 
+pub use model_makers::supports_flash_checkpoints;
+
 static BUILTIN: LazyLock<Vec<ProviderProfile>> = LazyLock::new(|| {
     vec![
         model_makers::openai(),

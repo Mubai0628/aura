@@ -45,7 +45,7 @@ impl ModelProtocolCompiler for OpenAiChatCompletionsAdapter {
         let layout = aura_model_transport::instruction_layout(input.request);
         let mut messages = vec![json!({
             "role": chat_instruction_role(instruction_role),
-            "content": layout.including_checkpoint(),
+            "content": layout.stable,
         })];
         let compile = |items: &[LogicalConversationItem]| {
             history::compile_chat_history(
@@ -59,9 +59,13 @@ impl ModelProtocolCompiler for OpenAiChatCompletionsAdapter {
             messages.push(json!({"role":"assistant","content":background}));
         }
         messages.extend(compile(&input.request.conversation_items)?);
-        if !layout.checkpoint {
+        // The single latest task state is carried as a standalone trailing user message after
+        // the conversation history so the leading system prompt and history stay prefix-cacheable
+        // across task-state updates, without emitting a second trailing system message that
+        // compatible Chat gateways may reject.
+        if !layout.current.is_empty() {
             messages.push(json!({
-                "role": chat_instruction_role(instruction_role),
+                "role": "user",
                 "content": layout.current,
             }));
         }

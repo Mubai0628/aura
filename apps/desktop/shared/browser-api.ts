@@ -40,6 +40,10 @@ export interface BrowserPageState {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Changes only on a credential boundary, not on typing or scroll. */
+  loginRevision?: number;
+  recovery?: 'active' | 'background';
+  priorHandoff?: boolean;
   /** A model action is running on this page now. */
   agentActive: boolean;
   /** The user took the page over: the model's input is refused until they hand it back. */
@@ -118,6 +122,9 @@ type Request<M extends keyof AgentMainParams> = (
 ) => Promise<ResultEnvelope<AgentMainResult[M]>>;
 
 export interface BrowserApiV1 {
+  privacy(
+    input: import('./browser-privacy.js').PrivacyCommand,
+  ): Promise<import('./browser-privacy.js').PrivacyResult>;
   command(command: BrowserUserCommand): Promise<BrowserCommandResult>;
   /** Every page Main holds now. */
   pages(): Promise<BrowserPageState[]>;

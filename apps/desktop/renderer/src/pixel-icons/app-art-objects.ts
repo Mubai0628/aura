@@ -3,6 +3,23 @@ import type { IconName } from '../app-icons';
 import { art, type PixelArt } from './pixel-art';
 
 export const OBJECT_ART = {
+  key: art(
+    2,
+    `
+.........####
+........#....#
+.......#...#..#
+.......#......#
+.......#.....#
+......#.#...#
+.....#...###
+....#..#
+...#..##
+..#..#
+.#..##
+.###
+`,
+  ),
   activity: art(
     3,
     `

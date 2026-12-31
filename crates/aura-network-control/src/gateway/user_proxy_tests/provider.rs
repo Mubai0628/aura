@@ -89,7 +89,9 @@ fn discovery(url: &str, host: &str, port: u16) -> ProviderTransportGatewayReques
             byte_limits,
             connect_timeout_ms: 1000,
             timeout_ms: Some(2000),
+            fresh_connection: false,
         },
+        rate_limit_override: None,
     }
 }
 
@@ -142,19 +144,41 @@ async fn a_model_request_goes_through_the_proxy_its_source_names() {
 }
 
 #[tokio::test]
-async fn a_model_request_goes_direct_when_its_proxy_refuses_before_sending() {
+async fn a_model_request_returns_proxy_failure_when_connected_proxy_refuses_tunnel() {
     let target = target(true, vec![Reply::ok()]).await;
     let proxy = proxy(ToolNetworkProxyProtocolV1::Http, Behavior::Refuse, &[target.address]).await;
     let gateway = gateway(&[("proxy-target.test", &["8.8.8.8"])])
         .with_model_proxy(Arc::new(Named(Some(proxy.settings.clone()))));
     let url = target.url("https", "proxy-target.test");
+    let result = gateway
+        .execute_provider_transport(discovery(&url, "proxy-target.test", target.address.port()))
+        .await;
+    assert!(matches!(result, Err(NetworkControlError::UserProxyFailure(_))));
+    assert_eq!(proxy.handshakes.lock().expect("handshakes").len(), 1, "the proxy was asked first");
+    assert!(proxy.destinations.lock().expect("destinations").is_empty());
+    assert!(target.requests.lock().expect("no silent direct fallback").is_empty());
+}
+
+#[tokio::test]
+async fn a_model_request_goes_direct_when_local_proxy_port_is_unreachable() {
+    let target = target(true, vec![Reply::ok()]).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let closed_port = listener.local_addr().expect("addr").port();
+    drop(listener);
+    let stopped_proxy = ToolNetworkProxyV1 {
+        enabled: true,
+        protocol: ToolNetworkProxyProtocolV1::Http,
+        host: "127.0.0.1".into(),
+        port: closed_port,
+    };
+    let gateway = gateway(&[("proxy-target.test", &["8.8.8.8"])])
+        .with_model_proxy(Arc::new(Named(Some(stopped_proxy))));
+    let url = target.url("https", "proxy-target.test");
     let response = gateway
         .execute_provider_transport(discovery(&url, "proxy-target.test", target.address.port()))
         .await
-        .expect("direct after the proxy refused");
+        .expect("direct after local proxy port unreachable");
     assert_eq!(response.body, b"local proxy fixture");
-    assert_eq!(proxy.handshakes.lock().expect("handshakes").len(), 1, "the proxy was asked first");
-    assert!(proxy.destinations.lock().expect("destinations").is_empty());
     assert_eq!(target.requests.lock().expect("requests").len(), 1);
 }
 
@@ -172,4 +196,65 @@ async fn a_model_request_to_a_local_endpoint_never_uses_the_proxy() {
     assert_eq!(response.body, b"local proxy fixture");
     assert!(proxy.handshakes.lock().expect("handshakes").is_empty());
     assert_eq!(target.requests.lock().expect("requests").len(), 1);
+}
+
+#[tokio::test]
+async fn tls_handshake_eof_is_classified_observed_without_secrets_and_recovers() {
+    let eof_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind eof");
+    let eof_addr = eof_listener.local_addr().expect("eof addr");
+    let eof_server = tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        if let Ok((mut stream, _)) = eof_listener.accept().await {
+            let mut buf = [0_u8; 512];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream.shutdown().await;
+            drop(stream);
+        }
+    });
+    let observed = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = Arc::clone(&observed);
+    let gateway = gateway(&[("eof-target.test", &["8.8.8.8"])]).with_transport_observer(Arc::new(
+        move |obs: &crate::ProviderTransportFailureObservation| {
+            sink.lock().expect("obs").push(obs.clone());
+        },
+    ));
+    let eof_url = format!("https://eof-target.test:{}/resource", eof_addr.port());
+    let first = gateway
+        .execute_provider_transport(discovery(&eof_url, "eof-target.test", eof_addr.port()))
+        .await;
+    eof_server.await.expect("eof server");
+    let rec = {
+        let records = observed.lock().expect("records");
+        assert_eq!(records.len(), 1);
+        records[0].clone()
+    };
+    match first {
+        Err(NetworkControlError::Transport(reason)) => {
+            assert_eq!(reason, crate::connect_failure::TLS_EOF, "observed={rec:?}");
+        }
+        Ok(_) => panic!("expected TLS handshake EOF failure"),
+        Err(other) => panic!("expected TLS handshake EOF failure, got {other} observed={rec:?}"),
+    }
+    assert_eq!(rec.host, "eof-target.test");
+    assert_eq!(rec.port, eof_addr.port());
+    assert_eq!(rec.reason, crate::connect_failure::TLS_EOF);
+    assert!(rec.is_connect);
+    assert_eq!(rec.io_kind, Some("unexpected_eof"));
+
+    let healthy = target(true, vec![Reply::ok()]).await;
+    let healthy_gateway = gateway_healthy(&healthy);
+    let healthy_url = healthy.url("https", "proxy-target.test");
+    let recovered = healthy_gateway
+        .execute_provider_transport(discovery(
+            &healthy_url,
+            "proxy-target.test",
+            healthy.address.port(),
+        ))
+        .await
+        .expect("healthy recovery");
+    assert_eq!(recovered.body, b"local proxy fixture");
+}
+
+fn gateway_healthy(_target: &Target) -> CoreHttpClientGateway {
+    gateway(&[("proxy-target.test", &["8.8.8.8"])])
 }

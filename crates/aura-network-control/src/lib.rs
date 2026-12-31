@@ -41,13 +41,14 @@ pub use gateway::{
     CoreHttpClientGateway, GatewayBodyStream, GatewayGrantPurpose, GatewayHopRouteV1,
     GatewayRequest, GatewayResponse, GatewayRetryAfterV1, GatewayRouteV1, GatewayStreamResponse,
     ModelProxySource, OrdinaryGatewayResponse, OrdinaryGatewayStream,
-    ProviderTransportGatewayRequest, ProviderTransportImmutableRequest,
-    ProviderTransportObservedResponse, ToolHttpGatewayResponseV1, UserProxyFailureKindV1,
-    UserProxyFailureV1, probe_user_proxy,
+    ProviderTransportFailureObservation, ProviderTransportGatewayRequest,
+    ProviderTransportImmutableRequest, ProviderTransportObservedResponse,
+    ProviderTransportObserver, ProviderTransportRouteKind, ToolHttpGatewayResponseV1,
+    UserProxyFailureKindV1, UserProxyFailureV1, probe_user_proxy,
 };
 pub use grant::{
-    InMemoryNetworkGrantStore, NetworkGrantStore, PersistenceNetworkGrantStore, RateLimitConfig,
-    RateLimiter,
+    InMemoryNetworkGrantStore, NetworkGrantStore, PersistenceNetworkGrantStore,
+    ProviderRateLimitOverride, RateLimitConfig, RateLimitExceeded, RateLimitKind, RateLimiter,
 };
 pub use mcp_grant::McpHttpRequestGrant;
 pub use mcp_oauth_grant::McpOAuthRequestGrant;
@@ -116,7 +117,7 @@ pub enum NetworkControlError {
     #[error("network.redirect_limit_exceeded")]
     RedirectLimitExceeded,
     #[error("network.rate_limited")]
-    RateLimited,
+    RateLimited(RateLimitExceeded),
     #[error("network.upload_limit_exceeded")]
     UploadLimitExceeded,
     #[error("network.download_limit_exceeded")]

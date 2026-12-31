@@ -19,6 +19,7 @@ test-hooks = [
 ]
 
 [dependencies]
+aura-task-checkpoint = { path = "../aura-task-checkpoint" }
 anyhow.workspace = true
 aura-activity-domain = { path = "../aura-activity-domain" }
 aura-activity-runtime = { path = "../aura-activity-runtime" }
@@ -44,6 +45,7 @@ aura-execution-orchestrator = { path = "../aura-execution-orchestrator" }
 aura-extension-service = { path = "../aura-extension-service" }
 aura-fs-tools = { path = "../aura-fs-tools" }
 aura-git-service = { path = "../aura-git-service" }
+aura-image-norm = { path = "../aura-image-norm" }
 aura-ipc = { path = "../aura-ipc" }
 aura-media-container = { path = "../aura-media-container" }
 aura-mcp = { path = "../aura-mcp" }

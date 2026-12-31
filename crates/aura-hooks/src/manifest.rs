@@ -114,6 +114,7 @@ struct RawMatch {
 
 /// Every problem at once, in the user's language, so the settings page can show them all.
 pub fn parse_manifest(text: &str) -> Result<HookDefinition, Vec<String>> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if text.len() > MAX_MANIFEST_BYTES {
         return Err(vec![format!("{HOOK_MANIFEST_FILE} 超过 {MAX_MANIFEST_BYTES} 字节")]);
     }
@@ -241,6 +242,8 @@ fn valid_tool_pattern(pattern: &str) -> bool {
         && name.len() <= 128
         && name.split('.').all(|part| {
             !part.is_empty()
-                && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
         })
 }

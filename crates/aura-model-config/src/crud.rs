@@ -24,6 +24,7 @@ pub struct UpdateModelProfileInput {
     pub request_defaults: ModelRequestDefaults,
     pub historical_snapshot_max_tokens: u64,
     pub summary_length_mode: Option<aura_model_domain::SummaryLengthMode>,
+    pub compaction_threshold_percent: Option<u8>,
 }
 
 impl From<aura_model_domain::ModelProfileUpdateRequest> for UpdateModelProfileInput {
@@ -36,6 +37,7 @@ impl From<aura_model_domain::ModelProfileUpdateRequest> for UpdateModelProfileIn
             request_defaults: request.request_defaults,
             historical_snapshot_max_tokens: request.historical_snapshot_max_tokens,
             summary_length_mode: request.summary_length_mode,
+            compaction_threshold_percent: request.compaction_threshold_percent,
         }
     }
 }
@@ -155,6 +157,8 @@ pub fn create_provider(
             updated_at: created_at,
             default_endpoint_id: None,
             backup_endpoint_ids: vec![],
+            upload_limit_mib_per_minute:
+                aura_model_domain::DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE,
         },
     );
     registry.provider_order.push(provider_id);
@@ -200,6 +204,31 @@ pub fn set_provider_connections(
         .ok_or(ModelConfigError::ProviderNotFoundById(provider_id))?;
     provider.default_endpoint_id = default_endpoint_id;
     provider.backup_endpoint_ids = backup_endpoint_ids;
+    provider.updated_at = updated_at;
+    Ok(())
+}
+
+/// Updates the per-60-second upload byte ceiling (in MiB) for one provider.
+pub fn set_provider_upload_limit(
+    registry: &mut ModelRegistryConfig,
+    provider_id: ProviderId,
+    upload_limit_mib_per_minute: u32,
+    updated_at: UtcTimestamp,
+) -> Result<(), ModelConfigError> {
+    if !(aura_model_domain::MIN_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE
+        ..=aura_model_domain::MAX_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE)
+        .contains(&upload_limit_mib_per_minute)
+    {
+        return Err(ModelConfigError::InvalidProviderUploadLimit {
+            provider_id,
+            value: upload_limit_mib_per_minute,
+        });
+    }
+    let provider = registry
+        .providers
+        .get_mut(&provider_id)
+        .ok_or(ModelConfigError::ProviderNotFoundById(provider_id))?;
+    provider.upload_limit_mib_per_minute = upload_limit_mib_per_minute;
     provider.updated_at = updated_at;
     Ok(())
 }
@@ -310,7 +339,14 @@ pub fn update_model_profile(
     if input.historical_snapshot_max_tokens == 0 {
         return Err(ModelConfigError::InvalidHistoricalSnapshotLimit);
     }
-    let (endpoint_id, provider_model_name, previous_output_token_field) = registry
+    if let Some(percent) = input.compaction_threshold_percent
+        && !(aura_model_domain::MIN_COMPACTION_THRESHOLD_PERCENT
+            ..=aura_model_domain::MAX_COMPACTION_THRESHOLD_PERCENT)
+            .contains(&percent)
+    {
+        return Err(ModelConfigError::InvalidCompactionThreshold { percent });
+    }
+    let (endpoint_id, provider_model_name, previous_output_token_field, window_tokens) = registry
         .models
         .get(&input.model_profile_id)
         .map(|model| {
@@ -318,9 +354,20 @@ pub fn update_model_profile(
                 model.endpoint_id,
                 model.provider_model_name.clone(),
                 model.request_defaults.chat_output_token_field,
+                model.context.runtime_effective_window_tokens,
             )
         })
         .ok_or(ModelConfigError::ProfileNotFound(input.model_profile_id))?;
+    if let Some(max_output_tokens) = input.request_defaults.max_output_tokens {
+        let limit_tokens = aura_model_domain::max_output_tokens_limit_for_window(window_tokens);
+        if max_output_tokens > limit_tokens {
+            return Err(ModelConfigError::OutputLimitExceedsWindowShare {
+                max_output_tokens,
+                window_tokens,
+                limit_tokens,
+            });
+        }
+    }
     let configured_output_token_field_changed =
         previous_output_token_field != input.request_defaults.chat_output_token_field;
     let model = registry
@@ -331,6 +378,9 @@ pub fn update_model_profile(
     model.notes = normalize_model_notes(input.notes)?;
     model.enabled = input.enabled;
     model.request_defaults = input.request_defaults;
+    model.context.compaction_threshold_percent = input
+        .compaction_threshold_percent
+        .filter(|&percent| percent != aura_model_domain::DEFAULT_COMPACTION_THRESHOLD_PERCENT);
     if let Some(mode) = input.summary_length_mode {
         model.context.historical_snapshot_max_tokens = match mode {
             aura_model_domain::SummaryLengthMode::Auto => 1_024,
@@ -588,4 +638,261 @@ pub fn delete_provider(
         deleted_endpoint_ids: provider.endpoint_order,
         deleted_model_profile_ids,
     })
+}
+
+#[cfg(test)]
+mod upload_limit_tests {
+    use super::*;
+    use aura_model_domain::{
+        DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE, ModelProviderConfig, ModelProviderSource,
+    };
+
+    #[test]
+    fn provider_upload_limit_defaults_to_128_persists_independently_and_validates_range() {
+        let now = UtcTimestamp::now();
+        let mut registry = ModelRegistryConfig::default();
+        let p1 = create_provider(
+            &mut registry,
+            CreateModelProviderInput {
+                display_name: "DeepSeek".to_owned(),
+                source: ModelProviderSource::Custom { catalog_provider_id: None },
+            },
+            now,
+        )
+        .expect("p1");
+        let p2 = create_provider(
+            &mut registry,
+            CreateModelProviderInput {
+                display_name: "OpenAI".to_owned(),
+                source: ModelProviderSource::Custom { catalog_provider_id: None },
+            },
+            now,
+        )
+        .expect("p2");
+
+        assert_eq!(
+            registry.providers[&p1].upload_limit_mib_per_minute,
+            DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE
+        );
+        assert_eq!(
+            registry.providers[&p2].upload_limit_mib_per_minute,
+            DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE
+        );
+
+        set_provider_upload_limit(&mut registry, p1, 256, now).expect("update p1");
+        assert_eq!(registry.providers[&p1].upload_limit_mib_per_minute, 256);
+        assert_eq!(registry.providers[&p2].upload_limit_mib_per_minute, 128);
+
+        assert!(matches!(
+            set_provider_upload_limit(&mut registry, p1, 8, now),
+            Err(ModelConfigError::InvalidProviderUploadLimit { value: 8, .. })
+        ));
+        assert!(matches!(
+            set_provider_upload_limit(&mut registry, p1, 8192, now),
+            Err(ModelConfigError::InvalidProviderUploadLimit { value: 8192, .. })
+        ));
+
+        // Legacy serialized provider JSON without upload_limit_mib_per_minute deserializes to 128.
+        let mut value = serde_json::to_value(&registry.providers[&p2]).expect("serialize p2");
+        assert!(value.get("upload_limit_mib_per_minute").is_none());
+        let decoded: ModelProviderConfig =
+            serde_json::from_value(value.take()).expect("deserialize legacy");
+        assert_eq!(decoded.upload_limit_mib_per_minute, 128);
+    }
+}
+
+#[cfg(test)]
+mod compaction_and_output_cap_tests {
+    use super::*;
+    use aura_model_domain::{
+        DEFAULT_COMPACTION_THRESHOLD_PERCENT, EndpointAuthScheme, ModelContextWindowConfig,
+        ModelDiscoveryMode, ModelEndpointTimeouts, ModelProfileConfig, ModelProfileOrigin,
+        ModelProviderSource,
+    };
+
+    fn fixture_registry(
+        window: u64,
+        max_output: Option<u64>,
+    ) -> (ModelRegistryConfig, ModelProfileId) {
+        let now = UtcTimestamp::now();
+        let mut registry = ModelRegistryConfig::default();
+        let provider_id = create_provider(
+            &mut registry,
+            CreateModelProviderInput {
+                display_name: "Test".to_owned(),
+                source: ModelProviderSource::Custom { catalog_provider_id: None },
+            },
+            now,
+        )
+        .expect("provider");
+        let endpoint_id = create_endpoint(
+            &mut registry,
+            CreateModelEndpointInput {
+                provider_id,
+                display_name: "Primary".to_owned(),
+                api_format: ModelApiFormat::OpenAiResponses,
+                base_url: "https://example.invalid/v1".to_owned(),
+                discovery_mode: ModelDiscoveryMode::Disabled,
+                chat_output_token_field: None,
+                chat_instruction_role: None,
+                auth_scheme: EndpointAuthScheme::OpenAiBearerApiKey,
+                openai_organization_id: None,
+                openai_project_id: None,
+                anthropic_workspace_id: None,
+                timeouts: ModelEndpointTimeouts {
+                    connect_ms: 10_000,
+                    first_event_ms: 30_000,
+                    stream_idle_ms: 30_000,
+                    total_ms: Some(120_000),
+                },
+                max_parallel_model_requests: 1,
+            },
+            now,
+        )
+        .expect("endpoint");
+        let profile_id = ModelProfileId::new();
+        registry.endpoints.get_mut(&endpoint_id).expect("ep").model_order.push(profile_id);
+        registry.models.insert(
+            profile_id,
+            ModelProfileConfig {
+                id: profile_id,
+                revision: Revision::INITIAL,
+                endpoint_id,
+                provider_model_name: "test-model".to_owned(),
+                display_name: "Test Model".to_owned(),
+                origin: ModelProfileOrigin::Manual,
+                notes: None,
+                enabled: true,
+                available_for_subagents: false,
+                catalog: None,
+                request_defaults: ModelRequestDefaults {
+                    max_output_tokens: max_output,
+                    ..Default::default()
+                },
+                context: ModelContextWindowConfig {
+                    catalog_window_tokens: Some(window),
+                    user_override_window_tokens: None,
+                    user_override_revision: 0,
+                    runtime_corrected_window_tokens: None,
+                    runtime_correction_basis: None,
+                    runtime_effective_window_tokens: window,
+                    historical_snapshot_max_tokens: 1_024,
+                    summary_length_mode: None,
+                    compaction_threshold_percent: None,
+                },
+                created_at: now,
+                updated_at: now,
+            },
+        );
+        (registry, profile_id)
+    }
+
+    #[test]
+    fn update_and_window_shrink_reject_max_output_above_eighty_percent() {
+        let now = UtcTimestamp::now();
+        let (mut registry, profile_id) = fixture_registry(100_000, Some(64_000));
+        let err = update_model_profile(
+            &mut registry,
+            UpdateModelProfileInput {
+                model_profile_id: profile_id,
+                display_name: "Test Model".to_owned(),
+                notes: None,
+                enabled: true,
+                request_defaults: ModelRequestDefaults {
+                    max_output_tokens: Some(80_001),
+                    ..Default::default()
+                },
+                historical_snapshot_max_tokens: 1_024,
+                summary_length_mode: None,
+                compaction_threshold_percent: None,
+            },
+            now,
+        )
+        .expect_err("over 80% must fail");
+        assert!(matches!(
+            err,
+            ModelConfigError::OutputLimitExceedsWindowShare {
+                max_output_tokens: 80_001,
+                window_tokens: 100_000,
+                limit_tokens: 80_000,
+            }
+        ));
+
+        let shrink_err =
+            crate::set_user_context_window(&mut registry, profile_id, Some(70_000), now)
+                .expect_err("shrink below max_output/0.8 must fail");
+        assert!(matches!(
+            shrink_err,
+            ModelConfigError::OutputLimitExceedsWindowShare {
+                max_output_tokens: 64_000,
+                window_tokens: 70_000,
+                limit_tokens: 56_000,
+            }
+        ));
+    }
+
+    #[test]
+    fn compaction_threshold_validates_bounds_and_defaults_to_85() {
+        let now = UtcTimestamp::now();
+        let (mut registry, profile_id) = fixture_registry(100_000, Some(32_000));
+        assert_eq!(
+            registry.models[&profile_id].context.effective_compaction_threshold_percent(),
+            DEFAULT_COMPACTION_THRESHOLD_PERCENT
+        );
+        for bad in [24_u8, 96_u8] {
+            let err = update_model_profile(
+                &mut registry,
+                UpdateModelProfileInput {
+                    model_profile_id: profile_id,
+                    display_name: "Test Model".to_owned(),
+                    notes: None,
+                    enabled: true,
+                    request_defaults: ModelRequestDefaults {
+                        max_output_tokens: Some(32_000),
+                        ..Default::default()
+                    },
+                    historical_snapshot_max_tokens: 1_024,
+                    summary_length_mode: None,
+                    compaction_threshold_percent: Some(bad),
+                },
+                now,
+            )
+            .expect_err("out-of-range threshold must fail");
+            assert!(matches!(
+                err,
+                ModelConfigError::InvalidCompactionThreshold { percent } if percent == bad
+            ));
+        }
+
+        for good in [25_u8, 90_u8] {
+            update_model_profile(
+                &mut registry,
+                UpdateModelProfileInput {
+                    model_profile_id: profile_id,
+                    display_name: "Test Model".to_owned(),
+                    notes: None,
+                    enabled: true,
+                    request_defaults: ModelRequestDefaults {
+                        max_output_tokens: Some(32_000),
+                        ..Default::default()
+                    },
+                    historical_snapshot_max_tokens: 1_024,
+                    summary_length_mode: None,
+                    compaction_threshold_percent: Some(good),
+                },
+                now,
+            )
+            .expect("valid threshold");
+            assert_eq!(
+                registry.models[&profile_id].context.effective_compaction_threshold_percent(),
+                good
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_registry_with_max_output_above_eighty_percent_still_loads() {
+        let (registry, _) = fixture_registry(100_000, Some(95_000));
+        crate::validate_model_registry(&registry).expect("legacy models.json must still load");
+    }
 }

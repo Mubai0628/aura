@@ -1,11 +1,15 @@
 /* What every settings page starts from; the parts of a page are in ui/settings-page.css. */
 .settings-page {
   /* What fills the window below the title. */
-  --page-fill: calc(100vh - 194px);
+  --page-fill: calc(100vh - 204px);
   max-width: 1800px;
   margin: 0 auto;
   padding: 22px clamp(24px, 2.6vw, 48px) 60px;
   animation: settings-page-in 360ms var(--ease-out);
+}
+/* Suppress duplicate page-in fade when Settings first mounts via screen-radial transition. */
+.settings-workspace[data-initial-entry='true'] .settings-page {
+  animation: none;
 }
 @keyframes settings-page-in {
   from {

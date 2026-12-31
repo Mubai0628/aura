@@ -13,7 +13,11 @@ fn settled(check: &StoreCheck, from: u8) -> u8 {
 }
 
 fn with_state(state: u8) -> StoreCheck {
-    StoreCheck { state: Arc::new(AtomicU8::new(state)), stop: Arc::new(Stop::default()) }
+    StoreCheck {
+        state: Arc::new(AtomicU8::new(state)),
+        stop: Arc::new(Stop::default()),
+        ready: Arc::new((Mutex::new(true), Condvar::new())),
+    }
 }
 
 /// A Store whose quick check fails withholds its next normal exit and reports the damage.
@@ -140,4 +144,36 @@ fn a_passed_full_check_lets_the_normal_exit_be_recorded() {
     assert_eq!(settled(&check, OWED), SOUND);
     assert!(check.record_exit(&store).expect("record"));
     assert!(root.join("clean-exit.json").exists());
+}
+
+#[test]
+fn a_deferred_check_waits_for_arm_and_exits_promptly_if_stopped_before_arm() {
+    let dir = tempfile::tempdir().expect("temp");
+    let root = dir.path().join("v2");
+    let store = aura_persistence_v2::V2Store::create(&root).expect("store");
+    let (ran, rx) = mpsc::channel();
+    let check = StoreCheck::start_inner(PendingCheck::Full, Duration::ZERO, false, move |_| {
+        ran.send(()).expect("notify");
+        Ok(())
+    });
+    assert!(
+        rx.recv_timeout(Duration::from_millis(120)).is_err(),
+        "deferred check must not run before arm"
+    );
+    check.arm();
+    rx.recv_timeout(Duration::from_secs(5)).expect("armed check runs");
+    assert_eq!(settled(&check, OWED), SOUND);
+
+    let (ran2, rx2) = mpsc::channel();
+    let stopped = StoreCheck::start_inner(PendingCheck::Full, Duration::ZERO, false, move |_| {
+        ran2.send(()).expect("notify");
+        Ok(())
+    });
+    let quit = Instant::now();
+    assert!(!stopped.record_exit(&store).expect("record"));
+    assert!(quit.elapsed() < Duration::from_secs(1), "{:?}", quit.elapsed());
+    assert!(
+        rx2.recv_timeout(Duration::from_millis(120)).is_err(),
+        "stopped deferred check must not run"
+    );
 }

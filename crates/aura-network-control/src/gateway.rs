@@ -1,9 +1,14 @@
 mod client;
+mod client_pool;
+mod diagnostics;
 mod model_proxy;
 mod ordinary;
 mod release_asset;
 mod user_proxy;
 use client::{CoreClientCacheKey, HopClient, pinned_client};
+pub use diagnostics::{
+    ProviderTransportFailureObservation, ProviderTransportObserver, ProviderTransportRouteKind,
+};
 pub use model_proxy::ModelProxySource;
 pub use user_proxy::{
     GatewayHopRouteV1, GatewayRouteV1, UserProxyFailureKindV1, UserProxyFailureV1, probe_user_proxy,
@@ -48,10 +53,10 @@ use url::Url;
 use crate::{
     ConfigurationRequestCredentialBindingV1, CredentialResolver, NetworkControlError,
     NetworkControlOptions, NetworkControlPlane, NetworkGrantStore, ProviderCredentialResolver,
-    ProviderTransportAttemptGrant, ProviderTransportAuthorizationBinding,
-    ProviderTransportRequestAuthority, RateLimiter, SecretScanner, StandardNetworkRequestGrant,
-    ToolCredentialResolver, ToolHttpAttemptGrantV1, ToolHttpGatewayRequestV1,
-    canonical_non_secret_headers_hash,
+    ProviderRateLimitOverride, ProviderTransportAttemptGrant,
+    ProviderTransportAuthorizationBinding, ProviderTransportRequestAuthority, RateLimiter,
+    SecretScanner, StandardNetworkRequestGrant, ToolCredentialResolver, ToolHttpAttemptGrantV1,
+    ToolHttpGatewayRequestV1, canonical_non_secret_headers_hash,
     credential_reflection_scan::CredentialReflectionScannerV1,
     grant::{GrantMatchQuery, matching_grants},
     grant_id_set, invocation_identity_binding_hash, selected_grants,
@@ -80,6 +85,7 @@ pub struct ProviderTransportImmutableRequest {
     pub byte_limits: aura_permission_domain::NetworkByteLimits,
     pub connect_timeout_ms: u64,
     pub timeout_ms: Option<u64>,
+    pub fresh_connection: bool,
 }
 
 /// The only accepted Provider-transport Gateway input.
@@ -91,6 +97,9 @@ pub struct ProviderTransportGatewayRequest {
     pub authority: ProviderTransportRequestAuthority,
     pub grant: CoreRequestGrant<ProviderTransportAttemptGrant>,
     pub immutable_request: ProviderTransportImmutableRequest,
+    /// Optional per-provider upload rate limit bucket & ceiling; `None` falls back to the
+    /// default per-origin bucket.
+    pub rate_limit_override: Option<ProviderRateLimitOverride>,
 }
 
 /// Provider response observation used by configuration diagnostics.
@@ -227,6 +236,8 @@ pub struct CoreHttpClientGateway {
     provider_credentials: Option<Arc<dyn ProviderCredentialResolver>>,
     tool_credentials: Option<Arc<dyn ToolCredentialResolver>>,
     model_proxy: Option<Arc<dyn ModelProxySource>>,
+    transport_observer: Option<Arc<dyn ProviderTransportObserver>>,
+    model_clients: Mutex<client_pool::ModelClientPool>,
     options: NetworkControlOptions,
     limiter: RateLimiter,
     scanner: SecretScanner,
@@ -248,6 +259,8 @@ impl CoreHttpClientGateway {
             provider_credentials: None,
             tool_credentials: None,
             model_proxy: None,
+            transport_observer: None,
+            model_clients: Mutex::new(client_pool::ModelClientPool::default()),
             options,
             limiter,
             scanner: SecretScanner,
@@ -307,7 +320,12 @@ impl CoreHttpClientGateway {
         &self,
         request: ProviderTransportGatewayRequest,
     ) -> Result<ProviderTransportObservedResponse, NetworkControlError> {
-        let ProviderTransportGatewayRequest { authority, grant, immutable_request } = request;
+        let ProviderTransportGatewayRequest {
+            authority,
+            grant,
+            immutable_request,
+            rate_limit_override,
+        } = request;
         validate_provider_authority(&authority, &grant)?;
         validate_provider_immutable_request(&grant, &immutable_request)?;
         self.consume_core_request_grant(&grant)?;
@@ -322,7 +340,9 @@ impl CoreHttpClientGateway {
             max_download_bytes,
             max_decompressed_bytes,
             ..
-        } = self.open_provider_response(&authority, &grant, immutable_request).await?;
+        } = self
+            .open_provider_response(&authority, &grant, immutable_request, rate_limit_override)
+            .await?;
         let body = match GatewayBodyStream::new(
             response,
             &headers,
@@ -357,7 +377,12 @@ impl CoreHttpClientGateway {
         &self,
         request: ProviderTransportGatewayRequest,
     ) -> Result<GatewayStreamResponse, NetworkControlError> {
-        let ProviderTransportGatewayRequest { authority, grant, immutable_request } = request;
+        let ProviderTransportGatewayRequest {
+            authority,
+            grant,
+            immutable_request,
+            rate_limit_override,
+        } = request;
         validate_provider_authority(&authority, &grant)?;
         validate_provider_immutable_request(&grant, &immutable_request)?;
         self.consume_core_request_grant(&grant)?;
@@ -372,7 +397,9 @@ impl CoreHttpClientGateway {
             max_download_bytes,
             max_decompressed_bytes,
             ..
-        } = self.open_provider_response(&authority, &grant, immutable_request).await?;
+        } = self
+            .open_provider_response(&authority, &grant, immutable_request, rate_limit_override)
+            .await?;
         let body = GatewayBodyStream::new(
             response,
             &headers,
@@ -395,6 +422,7 @@ impl CoreHttpClientGateway {
         authority: &ProviderTransportRequestAuthority,
         grant: &CoreRequestGrant<ProviderTransportAttemptGrant>,
         mut request: ProviderTransportImmutableRequest,
+        rate_limit_override: Option<ProviderRateLimitOverride>,
     ) -> Result<OpenedGatewayResponse, NetworkControlError> {
         if u64::try_from(request.body.len()).unwrap_or(u64::MAX)
             > grant.byte_limits.max_upload_bytes
@@ -418,12 +446,45 @@ impl CoreHttpClientGateway {
                 crate::resolver::normalize_with_options(&request.requested_url, &self.options)
                     .await?;
             validate_provider_destination(authority, grant, &destination, redirect_hops == 0)?;
-            let rate_permit = self
-                .limiter
-                .acquire(&origin, u64::try_from(request.body.len()).unwrap_or(u64::MAX))?;
+            let upload_bytes = u64::try_from(request.body.len()).unwrap_or(u64::MAX);
+            let rate_permit = match rate_limit_override {
+                Some(provider_limit) => {
+                    self.limiter.acquire_for_provider(provider_limit, upload_bytes)?
+                }
+                None => self.limiter.acquire(&origin, upload_bytes)?,
+            };
+            let pool_key = client_pool::ModelClientPoolKey::from_request(
+                &destination,
+                request.connect_timeout_ms,
+                request.timeout_ms,
+            );
+            let use_pool = matches!(authority, ProviderTransportRequestAuthority::AgentModel(_))
+                && redirect_hops == 0
+                && {
+                    #[cfg(feature = "test-fixture-tls")]
+                    {
+                        self.options.test_fixture_tls().is_none()
+                    }
+                    #[cfg(not(feature = "test-fixture-tls"))]
+                    {
+                        true
+                    }
+                };
             let client_key = CoreClientCacheKey::from_destination(&destination);
-            let client = if let Some(client) = clients.get(&client_key) {
-                client.clone()
+            let (client, reused_client) = if use_pool {
+                self.model_clients
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get_or_insert(pool_key.clone(), request.fresh_connection, || {
+                        pinned_client(
+                            &destination,
+                            request.connect_timeout_ms,
+                            request.timeout_ms,
+                            &self.options,
+                        )
+                    })?
+            } else if let Some(client) = clients.get(&client_key) {
+                (client.clone(), false)
             } else {
                 let client = pinned_client(
                     &destination,
@@ -432,7 +493,7 @@ impl CoreHttpClientGateway {
                     &self.options,
                 )?;
                 clients.insert(client_key, client.clone());
-                client
+                (client, false)
             };
             let method = Method::from_bytes(request.method.as_bytes())
                 .map_err(|_| NetworkControlError::InvalidMethod)?;
@@ -453,20 +514,56 @@ impl CoreHttpClientGateway {
                 &origin,
                 &mut headers,
             )?;
+            let body_bytes = u64::try_from(request.body.len()).unwrap_or(u64::MAX);
             // Nothing of the proxy is held across an await here: every future a turn builds
             // around this one would carry it.
-            let response = if let Some(hop) =
-                self.proxied_model_hop(&destination, &request, &method, &headers, &client)
-            {
-                hop.await?
+            let response = if let Some(hop) = self.proxied_model_hop(
+                &destination,
+                &request,
+                &method,
+                &headers,
+                &client,
+                reused_client,
+            ) {
+                match hop.await {
+                    Ok(response) => response,
+                    Err(error) => {
+                        if use_pool {
+                            self.model_clients
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .evict(&pool_key);
+                        }
+                        return Err(error);
+                    }
+                }
             } else {
+                let send_started = std::time::Instant::now();
                 client
                     .request(method, &request.requested_url)
                     .headers(headers)
                     .body(request.body.clone())
                     .send()
                     .await
-                    .map_err(map_reqwest_error)?
+                    .map_err(|error| {
+                        if use_pool {
+                            self.model_clients
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .evict(&pool_key);
+                        }
+                        let elapsed_ms =
+                            u64::try_from(send_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                        self.observe_reqwest_failure(
+                            &destination,
+                            elapsed_ms,
+                            body_bytes,
+                            &error,
+                            reused_client,
+                            request.fresh_connection,
+                        );
+                        map_reqwest_error(error)
+                    })?
             };
             let status = response.status();
             let location = response
@@ -850,7 +947,8 @@ fn validate_provider_authority(
             aura_model_domain::TransportOperationContext::ModelDiscovery { .. }
             | aura_model_domain::TransportOperationContext::ModelAvailabilityTest { .. }
             | aura_model_domain::TransportOperationContext::MemoryEmbedding { .. }
-            | aura_model_domain::TransportOperationContext::MemoryEmbeddingTarget { .. },
+            | aura_model_domain::TransportOperationContext::MemoryEmbeddingTarget { .. }
+            | aura_model_domain::TransportOperationContext::MemoryImport { .. },
         ) if identity.operation_kind() == *operation_kind
             && identity.config_revision() == *models_config_revision
             && identity.target_endpoint_id() == grant.purpose.endpoint_id

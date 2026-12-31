@@ -113,9 +113,9 @@ async fn a_request_nearing_the_window_compacts_before_it_overflows() {
     let first = start(&runtime, session, model, &seed).await;
     waiting::wait(&runtime, &first, |v| matches!(v.turn.state, TurnTaskState::Completed { .. }))
         .await;
-    // Leave room for the output, the 4,096-token safety reserve, and the next exchange.
-    // The longer seed keeps the next request above the old 80% compaction threshold.
-    let window = first_request_tokens(&runtime, session).await + 4_096 + 1_024 + 1_200;
+    // Set the window so the first turn alone exceeds the 85% compaction threshold on the next turn.
+    let first_tokens = first_request_tokens(&runtime, session).await;
+    let window = (first_tokens * 100) / 86;
     shrink(&runtime, model, window).await;
 
     let second = start(&runtime, session, model, "AURA-L1015-SECOND: answer again").await;

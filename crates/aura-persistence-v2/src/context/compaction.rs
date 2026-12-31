@@ -8,7 +8,9 @@ use aura_persistence_core::{PersistenceCoreError as Error, StoreResult, artifact
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 mod checkpoint;
+mod pressure;
 pub use checkpoint::usable_checkpoint;
+pub use pressure::{SummaryFailure, recent_summary_failure};
 
 /// The journal record of a compaction starting (`running`) and ending (its final state), written
 /// in the transaction that changes its state and owned by the compaction, so the session's
@@ -365,6 +367,30 @@ pub fn finish_attempt(
     )?;
     save(tx, &old, &mut next)?;
     told(tx, &next, at)
+}
+pub fn fail_attempt_for_retry(
+    tx: &Transaction<'_>,
+    id: ContextProjectionSnapshotId,
+    ordinal: u8,
+    transport: Option<TransportAttemptId>,
+    error: Option<String>,
+    at: UtcTimestamp,
+) -> StoreResult<()> {
+    let old = load(tx, id)?;
+    let mut next = old.clone();
+    let a = next.attempts.last_mut().ok_or(Error::Conflict)?;
+    if a.attempt_ordinal != ordinal
+        || a.state != CompactionModelAttemptState::Running
+        || old.state != "running"
+        || ordinal >= MAX_COMPACTION_ATTEMPTS
+    {
+        return Err(Error::Conflict);
+    }
+    a.state = CompactionModelAttemptState::Failed;
+    a.transport_attempt_id = transport;
+    a.error_code = error;
+    a.terminal_at = Some(at);
+    save(tx, &old, &mut next)
 }
 pub fn complete(
     tx: &Transaction<'_>,

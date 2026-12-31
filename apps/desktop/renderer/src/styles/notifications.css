@@ -12,10 +12,10 @@
 
 .notification-toast {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 30px;
-  align-items: start;
-  gap: 9px;
-  padding: 10px 10px 10px 12px;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 12px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -40,28 +40,45 @@
 }
 
 .notification-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
   min-width: 0;
 }
 
 .notification-copy strong {
-  display: block;
+  flex: none;
   font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
 }
 
 .notification-copy p {
-  margin: 2px 0 0;
+  margin: 0;
+  min-width: 0;
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.45;
+}
+
+.notification-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .notification-action {
-  margin-top: 6px;
+  margin-top: 0;
+  flex: none;
+  white-space: nowrap;
 }
 
 .notification-close {
-  margin-left: auto;
+  flex: none;
 }
 
 /* A toast keeps its words in ink; its tone is the frame, the shadow and the icon's tile. */

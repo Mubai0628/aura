@@ -240,7 +240,11 @@ impl HttpSession {
             };
             tokio::pin!(run);
             let stopped = async {
-                while !cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+                let Some(flag) = cancel else {
+                    std::future::pending::<()>().await;
+                    return;
+                };
+                while !flag.load(Ordering::Acquire) {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
             };

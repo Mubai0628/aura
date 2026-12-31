@@ -1,16 +1,12 @@
 import { frameDue } from '../motion/frame-rate';
 import { SPLASH_INTRO_MS, SPLASH_LEAVE_MS } from '../startup-splash';
-import { createRainLake } from './rain-lake';
+import { createSplashStage } from './splash-stage';
 
 /**
- * Starts the rain on the startup screen index.html shows, as soon as the first script
- * runs. The screen's timing stays with `useStartupSplash`: the lake keeps raining while Core
- * starts, dissolves while the screen fades, and stops once the screen is gone. A hidden window
- * draws nothing; anyone who asked for less motion sees one still picture.
- *
- * The lake's time starts with its first frame, however late the script ran (in development
- * that is once the whole page has loaded), so the name's reels turn in front of the viewer; the
- * screen records when they will have stopped (`data-intro-ends`) for `useStartupSplash`.
+ * Starts the startup wireframe animation as soon as the renderer module graph evaluates.
+ * Timing remains owned by `useStartupSplash`: the stage records `data-intro-ends` on its first
+ * rendered frame, holds calmly while Core starts slowly, dissolves on exit, and stops once
+ * removed from the DOM.
  */
 export function startSplashLake(
   doc: Document = document,
@@ -20,17 +16,19 @@ export function startSplashLake(
   const canvas = doc.getElementById('aura-splash-lake');
   const view = doc.defaultView;
   if (!splash || !(canvas instanceof HTMLCanvasElement) || !view) return;
-  const lake = createRainLake(canvas);
-  if (!lake) return;
+  const stage = createSplashStage(splash, canvas);
+  if (!stage) return;
   if (view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-    lake.still();
+    stage.still();
     return;
   }
   let raf = 0;
   let last = 0;
   let begin: number | undefined;
+  let prevAt: number | undefined;
+  let fillingSince: number | undefined;
   let leavingSince: number | undefined;
-  const resize = () => lake.resize();
+  const resize = () => stage.resize();
   const stop = () => {
     view.cancelAnimationFrame(raf);
     raf = 0;
@@ -50,10 +48,14 @@ export function startSplashLake(
       begin = at;
       splash.dataset.introEnds = String(Math.round(at + SPLASH_INTRO_MS));
     }
+    const dt = prevAt === undefined ? 0 : Math.min(0.05, Math.max(0, (at - prevAt) / 1000));
+    prevAt = at;
+    if (splash.classList.contains('is-filling')) fillingSince ??= at;
     if (splash.classList.contains('is-leaving')) leavingSince ??= at;
+    const fillMs = fillingSince === undefined ? undefined : Math.max(0, at - fillingSince);
     const leave =
       leavingSince === undefined ? 0 : Math.min(1, (at - leavingSince) / SPLASH_LEAVE_MS);
-    lake.frame((at - begin) / 1000, leave);
+    stage.frame((at - begin) / 1000, dt, leave, fillMs);
   };
   const start = () => {
     if (!splash.isConnected) return end();

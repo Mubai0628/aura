@@ -248,6 +248,21 @@ pub enum ContextCompactionExecutionOutcome {
 /// step whole on its own bounded synchronous owner. The attempt ordinal, the operation and the
 /// commit value each step is given are unchanged: this is a change of *where the wait happens*, not
 /// of what is written or in which order.
+pub struct CompactionToolCallFailure<'a> {
+    pub failed_attempt: &'a PreparedCompactionModelAttempt,
+    pub output: &'a NormalizedModelOutput,
+    pub transport_attempt_id: TransportAttemptId,
+}
+
+pub type CompactionToolRetryFuture<'a> = Pin<
+    Box<
+        dyn Future<
+                Output = Option<Result<PreparedCompactionModelAttempt, CompactionExecutionFailure>>,
+            > + Send
+            + 'a,
+    >,
+>;
+
 pub trait CompactionAttemptFactory: Send + Sync {
     fn prepare_attempt<'a>(
         &'a self,
@@ -260,6 +275,15 @@ pub trait CompactionAttemptFactory: Send + Sync {
                 + 'a,
         >,
     >;
+
+    fn prepare_tool_call_retry<'a>(
+        &'a self,
+        _operation: &'a ContextCompactionOperationSpec,
+        _failed: CompactionToolCallFailure<'a>,
+        _attempt_ordinal: u8,
+    ) -> CompactionToolRetryFuture<'a> {
+        Box::pin(async { None })
+    }
 }
 
 pub trait CompactionModelCaller: Send + Sync {
@@ -275,6 +299,13 @@ pub trait CompactionLifecycleSink: Send + Sync {
         operation: &'a ContextCompactionOperationSpec,
         attempt: &'a PreparedCompactionModelAttempt,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
+
+    fn mark_attempt_failed_for_retry<'a>(
+        &'a self,
+        _failure: &'a CompactionAttemptFailureCommit,
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
 
     fn commit_completed<'a>(
         &'a self,
@@ -471,6 +502,7 @@ mod tests {
             model_config_revision: 1,
             runtime_effective_window_tokens: 32_768,
             historical_snapshot_max_tokens: 1_024,
+            compaction_threshold_percent: None,
             request_options: ResolvedModelRequestOptions::output_only(1_024),
             historical_tool_call_wire_bindings: Vec::new(),
             credential_id: None,
@@ -479,6 +511,8 @@ mod tests {
             context_snapshot_id,
             prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
             endpoint_fingerprint: ContentHash::sha256(b"compaction-fixture-endpoint"),
+            upload_limit_bytes_per_minute:
+                aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
             created_at: UtcTimestamp::now(),
         };
         PreparedCompactionModelAttempt {

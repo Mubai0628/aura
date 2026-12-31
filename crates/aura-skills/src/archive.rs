@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use zip::{CompressionMethod, ZipArchive};
 
 /// The largest Skill ZIP file that is read at all.
-pub const MAX_ARCHIVE_BYTES: u64 = 16 * 1024 * 1024;
+pub const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 /// The same compression-ratio limit as a tool package.
 const MAX_RATIO: u64 = 100;
 const CENTRAL_ENTRY: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];

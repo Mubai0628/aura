@@ -1,7 +1,8 @@
+use aura_domain_common::{SessionId, WorkspaceId};
 use aura_memory::{
-    MemorySearch, parse,
-    recall::{PartnerKind, search},
+    MemorySearch, MemoryService, MemoryWorkspace, VaultRoots, WriteActor, parse, recall::search,
 };
+use serde_json::json;
 use std::fs;
 
 use crate::support::baseline::{CURRENT_REPORT, PREVIOUS_REPORT, REPORT_QUERY, Sample};
@@ -79,12 +80,36 @@ fn explicit_history_recall_includes_the_replacement_reference() {
         &[],
         None,
     );
-    let related = result
-        .partners
-        .iter()
-        .find(|row| row.source_path == PREVIOUS_REPORT)
-        .expect("historic source has a replacement");
-    assert!(related.references.iter().any(|target| {
-        target.kind == PartnerKind::Replacement && target.path == CURRENT_REPORT
-    }));
+    assert!(result.failures.is_empty() && !result.incomplete);
+    assert!(result.hits.iter().all(|hit| hit.note.path != PREVIOUS_REPORT));
+    assert!(result.partners.iter().all(|row| row.source_path != PREVIOUS_REPORT));
+    drop(vault);
+
+    let workspace = MemoryWorkspace {
+        workspace_id: WorkspaceId::new(),
+        root: sample.project_a.root.parent().expect("fixed project root").to_owned(),
+    };
+    let service = MemoryService::new(VaultRoots::new(
+        sample.global.root.clone(),
+        workspace.root.join("history-cache"),
+    ));
+    let writer = WriteActor { session_id: Some(SessionId::new()), ..crate::support::actor() };
+    let history = service
+        .invoke(
+            "memory.search",
+            &json!({"scope":"project", "queries":[
+                {"fields":["filename"], "query":"report-a.md"},
+                {"fields":["filename"], "query":"report-a.md", "status":"superseded"}
+            ]}),
+            &workspace,
+            &writer,
+        )
+        .expect("explicit history query");
+    let groups = &history["results"];
+    assert_eq!(groups[0]["hits"], json!([]));
+    let historic = &groups[1]["hits"][0];
+    assert_eq!(historic["path"], PREVIOUS_REPORT);
+    assert_eq!(historic["metadata"]["status"], "superseded");
+    assert_eq!(historic["superseded_by"][0]["path"], CURRENT_REPORT);
+    assert_eq!(historic["superseded_by"][0]["status"], "active");
 }

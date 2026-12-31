@@ -131,6 +131,8 @@ impl Fixture {
             updated_at: now,
             default_endpoint_id: None,
             backup_endpoint_ids: vec![],
+            upload_limit_mib_per_minute:
+                aura_model_domain::DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE,
         };
         let endpoint = ModelEndpointConfig {
             id: endpoint_id,
@@ -179,6 +181,7 @@ impl Fixture {
                 runtime_effective_window_tokens: DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS,
                 summary_length_mode: None,
                 historical_snapshot_max_tokens: DEFAULT_HISTORICAL_SNAPSHOT_MAX_TOKENS,
+                compaction_threshold_percent: None,
             },
             request_defaults: ModelRequestDefaults {
                 max_output_tokens: Some(4_096),

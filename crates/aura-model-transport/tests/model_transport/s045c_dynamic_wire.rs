@@ -73,6 +73,7 @@ fn snapshot(api_format: ModelApiFormat) -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions {
             effective_max_output_tokens: 512,
             temperature: None,
@@ -89,6 +90,8 @@ fn snapshot(api_format: ModelApiFormat) -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: ContentHash::blake3(b"fixture-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     }
 }
@@ -270,11 +273,8 @@ fn compile_frozen(request: &LogicalModelRequest, snapshot: &ModelExecutionSnapsh
     .body
 }
 
-/// The wire positions the dynamic fragment may occupy, per adapter.
-///
-/// Each is a real JSON path in that adapter's own body shape: Chat puts the dynamic tail in a
-/// trailing instruction-role message, Responses puts it in a trailing `developer` input, and
-/// Anthropic appends it as a content block at the end of the history.
+/// Each adapter places the single latest dynamic task state as a trailing `user` carrier after
+/// the conversation history, never inside the leading system/instructions block.
 fn body_contains_activity(api_format: ModelApiFormat, body: &[u8]) -> bool {
     let value: Value = serde_json::from_slice(body).expect("the wire body is JSON");
     let text = value.to_string();
@@ -287,7 +287,8 @@ fn body_contains_activity(api_format: ModelApiFormat, body: &[u8]) -> bool {
             let messages = value["messages"].as_array().expect("chat messages");
             let last = messages.last().expect("a last message");
             let content = last["content"].as_str().expect("the trailing message carries text");
-            content.contains(ACTIVITY_MARKER)
+            last["role"] == "user"
+                && content.contains(ACTIVITY_MARKER)
                 && !value["messages"][0]["content"]
                     .as_str()
                     .expect("the first message carries the stable prefix")
@@ -296,10 +297,11 @@ fn body_contains_activity(api_format: ModelApiFormat, body: &[u8]) -> bool {
         ModelApiFormat::OpenAiResponses => {
             let input = value["input"].as_array().expect("responses input");
             let last = input.last().expect("a last input item");
-            last["content"][0]["text"]
-                .as_str()
-                .expect("the trailing developer item carries text")
-                .contains(ACTIVITY_MARKER)
+            last["role"] == "user"
+                && last["content"][0]["text"]
+                    .as_str()
+                    .expect("the trailing user item carries text")
+                    .contains(ACTIVITY_MARKER)
                 && !value["instructions"]
                     .as_str()
                     .expect("instructions carry the stable prefix")
@@ -309,9 +311,11 @@ fn body_contains_activity(api_format: ModelApiFormat, body: &[u8]) -> bool {
             let messages = value["messages"].as_array().expect("anthropic messages");
             let last = messages.last().expect("a last message");
             let blocks = last["content"].as_array().expect("content blocks");
-            blocks
-                .iter()
-                .any(|block| block["text"].as_str().is_some_and(|t| t.contains(ACTIVITY_MARKER)))
+            last["role"] == "user"
+                && blocks.iter().any(|block| {
+                    block["text"].as_str().is_some_and(|t| t.contains(ACTIVITY_MARKER))
+                })
+                && value["system"].as_array().expect("system blocks").len() == 1
                 && !value["system"][0]["text"]
                     .as_str()
                     .expect("system carries the stable prefix")
@@ -635,7 +639,7 @@ fn legacy_frozen_requests_keep_both_summary_shapes_in_the_original_instruction_s
                     .iter()
                     .filter(|m| m["role"] == "user")
                     .count(),
-                if api == ModelApiFormat::AnthropicMessages { 2 } else { 1 }
+                2
             );
             assert_tool_group_intact(api, &body);
         }
@@ -706,4 +710,172 @@ fn the_dynamic_body_is_escaped_data_not_a_new_instruction_block() {
         1,
         "there is still exactly one TaskState block"
     );
+}
+
+#[test]
+fn checkpoint_requests_keep_changing_task_state_at_tail_and_preserve_native_prefix_across_all_three_protocols()
+ {
+    use aura_model_domain::{
+        LogicalProviderHistory, ProviderHistoryData, ProviderToolCallReuseDomain,
+    };
+    use std::collections::BTreeMap;
+
+    for (api, url) in [
+        (
+            ModelApiFormat::OpenAiChatCompletions,
+            "https://opencode.ai/inference/go/openai/v1/chat/completions",
+        ),
+        (ModelApiFormat::OpenAiResponses, "https://api.openai.com/v1/responses"),
+        (ModelApiFormat::AnthropicMessages, "https://api.anthropic.com/v1/messages"),
+    ] {
+        let mut route = snapshot(api);
+        route.resolved_request_url = url.to_owned();
+        let (mut step1, route) = logical_request(&route, false);
+        let with_state = |base: &LogicalModelRequest, state: &str| {
+            let mut next = base.clone();
+            let mut blocks = next.instruction_envelope.ordered_blocks.clone();
+            let tail = blocks.last_mut().expect("task state block");
+            tail.content = state.to_owned();
+            tail.content_hash = ContentHash::sha256(state.as_bytes());
+            let canonical =
+                blocks.iter().map(|block| block.content.as_str()).collect::<Vec<_>>().join("\n");
+            next.instruction_envelope = CompiledInstructionEnvelope::new(
+                aura_model_domain::CHECKPOINT_INSTRUCTION_SERIALIZER_VERSION,
+                blocks,
+                canonical,
+            )
+            .expect("checkpoint envelope");
+            next
+        };
+        let state_1 = "<Current-Task-State>\n  {\"todo\":\"state-one\"}\n</Current-Task-State>";
+        let state_2 = "<Current-Task-State>\n  {\"todo\":\"state-two\"}\n</Current-Task-State>";
+        step1 = with_state(&step1, state_1);
+
+        let prefix_1 = aura_model_transport::NativePrefix::new(
+            &route,
+            &step1.instruction_envelope,
+            &step1.tool_schema_set,
+            &step1.fixed_tool_ids,
+            &step1.attachments,
+            &step1.output_request.format,
+        )
+        .expect("step 1 native prefix")
+        .project(&mut step1.conversation_items, &BTreeMap::new())
+        .expect("step 1 projection")
+        .prefix;
+
+        let assistant_id = EventId::new();
+        let reuse_domain = ProviderToolCallReuseDomain {
+            endpoint_id: route.endpoint_id,
+            endpoint_security_fingerprint: route.endpoint_fingerprint.clone(),
+            api_format: route.api_format,
+        };
+        let provider_history = LogicalProviderHistory {
+            reasoning_tokens: Some(12),
+            reuse_domain,
+            model_name: route.model_name.clone(),
+            data: match api {
+                ModelApiFormat::OpenAiChatCompletions => ProviderHistoryData::Chat {
+                    reasoning_content: Some("step-1 reasoning".to_owned()),
+                    thought_signatures: BTreeMap::new(),
+                },
+                ModelApiFormat::OpenAiResponses => ProviderHistoryData::Responses {
+                    reasoning_items: vec![json!({
+                        "type": "reasoning",
+                        "summary": [],
+                        "encrypted_content": "enc_step_1",
+                    })],
+                },
+                ModelApiFormat::AnthropicMessages => ProviderHistoryData::Anthropic {
+                    thinking_blocks: vec![json!({
+                        "type": "thinking",
+                        "thinking": "step-1 thinking",
+                        "signature": "sig_step_1",
+                    })],
+                },
+            },
+        };
+        let mut step2 = with_state(&step1, state_2);
+        step2.conversation_items.push(LogicalConversationItem::Assistant {
+            source_event_id: assistant_id,
+            content: Some("step 1 done".to_owned()),
+            content_hash: Some(ContentHash::sha256(b"step 1 done")),
+            tool_calls: vec![],
+            provider_history: Some(provider_history),
+        });
+        let origins = BTreeMap::from([(assistant_id, prefix_1)]);
+        let projection = aura_model_transport::NativePrefix::new(
+            &route,
+            &step2.instruction_envelope,
+            &step2.tool_schema_set,
+            &step2.fixed_tool_ids,
+            &step2.attachments,
+            &step2.output_request.format,
+        )
+        .expect("step 2 native prefix")
+        .project(&mut step2.conversation_items, &origins)
+        .expect("step 2 projection");
+        assert_eq!(
+            (projection.mismatched, projection.missing_evidence),
+            (0, 0),
+            "{api:?}: changing tail task state must not invalidate earlier native reasoning"
+        );
+        assert!(
+            matches!(
+                step2.conversation_items.last(),
+                Some(LogicalConversationItem::Assistant { provider_history: Some(_), .. })
+            ),
+            "{api:?}: historical provider_history must survive tail task-state change"
+        );
+
+        let body1: Value = serde_json::from_slice(&compile_frozen(&step1, &route)).expect("json1");
+        let body2: Value = serde_json::from_slice(&compile_frozen(&step2, &route)).expect("json2");
+        assert_eq!(
+            stable_prefix(api, &serde_json::to_vec(&body1).expect("b1")),
+            stable_prefix(api, &serde_json::to_vec(&body2).expect("b2")),
+            "{api:?}: leading prefix must remain byte-identical across task-state updates"
+        );
+        assert!(
+            !stable_prefix(api, &serde_json::to_vec(&body2).expect("b2"))
+                .to_string()
+                .contains("Current-Task-State"),
+            "{api:?}: leading prefix must never contain task state"
+        );
+        let body2_text = body2.to_string();
+        assert!(
+            !body2_text.contains("state-one"),
+            "{api:?}: superseded task state must not duplicate"
+        );
+        assert_eq!(
+            body2_text.matches("state-two").count(),
+            1,
+            "{api:?}: latest task state must appear exactly once"
+        );
+        match api {
+            ModelApiFormat::OpenAiChatCompletions => {
+                let m1 = body1["messages"].as_array().expect("m1");
+                let m2 = body2["messages"].as_array().expect("m2");
+                assert_eq!(&m2[..m1.len() - 1], &m1[..m1.len() - 1]);
+                assert_eq!(m2.last().expect("tail")["role"], "user");
+                assert_eq!(m2.last().expect("tail")["content"], state_2);
+                assert_eq!(m2.iter().filter(|m| m["role"] == "system").count(), 1);
+            }
+            ModelApiFormat::OpenAiResponses => {
+                let i1 = body1["input"].as_array().expect("i1");
+                let i2 = body2["input"].as_array().expect("i2");
+                assert_eq!(&i2[..i1.len() - 1], &i1[..i1.len() - 1]);
+                assert_eq!(i2.last().expect("tail")["role"], "user");
+                assert_eq!(i2.last().expect("tail")["content"][0]["text"], state_2);
+                assert_eq!(i2.iter().filter(|m| m["role"] == "developer").count(), 0);
+            }
+            ModelApiFormat::AnthropicMessages => {
+                assert_eq!(body2["system"].as_array().expect("system").len(), 1);
+                assert_eq!(body2["system"][0]["cache_control"]["type"], "ephemeral");
+                let m2 = body2["messages"].as_array().expect("m2");
+                assert_eq!(m2.last().expect("tail")["role"], "user");
+                assert_eq!(m2.last().expect("tail")["content"][0]["text"], state_2);
+                assert!(m2.last().expect("tail")["content"][0].get("cache_control").is_none());
+            }
+        }
+    }
 }

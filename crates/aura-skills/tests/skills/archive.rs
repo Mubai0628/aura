@@ -1,8 +1,8 @@
 //! Skill archives: the two layouts unpack into a valid Skill, and every unsafe entry, duplicate,
 //! limit or layout problem is refused before anything is written.
 use aura_skills::{
-    FileHashCache, MAX_ARCHIVE_BYTES, MAX_SKILL_FILES, SkillArchiveError, scan_skill,
-    unpack_skill_archive,
+    ArchiveRules, FileHashCache, MAX_ARCHIVE_BYTES, SKILL_FILE, SkillArchiveError, scan_skill,
+    unpack_archive, unpack_skill_archive,
 };
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -140,18 +140,36 @@ fn duplicates_limits_bombs_and_layouts_are_refused() {
     );
     assert!(matches!(file_and_folder, Err(SkillArchiveError::Duplicate(_))), "{file_and_folder:?}");
 
-    // The same limits as a folder.
-    let names: Vec<String> = (0..MAX_SKILL_FILES).map(|i| format!("r/{i}.md")).collect();
+    // Archive limits enforced cleanly (use custom tight rules so tests run fast).
+    let tight = ArchiveRules {
+        max_archive_bytes: MAX_ARCHIVE_BYTES,
+        max_files: 5,
+        max_bytes: 2048,
+        markers: &[SKILL_FILE],
+        skipped_folders: &[],
+    };
+    let unpack_tight = |items: &[Item<'_>]| {
+        let path = archive(temp.path(), items, CompressionMethod::Stored);
+        let out = tempfile::tempdir().expect("out");
+        unpack_archive(std::fs::File::open(path).expect("open"), out.path(), &tight)
+    };
+    let names: Vec<String> = (0..6).map(|i| format!("r/{i}.md")).collect();
     let mut many = vec![Item::File("SKILL.md", SKILL)];
     many.extend(names.iter().map(|name| Item::File(name, b"x")));
-    let many = refused(&many, CompressionMethod::Stored);
+    let many = unpack_tight(&many);
     assert!(matches!(many, Err(SkillArchiveError::Limits { .. })), "{many:?}");
-    let big = vec![b'x'; 8 * 1024 * 1024];
-    let large = refused(
-        &[Item::File("SKILL.md", SKILL), Item::File("big.md", &big)],
-        CompressionMethod::Stored,
-    );
+    let big = vec![b'x'; 4096];
+    let large = unpack_tight(&[Item::File("SKILL.md", SKILL), Item::File("big.md", &big)]);
     assert!(matches!(large, Err(SkillArchiveError::Limits { .. })), "{large:?}");
+    // A 10 MiB stored asset fits comfortably under real-world default Skill archive limits.
+    let real_big = vec![b'x'; 10 * 1024 * 1024];
+    assert!(
+        refused(
+            &[Item::File("SKILL.md", SKILL), Item::File("asset.bin", &real_big)],
+            CompressionMethod::Stored
+        )
+        .is_ok()
+    );
 
     // A small file that expands a thousandfold is refused as a bomb.
     let zeros = vec![0_u8; 1024 * 1024];

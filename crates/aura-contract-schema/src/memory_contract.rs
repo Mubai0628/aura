@@ -1,7 +1,10 @@
 use aura_memory_domain::*;
 pub(super) fn register(generator: &mut schemars::SchemaGenerator) {
+    generator.subschema_for::<MemoryImportMode>();
+    generator.subschema_for::<MemoryImportDefaultModel>();
     generator.subschema_for::<MemoryImportPick>();
     generator.subschema_for::<MemoryImportPrepare>();
+    generator.subschema_for::<MemoryImportSwitchMode>();
     generator.subschema_for::<MemoryImportQuery>();
     generator.subschema_for::<MemoryImportProjects>();
     generator.subschema_for::<MemoryImportTaskRequest>();
@@ -92,6 +95,7 @@ pub(super) fn register(generator: &mut schemars::SchemaGenerator) {
     generator.subschema_for::<MemoryBatchRead>();
     generator.subschema_for::<MemoryDesktopSnapshot>();
     generator.subschema_for::<MemoryDesktopRepairApply>();
+    generator.subschema_for::<MemoryMaintenanceRetryRequest>();
     generator.subschema_for::<MemoryDesktopActionResult>();
     generator.subschema_for::<MemoryExportHandle>();
     generator.subschema_for::<MemoryExportEntryRequest>();

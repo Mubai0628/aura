@@ -86,3 +86,42 @@ fn circles_on_one_spot_still_come_apart() {
     assert!(arrange(0, &[], &[]).is_empty());
     assert_eq!(arrange(1, &[], &[]).len(), 1);
 }
+
+#[test]
+fn dense_twenty_two_node_cluster_keeps_readable_spacing_and_balance() {
+    let count = 22;
+    let mut links = Vec::new();
+    // Near-clique core of 12 strongly cross-linked circles.
+    for a in 0..12 {
+        for b in (a + 1)..12 {
+            if (a + b) % 2 == 0 || b - a <= 2 {
+                links.push(Link { a, b, weight: 0.75 });
+            }
+        }
+    }
+    // Peripheral nodes loosely attached to the core.
+    for i in 12..count {
+        links.push(Link { a: i, b: i % 12, weight: 0.35 });
+        if i % 2 == 0 {
+            links.push(Link { a: i, b: (i + 3) % 12, weight: 0.25 });
+        }
+    }
+    let points = arrange(count, &links, &[]);
+    assert_eq!(points.len(), count);
+    assert_eq!(points, arrange(count, &links, &[]), "layout must be deterministic");
+    let mut min_dist = f64::INFINITY;
+    let (mut min_x, mut max_x, mut min_y, mut max_y) =
+        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for i in 0..count {
+        min_x = min_x.min(points[i].x);
+        max_x = max_x.max(points[i].x);
+        min_y = min_y.min(points[i].y);
+        max_y = max_y.max(points[i].y);
+        min_dist = min_dist.min(nearest(&points, i));
+    }
+    assert!(min_dist >= 88.0, "expected >= 88.0 spacing for label clearance, got {min_dist:.1}");
+    let span_x = max_x - min_x;
+    let span_y = max_y - min_y;
+    assert!(span_x > 300.0 && span_x < 1400.0, "unexpected horizontal span {span_x:.1}");
+    assert!(span_y > 260.0 && span_y < 1200.0, "unexpected vertical span {span_y:.1}");
+}

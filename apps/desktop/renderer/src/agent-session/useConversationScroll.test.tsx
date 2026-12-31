@@ -1,17 +1,29 @@
 import { act, cleanup, render } from '@testing-library/react';
-import { useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
+import {
+  clearSessionViewportMemory,
+  readSessionViewportMemory,
+  writeSessionViewportMemory,
+} from './session-viewport-memory';
 import { useConversationScroll } from './useConversationScroll';
 
-// Every switch to another conversation opens it at its last message. The
-// position used to be restored per Core runtime, which every conversation shares, so a switch kept
-// the old position; at the top the "earlier messages" sentinel then loaded page after page.
+afterEach(() => {
+  cleanup();
+  clearSessionViewportMemory();
+});
 
-afterEach(cleanup);
-
-function Harness({ session, version }: { session: string; version: string }) {
+function Harness({
+  session,
+  version,
+  runtime = 'run_1',
+}: {
+  session: string;
+  version: string;
+  runtime?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
-  useConversationScroll(ref, session, 'run_1', version);
+  useConversationScroll(ref, session, runtime, version);
   return <div ref={ref} data-testid="viewport" />;
 }
 
@@ -52,19 +64,23 @@ function scrollTo(element: HTMLElement, top: number) {
   element.dispatchEvent(new Event('scroll'));
 }
 
-test('switching to another conversation opens it at its last message', () => {
-  const { getByTestId, rerender } = render(<Harness session="ses_a" version="a1" />);
+test('switching back within the same runtime restores position, while restart opens at bottom', () => {
+  const { getByTestId, rerender } = render(
+    <Harness session="ses_a" version="a1" runtime="run_1" />,
+  );
   const viewport = getByTestId('viewport');
   measure(viewport, 5000);
-  rerender(<Harness session="ses_a" version="a2" />);
+  rerender(<Harness session="ses_a" version="a2" runtime="run_1" />);
   expect(viewport.scrollTop).toBe(4600);
-  // The reader scrolls up in the first conversation, then switches.
-  scrollTo(viewport, 100);
-  rerender(<Harness session="ses_b" version="b1" />);
+  // The reader scrolls up in the first conversation, then switches to another conversation.
+  scrollTo(viewport, 1200);
+  rerender(<Harness session="ses_b" version="b1" runtime="run_1" />);
   expect(viewport.scrollTop).toBe(4600);
-  // Back again: at the last message, not where the reader left it.
-  scrollTo(viewport, 0);
-  rerender(<Harness session="ses_a" version="a2" />);
+  // Back to ses_a within the same runtime: restores 1200 instead of jumping to bottom.
+  rerender(<Harness session="ses_a" version="a2" runtime="run_1" />);
+  expect(viewport.scrollTop).toBe(1200);
+  // After restart (new Core runtime instance): reopens at the newest message at the bottom.
+  rerender(<Harness session="ses_a" version="a2" runtime="run_2" />);
   expect(viewport.scrollTop).toBe(4600);
 });
 
@@ -288,4 +304,516 @@ test('a follower a little above the end is taken to it, and the way back goes', 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test('contentVersion updates do not tear down and recreate ResizeObserver', () => {
+  let created = 0;
+  let disconnected = 0;
+  class CountingObserver {
+    constructor() {
+      created += 1;
+    }
+    observe(): void {
+      /* noop */
+    }
+    disconnect(): void {
+      disconnected += 1;
+    }
+  }
+  vi.stubGlobal('ResizeObserver', CountingObserver);
+  try {
+    const { rerender } = render(<Harness session="ses_stable" version="v1" />);
+    expect(created).toBe(1);
+    expect(disconnected).toBe(0);
+    rerender(<Harness session="ses_stable" version="v2" />);
+    rerender(<Harness session="ses_stable" version="v3" />);
+    expect(created).toBe(1);
+    expect(disconnected).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('stopForEdit holds scroll position even when content briefly fits and follow snaps without WAAPI glide', () => {
+  const { grown } = observeResizes();
+  function InteractiveHarness({ version }: { version: string }) {
+    const ref = useRef<HTMLDivElement>(null);
+    const { stopForEdit, follow, isFollowing } = useConversationScroll(
+      ref,
+      'ses_hold',
+      'run_1',
+      version,
+    );
+    return (
+      <>
+        <div ref={ref} data-testid="viewport" data-following={String(isFollowing())} />
+        <button type="button" onClick={stopForEdit}>
+          hold
+        </button>
+        <button type="button" onClick={follow}>
+          follow
+        </button>
+      </>
+    );
+  }
+
+  const animateSpy = vi.fn(() => ({ cancel: vi.fn(), finished: Promise.resolve() }));
+  const { getByTestId, getByRole, rerender } = render(<InteractiveHarness version="v1" />);
+  const viewport = getByTestId('viewport');
+  const child = document.createElement('div');
+  child.animate = animateSpy as unknown as typeof child.animate;
+  viewport.appendChild(child);
+
+  try {
+    measure(viewport, 400, 400);
+    rerender(<InteractiveHarness version="v2" />);
+    act(() => getByRole('button', { name: 'hold' }).click());
+
+    // Even when content temporarily does not overflow, manualHold prevents snapping to the end.
+    measure(viewport, 1200, 400);
+    viewport.scrollTop = 100;
+    act(grown);
+    expect(viewport.scrollTop).toBe(100);
+
+    // Calling follow() snaps to end and syncs endGlide room/place so a subsequent shrink does not spawn WAAPI glide.
+    viewport.style.paddingBottom = '260px';
+    act(() => getByRole('button', { name: 'follow' }).click());
+    expect(viewport.scrollTop).toBe(800);
+    viewport.style.paddingBottom = '160px';
+    measure(viewport, 1100, 400);
+    act(grown);
+    expect(animateSpy).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('composer auto-resize snaps scrollTop immediately instead of starting a delayed dock-card glide', () => {
+  const { grown } = observeResizes();
+  const canvas = document.createElement('div');
+  const composer = document.createElement('div');
+  composer.className = 'composer';
+  composer.dataset.resizing = 'true';
+  canvas.appendChild(composer);
+  document.body.appendChild(canvas);
+  try {
+    const { getByTestId, rerender } = render(<Harness session="ses_resize" version="v1" />, {
+      container: canvas,
+    });
+    const viewport = getByTestId('viewport');
+    viewport.style.paddingBottom = '100px';
+    measure(viewport, 1000, 400);
+    rerender(<Harness session="ses_resize" version="v2" />);
+    expect(viewport.scrollTop).toBe(600);
+
+    // Expanding composer increases paddingBottom by +40px (>= CARD=24px).
+    // With data-resizing="true" it must snap synchronously rather than starting end-glide.
+    viewport.style.paddingBottom = '140px';
+    measure(viewport, 1040, 400);
+    act(grown);
+    expect(viewport.scrollTop).toBe(640);
+  } finally {
+    canvas.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+/** Mocks an ancestor viewport whose turns sit at fixed 200px slots so rect queries reflect scrollTop. */
+function measureTurns(viewport: HTMLElement, turnCount: number, turnHeight = 200, client = 400) {
+  const height = turnCount * turnHeight;
+  measure(viewport, height, client);
+  viewport.getBoundingClientRect = () =>
+    ({ top: 0, bottom: client, left: 0, right: 800, width: 800, height: client }) as DOMRect;
+  const turns = Array.from(viewport.querySelectorAll<HTMLElement>('.agent-turn'));
+  turns.forEach((el, idx) => {
+    el.getBoundingClientRect = () => {
+      const top = idx * turnHeight - viewport.scrollTop;
+      return {
+        top,
+        bottom: top + turnHeight,
+        left: 0,
+        right: 800,
+        width: 800,
+        height: turnHeight,
+      } as DOMRect;
+    };
+  });
+}
+
+function AncestorChild({
+  viewportRef,
+  viewportElement,
+  session,
+  version,
+  turnIds,
+  hasNewerTurns = false,
+}: {
+  viewportRef: React.RefObject<HTMLDivElement | null>;
+  viewportElement?: HTMLDivElement | null | undefined;
+  session: string;
+  version: string;
+  turnIds: readonly string[];
+  hasNewerTurns?: boolean;
+}) {
+  useConversationScroll(
+    viewportRef,
+    session,
+    'run_1',
+    version,
+    false,
+    hasNewerTurns,
+    undefined,
+    viewportElement,
+  );
+  return (
+    <>
+      {turnIds.map((id) => (
+        <section key={id} className="agent-turn" data-turn-id={id} />
+      ))}
+    </>
+  );
+}
+
+function AncestorHarness({
+  session,
+  version,
+  turnIds,
+  hasNewerTurns = false,
+  passElement = true,
+  onViewport,
+}: {
+  session: string;
+  version: string;
+  turnIds: readonly string[];
+  hasNewerTurns?: boolean;
+  passElement?: boolean;
+  onViewport?: (el: HTMLDivElement | null) => void;
+}) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => {
+      viewportRef.current = node;
+      if (node) measureTurns(node, turnIds.length);
+      onViewport?.(node);
+      if (passElement) setViewportElement(node);
+    },
+    [onViewport, passElement, turnIds.length],
+  );
+  return (
+    <div ref={attach} data-testid="viewport">
+      <AncestorChild
+        viewportRef={viewportRef}
+        viewportElement={passElement ? viewportElement : undefined}
+        session={session}
+        version={version}
+        turnIds={turnIds}
+        hasNewerTurns={hasNewerTurns}
+      />
+    </div>
+  );
+}
+
+test('ancestor-ref remount restores mid-history anchor before paint with zero drift across switches', () => {
+  const { grown } = observeResizes();
+  const turnsA = Array.from({ length: 10 }, (_, i) => `t-${i + 1}`);
+  const turnsB = Array.from({ length: 8 }, (_, i) => `b-${i + 1}`);
+  // t-5 starts at docY=800; offset=-120 means scrollTop=920.
+  writeSessionViewportMemory('ses_a', {
+    runtimeInstanceId: 'run_1',
+    following: false,
+    anchorTurnId: 't-5',
+    anchorViewportOffset: -120,
+    scrollTop: 920,
+  });
+  let observedTopBeforeRO: number | undefined;
+  try {
+    const view = render(
+      <AncestorHarness
+        key="ses_a"
+        session="ses_a"
+        version="a1"
+        turnIds={turnsA}
+        hasNewerTurns
+        onViewport={(el) => {
+          if (el) observedTopBeforeRO = el.scrollTop;
+        }}
+      />,
+    );
+    // Attach callback runs before child pre-paint re-render; verify settled top immediately after render.
+    expect(observedTopBeforeRO).toBe(0);
+    expect(view.getByTestId('viewport').scrollTop).toBe(920);
+    act(grown);
+    expect(view.getByTestId('viewport').scrollTop).toBe(920);
+
+    for (let i = 0; i < 3; i += 1) {
+      view.rerender(<AncestorHarness key="ses_b" session="ses_b" version="b1" turnIds={turnsB} />);
+      expect(view.getByTestId('viewport').scrollTop).toBe(1200);
+      view.rerender(
+        <AncestorHarness key="ses_a" session="ses_a" version="a1" turnIds={turnsA} hasNewerTurns />,
+      );
+      expect(view.getByTestId('viewport').scrollTop).toBe(920);
+      act(grown);
+      expect(view.getByTestId('viewport').scrollTop).toBe(920);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('near-bottom running session with hasNewerTurns=false never flashes to bottom on remount', () => {
+  const { grown } = observeResizes();
+  const turns = Array.from({ length: 10 }, (_, i) => `t-${i + 1}`);
+  // scrollHeight=2000, clientHeight=400, maxScrollTop=1600; saved at 1420 (180px above bottom, t-8 @ -20).
+  writeSessionViewportMemory('ses_run', {
+    runtimeInstanceId: 'run_1',
+    following: false,
+    anchorTurnId: 't-8',
+    anchorViewportOffset: -20,
+    scrollTop: 1420,
+  });
+  try {
+    const view = render(
+      <AncestorHarness
+        key="ses_run"
+        session="ses_run"
+        version="r1"
+        turnIds={turns}
+        hasNewerTurns={false}
+      />,
+    );
+    const vp = view.getByTestId('viewport');
+    expect(vp.scrollTop).toBe(1420);
+    act(grown);
+    expect(vp.scrollTop).toBe(1420);
+    // Incoming streaming output updates contentVersion; position remains anchored.
+    view.rerender(
+      <AncestorHarness
+        key="ses_run"
+        session="ses_run"
+        version="r2"
+        turnIds={turns}
+        hasNewerTurns={false}
+      />,
+    );
+    expect(vp.scrollTop).toBe(1420);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('unmounting within the 150ms debounce window preserves anchorTurnId and shifts offset', () => {
+  vi.useFakeTimers();
+  const turns = Array.from({ length: 10 }, (_, i) => `t-${i + 1}`);
+  writeSessionViewportMemory('ses_fast', {
+    runtimeInstanceId: 'run_1',
+    following: false,
+    anchorTurnId: 't-5',
+    anchorViewportOffset: -120,
+    scrollTop: 920,
+  });
+  try {
+    const view = render(
+      <AncestorHarness
+        key="ses_fast"
+        session="ses_fast"
+        version="f1"
+        turnIds={turns}
+        hasNewerTurns
+      />,
+    );
+    const vp = view.getByTestId('viewport');
+    expect(vp.scrollTop).toBe(920);
+    // Scroll down 40px and unmount immediately before the 150ms timer fires.
+    act(() => scrollTo(vp, 960));
+    view.unmount();
+    const saved = readSessionViewportMemory('ses_fast', 'run_1');
+    expect(saved?.following).toBe(false);
+    expect(saved?.anchorTurnId).toBe('t-5');
+    expect(saved?.anchorViewportOffset).toBe(-160);
+    expect(saved?.scrollTop).toBe(960);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('ancestor-ref fallback without viewportElement restores position in useEffect before ResizeObserver', () => {
+  const { grown } = observeResizes();
+  const turns = Array.from({ length: 10 }, (_, i) => `t-${i + 1}`);
+  writeSessionViewportMemory('ses_fallback', {
+    runtimeInstanceId: 'run_1',
+    following: false,
+    anchorTurnId: 't-8',
+    anchorViewportOffset: -20,
+    scrollTop: 1420,
+  });
+  try {
+    const view = render(
+      <AncestorHarness
+        key="ses_fallback"
+        session="ses_fallback"
+        version="s1"
+        turnIds={turns}
+        hasNewerTurns={false}
+        passElement={false}
+      />,
+    );
+    const vp = view.getByTestId('viewport');
+    expect(vp.scrollTop).toBe(1420);
+    act(grown);
+    expect(vp.scrollTop).toBe(1420);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('programmatic prepend echo after syncScrollMetrics does not overwrite saved anchor', () => {
+  vi.useFakeTimers();
+  function EchoChild({
+    viewportRef,
+    viewportElement,
+    turnIds,
+  }: {
+    viewportRef: React.RefObject<HTMLDivElement | null>;
+    viewportElement: HTMLDivElement | null;
+    turnIds: readonly string[];
+  }) {
+    const scroll = useConversationScroll(
+      viewportRef,
+      'ses_echo',
+      'run_1',
+      'e1',
+      false,
+      true,
+      undefined,
+      viewportElement,
+    );
+    return (
+      <>
+        <button type="button" onClick={scroll.syncScrollMetrics}>
+          sync
+        </button>
+        {turnIds.map((id) => (
+          <section key={id} className="agent-turn" data-turn-id={id} />
+        ))}
+      </>
+    );
+  }
+  function EchoHarness() {
+    const ref = useRef<HTMLDivElement>(null);
+    const [el, setEl] = useState<HTMLDivElement | null>(null);
+    const turnIds = Array.from({ length: 10 }, (_, i) => `t-${i + 1}`);
+    const attach = useCallback(
+      (node: HTMLDivElement | null) => {
+        ref.current = node;
+        if (node) measureTurns(node, turnIds.length);
+        setEl(node);
+      },
+      [turnIds.length],
+    );
+    return (
+      <div ref={attach} data-testid="viewport">
+        <EchoChild viewportRef={ref} viewportElement={el} turnIds={turnIds} />
+      </div>
+    );
+  }
+  writeSessionViewportMemory('ses_echo', {
+    runtimeInstanceId: 'run_1',
+    following: false,
+    anchorTurnId: 't-5',
+    anchorViewportOffset: -120.4,
+    scrollTop: 920,
+  });
+  try {
+    const view = render(<EchoHarness />);
+    const vp = view.getByTestId('viewport');
+    expect(vp.scrollTop).toBeCloseTo(920.4, 5);
+
+    // Simulate useHistoryAnchor.applyAnchor prepending 200px above and syncing scroll metrics.
+    measureTurns(vp, 11, 200, 400);
+    vp.scrollTop = 1121;
+    act(() => view.getByRole('button', { name: 'sync' }).click());
+    act(() => {
+      vp.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(200);
+    });
+    const afterEcho = readSessionViewportMemory('ses_echo', 'run_1');
+    expect(afterEcho?.anchorTurnId).toBe('t-5');
+    expect(afterEcho?.anchorViewportOffset).toBe(-120.4);
+    expect(afterEcho?.scrollTop).toBe(920);
+
+    // A genuine user scroll still updates memory normally.
+    act(() => {
+      scrollTo(vp, 1161);
+      vi.advanceTimersByTime(200);
+    });
+    const afterUserScroll = readSessionViewportMemory('ses_echo', 'run_1');
+    expect(afterUserScroll?.scrollTop).toBe(1161);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('contentVersion bump with uncompensated prepend while not following preserves saved anchor', () => {
+  const initialTurns = Array.from({ length: 10 }, (_, i) => `t-${i + 1}`);
+  const prependedTurns = ['t-0', ...initialTurns];
+  // scrollHeight=2000, clientHeight=400, t-8 starts at docY=1400; offset=-20.4 -> scrollTop=1420.4.
+  writeSessionViewportMemory('ses_run_prepend', {
+    runtimeInstanceId: 'run_1',
+    following: false,
+    anchorTurnId: 't-8',
+    anchorViewportOffset: -20.4,
+    scrollTop: 1420,
+  });
+  const view = render(
+    <AncestorHarness
+      key="ses_run_prepend"
+      session="ses_run_prepend"
+      version="r1"
+      turnIds={initialTurns}
+      hasNewerTurns={false}
+    />,
+  );
+  const vp = view.getByTestId('viewport');
+  expect(vp.scrollTop).toBeCloseTo(1420.4, 5);
+
+  // Re-render with both a new contentVersion (streaming chunk) and a prepended turn BEFORE
+  // useHistoryAnchor shifts scrollTop; memory must keep t-8 @ -20.4 instead of capturing t-7.
+  view.rerender(
+    <AncestorHarness
+      key="ses_run_prepend"
+      session="ses_run_prepend"
+      version="r2"
+      turnIds={prependedTurns}
+      hasNewerTurns={false}
+    />,
+  );
+  const saved = readSessionViewportMemory('ses_run_prepend', 'run_1');
+  expect(saved?.following).toBe(false);
+  expect(saved?.anchorTurnId).toBe('t-8');
+  expect(saved?.anchorViewportOffset).toBe(-20.4);
+  expect(saved?.scrollTop).toBe(1420);
+});
+
+test('overflowing content snaps to bottom on mount before runtime arrives, preventing scrollTop=0 flash', () => {
+  function PendingRuntimeHarness({ runtime }: { runtime: string | undefined }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useConversationScroll(ref, 'ses_new', runtime, 'v1');
+    return (
+      <div
+        ref={(node) => {
+          ref.current = node;
+          if (node) measure(node, 1200, 400);
+        }}
+        data-testid="viewport"
+      />
+    );
+  }
+
+  const view = render(<PendingRuntimeHarness runtime={undefined} />);
+  const viewport = view.getByTestId('viewport');
+  expect(viewport.scrollTop).toBe(800);
+
+  view.rerender(<PendingRuntimeHarness runtime="run_1" />);
+  expect(viewport.scrollTop).toBe(800);
 });

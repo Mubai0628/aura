@@ -213,6 +213,8 @@ test('after an update that changed the data, going back always takes the data fr
   expect(box.checked).toBe(true);
   expect(box.disabled).toBe(true);
   expect(within(dialog).getByText(/升级了数据/u)).toBeTruthy();
+  expect(within(dialog).getByText(/工作区文件和网站登录状态不会随数据库回退/u)).toBeTruthy();
+  expect(command).not.toHaveBeenCalledWith({ command: 'roll_back', restore_data: true });
   await userEvent.click(within(dialog).getByRole('button', { name: '恢复数据并回退' }));
   expect(command).toHaveBeenCalledWith({ command: 'roll_back', restore_data: true });
 });

@@ -2,6 +2,9 @@
    Streamdown styles its own blocks and inline elements, so only the container
    reset and this product's own links are styled here. */
 .markdown-body {
+  /* Keep overlaid controls inside the thin native scrollbar, without
+     taking any width from a scrollable line. */
+  --code-action-inset: 14px;
   display: flow-root;
   line-height: 1.7;
   max-width: 100%;
@@ -236,7 +239,7 @@
 .markdown-body [data-streamdown='code-block-header'] {
   position: absolute;
   top: 6px;
-  right: 34px;
+  right: calc(var(--code-action-inset) + 30px);
   z-index: 1;
   padding: 0 2px 0 8px;
   background: var(--surface-muted);
@@ -254,35 +257,33 @@
   ) {
   display: none;
 }
-.markdown-body
-  [data-streamdown='code-block']:is(
-    [data-language='text' i],
-    [data-language='plaintext' i],
-    [data-language='txt' i],
-    [data-language='']
-  )
-  > [data-streamdown='code-block-body'] {
-  margin-right: 32px;
-  padding-right: 2px;
-}
 .markdown-body .markdown-fence > .icon-button {
   position: absolute;
   top: 2px;
-  right: 4px;
+  right: var(--code-action-inset);
   z-index: 1;
   width: 26px;
   height: 26px;
   min-height: 0;
-  background: var(--surface-muted);
+  background: transparent;
   color: var(--ink);
-  opacity: 0.54;
+  opacity: 0.38;
   transition:
     opacity 150ms ease-out,
-    color 150ms ease-out;
+    background-color 150ms ease-out,
+    transform var(--dur-fast) var(--ease-out);
 }
 .markdown-body .markdown-fence[data-actions-near]:hover > .icon-button {
   opacity: 1;
-  color: var(--ink);
+  background-color: var(--surface-muted);
+}
+.markdown-body .markdown-fence[data-actions-near] > .icon-button:hover {
+  background-color: var(--surface-selected);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .markdown-body .markdown-fence > .icon-button:active {
+    transform: scale(0.93);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .markdown-body .markdown-fence > .icon-button {
@@ -337,6 +338,7 @@
 /* A file path in inline code opens the file. */
 .markdown-file-link {
   display: inline;
+  min-height: 0;
   padding: 0;
   border: 0;
   color: var(--accent-strong);

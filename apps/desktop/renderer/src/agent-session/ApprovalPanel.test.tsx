@@ -243,7 +243,8 @@ test('one line says what, on what and why; the rest waits behind 详情', async 
   expect(screen.queryByLabelText('审批详情')).toBeNull();
   // The call's arguments are named facts, never a JSON dump.
   const facts = await approvalDetails();
-  expect(Object.keys(facts)).toEqual(['目标', '能力', '执行', '隔离']);
+  expect(Object.keys(facts)).toEqual(['回退', '目标', '能力', '执行', '隔离']);
+  expect(facts.回退).toContain('有完整记录的文本改动');
   await userEvent.click(screen.getByRole('button', { name: '详情', expanded: true }));
   expect(screen.queryByLabelText('审批详情')).toBeNull();
   expect(screen.getByRole('button', { name: '仅此一次' }).className).toContain('is-primary');

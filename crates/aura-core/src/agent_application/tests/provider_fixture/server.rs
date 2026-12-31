@@ -41,6 +41,7 @@ impl Provider {
             let mut normal_ordinal = 0;
             let mut compaction_ordinal = 0;
             let mut rate_limited = 0;
+            let mut rejected_recovery = false;
             // A branch and its source both continue, so that scenario answers more; so does a turn of
             // eleven reads, a compaction asked twice on the step's request and then in parts, and three
             // turns reading another conversation.
@@ -51,6 +52,7 @@ impl Provider {
                     | Scenario::BranchingThenCompact
                     | Scenario::ClearOldResults
                     | Scenario::CompactToolOnPrefix
+                    | Scenario::CompactToolThenSummaryOnPrefix
                     | Scenario::CompactOnPrefix
                     | Scenario::HistoryReadPressure { .. }
                     | Scenario::ReferredHistory
@@ -62,7 +64,9 @@ impl Provider {
             } else {
                 8
             };
-            for ordinal in 0..request_limit.unwrap_or(default_connections) {
+            let connections =
+                if matches!(scenario, Scenario::SummaryOutage) { 40 } else { default_connections };
+            for ordinal in 0..request_limit.unwrap_or(connections) {
                 let (mut stream, _) =
                     listener.accept().await.expect("real Provider fixture request and response");
                 let mut raw = Vec::new();
@@ -174,8 +178,26 @@ impl Provider {
                     stream.shutdown().await.expect("the connection really breaks");
                     continue;
                 }
-                if let Scenario::OverloadedThenText { failures } = scenario
-                    && ordinal < failures
+                let outage = matches!(scenario, Scenario::SummaryOutage) && {
+                    if body["messages"].as_array().is_some_and(|messages| {
+                        messages.iter().any(|m| {
+                            m["content"]
+                                .as_str()
+                                .is_some_and(|s| s.contains(super::wire::COMPACTION_FORMAT))
+                        })
+                    }) {
+                        true
+                    } else if !rejected_recovery
+                        && tool_content(&body).contains("Earlier tool result cleared")
+                    {
+                        rejected_recovery = true;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if outage
+                    || matches!(scenario, Scenario::OverloadedThenText { failures } if ordinal < failures)
                 {
                     let head = "HTTP/1.1 200 OK
 Content-Type: text/event-stream
@@ -395,6 +417,20 @@ data: {overloaded}
                         send(&mut stream, ordinal, compaction_tool_call(&body)).await;
                         continue;
                     }
+                    if tools && matches!(scenario, Scenario::CompactToolThenSummaryOnPrefix) {
+                        if compaction_ordinal == 0 {
+                            compaction_ordinal += 1;
+                            let mut call = compaction_tool_call(&body);
+                            call["reasoning_content"] = json!("Drifting into a tool call first.");
+                            send(&mut stream, ordinal, call).await;
+                            continue;
+                        }
+                        let messages = body["messages"].as_array().expect("compaction messages");
+                        assert!(
+                            messages.last().is_some_and(|m| m["role"] == "tool"),
+                            "retry must append the tool refusal result: {messages:?}"
+                        );
+                    }
                     if matches!(scenario, Scenario::CompactInterruptedOnPrefix)
                         && compaction_ordinal == 0
                     {
@@ -426,6 +462,41 @@ data: {overloaded}
                     send(&mut stream, ordinal, delta).await;
                     continue;
                 }
+                if matches!(scenario, Scenario::LeakedDsmlThenText) {
+                    let leaked = "Phase 2 已经完成，现在进入 Phase 3。\n<\u{FF5C}DSML\u{FF5C} invoke name=\"todo_update</\u{FF5C}DSML\u{FF5C} parameter>\n<\u{FF5C}DSML\u{FF5C} parameter name=\"aura_purpose\" string=\"true\">标记完成</\u{FF5C}DSML\u{FF5C} parameter>\n</\u{FF5C}DSML\u{FF5C} invoke>\n</\u{FF5C}DSML\u{FF5C} calls>";
+                    let delta = if ordinal == 0 {
+                        json!({"role":"assistant","content":leaked})
+                    } else {
+                        json!({"role":"assistant","content":"Answered cleanly after DSML retry."})
+                    };
+                    send(&mut stream, ordinal, delta).await;
+                    continue;
+                }
+                if matches!(scenario, Scenario::LeakedDsmlMixedThenText) {
+                    let delta = if ordinal == 0 {
+                        let wire = aura_model_domain::provider_clean_wire_tool_name("fs.write");
+                        json!({
+                            "role": "assistant",
+                            "content": "开始写文件。\n<\u{FF5C}DSML\u{FF5C} invoke name=\"todo_update</\u{FF5C}DSML\u{FF5C} parameter>\n</\u{FF5C}DSML\u{FF5C} invoke>\n</\u{FF5C}DSML\u{FF5C} calls>",
+                            "tool_calls": [{
+                                "index": 0,
+                                "id": "call_mixed_leaked_0",
+                                "type": "function",
+                                "function": {
+                                    "name": wire,
+                                    "arguments": super::flat_call(
+                                        "Must not execute when mixed with leaked DSML",
+                                        json!({"path":"leaked-mixed.txt","text":"must-not-exist","expected":{"expected_kind":"absent"}})
+                                    )
+                                }
+                            }]
+                        })
+                    } else {
+                        json!({"role":"assistant","content":"Recovered from mixed leaked DSML."})
+                    };
+                    send(&mut stream, ordinal, delta).await;
+                    continue;
+                }
                 if matches!(scenario, Scenario::CachedText) {
                     let delta = json!({"role":"assistant","content":"Cached."});
                     super::wire::send_cached(&mut stream, ordinal, delta, 1000, 600).await;
@@ -436,6 +507,7 @@ data: {overloaded}
                     Scenario::SearchThenText | Scenario::AdditionText | Scenario::CompactedAddition
                 ) && ordinal == 0
                     || matches!(scenario, Scenario::ClearOldResults) && (9..=10).contains(&ordinal)
+                    || matches!(scenario, Scenario::SummaryOutage) && ordinal == 9
                 {
                     entered_park.notify_one();
                     release.notified().await;
@@ -492,11 +564,11 @@ data: {overloaded}
                 let state = state(&body);
                 let turn = &state["turn"];
                 let call = |name: &str, args: Value, index: usize| {
-                    let entry = aura_tool_registry::agent_release::release()
+                    let _entry = aura_tool_registry::agent_release::release()
                         .expect("real Provider fixture request and response")
                         .entry(name)
                         .expect("real Provider fixture request and response");
-                    let wire = provider_wire_tool_name(name, entry.definition.tool_id);
+                    let wire = aura_model_domain::provider_clean_wire_tool_name(name);
                     assert!(
                         body["tools"]
                             .as_array()
@@ -537,7 +609,7 @@ data: {overloaded}
                     send(
                         &mut stream,
                         ordinal,
-                        json!({"role":"assistant","content":"The previous step ended without a completion tool."}),
+                        json!({"role":"assistant","reasoning_content":"Thinking without producing any user-visible answer."}),
                     )
                     .await;
                     continue;
@@ -588,18 +660,18 @@ data: {overloaded}
                     },
                     &call,
                 );
-                let truncated =
-                    (matches!(scenario, Scenario::TruncatedText | Scenario::ThinkingCutOff)
+                let truncated = matches!(scenario, Scenario::ThinkingCutOffForever)
+                    || (matches!(scenario, Scenario::TruncatedText | Scenario::ThinkingCutOff)
                         && ordinal == 0)
-                        || (matches!(scenario, Scenario::Compact | Scenario::CompactHold)
-                            && ordinal < 2)
-                        || (matches!(
-                            scenario,
-                            Scenario::CompactAfterTool | Scenario::BranchingCompaction
-                        ) && ordinal == 1)
-                        || (matches!(scenario, Scenario::BranchingThenCompact)
-                            && (4..=5).contains(&ordinal))
-                        || (scenario.compacts_on_prefix() && (2..=3).contains(&ordinal));
+                    || (matches!(scenario, Scenario::Compact | Scenario::CompactHold)
+                        && ordinal < 2)
+                    || (matches!(
+                        scenario,
+                        Scenario::CompactAfterTool | Scenario::BranchingCompaction
+                    ) && ordinal == 1)
+                    || (matches!(scenario, Scenario::BranchingThenCompact)
+                        && (4..=5).contains(&ordinal))
+                    || (scenario.compacts_on_prefix() && (2..=3).contains(&ordinal));
                 if matches!(scenario, Scenario::PlainMeasuredRefusingSecond) && ordinal == 1 {
                     let body = json!({"error":{"type":"invalid_request_error","message":"refused by the fixture"}}).to_string();
                     let response = format!(

@@ -58,6 +58,7 @@ pub enum ConfigurationOperationKind {
     ModelDiscovery,
     ModelAvailabilityTest,
     MemoryEmbedding,
+    MemoryImport,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -212,6 +213,9 @@ pub enum ConfigurationRequestPurpose {
     MemoryEmbeddingTarget {
         model: String,
     },
+    MemoryImport {
+        model_profile_id: ModelProfileId,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -251,6 +255,11 @@ impl ConfigurationTransportPolicyV1 {
         max_response_wire_bytes: Self::MIB,
         max_response_decompressed_bytes: Self::MIB,
     };
+    pub const MEMORY_IMPORT: ConfigurationTransportLimitsV1 = ConfigurationTransportLimitsV1 {
+        max_request_body_bytes: 512 * Self::KIB,
+        max_response_wire_bytes: 4 * Self::MIB,
+        max_response_decompressed_bytes: 4 * Self::MIB,
+    };
 
     pub const MODEL_DISCOVERY_OPERATION: ModelDiscoveryOperationLimitsV1 =
         ModelDiscoveryOperationLimitsV1 {
@@ -267,6 +276,7 @@ impl ConfigurationTransportPolicyV1 {
             ConfigurationRequestPurpose::ModelDiscovery { .. } => Self::MODEL_DISCOVERY,
             ConfigurationRequestPurpose::MemoryEmbedding { .. }
             | ConfigurationRequestPurpose::MemoryEmbeddingTarget { .. } => Self::MEMORY_EMBEDDING,
+            ConfigurationRequestPurpose::MemoryImport { .. } => Self::MEMORY_IMPORT,
             ConfigurationRequestPurpose::ModelAvailabilityProbe { .. } => {
                 Self::MODEL_AVAILABILITY_PROBE
             }
@@ -399,10 +409,18 @@ impl ConfigurationOperationRequestManifestV1 {
                 return Err(ProviderGrantContractError::IdentityBinding);
             }
         }
-        if is_embedding != (self.data_class == ConfigurationRequestDataClass::SelectedMemoryText)
+        if let TransportOperationContext::MemoryImport { correlation_id, .. } = operation_context
+            && (identity.source != UserConfigurationSource::UserInterface
+                || *correlation_id != identity.correlation_id())
+        {
+            return Err(ProviderGrantContractError::IdentityBinding);
+        }
+        if self.purpose.uses_selected_memory_text()
+            != (self.data_class == ConfigurationRequestDataClass::SelectedMemoryText)
             || (is_embedding
                 && (self.target.method != "POST"
                     || !self.target.path_and_query.ends_with("/embeddings")))
+            || (self.purpose.is_memory_import() && self.target.method != "POST")
         {
             return Err(ProviderGrantContractError::PurposeContext);
         }
@@ -583,7 +601,8 @@ impl ProviderTransportAttemptGrant {
                 TransportOperationContext::ModelDiscovery { .. }
                 | TransportOperationContext::ModelAvailabilityTest { .. }
                 | TransportOperationContext::MemoryEmbedding { .. }
-                | TransportOperationContext::MemoryEmbeddingTarget { .. },
+                | TransportOperationContext::MemoryEmbeddingTarget { .. }
+                | TransportOperationContext::MemoryImport { .. },
                 ProviderTransportAuthorizationBinding::UserConfiguration {
                     identity_binding_hash,
                     operation_kind,
@@ -693,11 +712,21 @@ impl ConfigurationRequestPurpose {
     pub const fn is_embedding(&self) -> bool {
         matches!(self, Self::MemoryEmbedding { .. } | Self::MemoryEmbeddingTarget { .. })
     }
+
+    pub const fn is_memory_import(&self) -> bool {
+        matches!(self, Self::MemoryImport { .. })
+    }
+
+    pub const fn uses_selected_memory_text(&self) -> bool {
+        self.is_embedding() || self.is_memory_import()
+    }
 }
 
 pub const fn configuration_redirect_policy(kind: ConfigurationOperationKind) -> RedirectPolicy {
     match kind {
-        ConfigurationOperationKind::MemoryEmbedding => RedirectPolicy::Deny,
+        ConfigurationOperationKind::MemoryEmbedding | ConfigurationOperationKind::MemoryImport => {
+            RedirectPolicy::Deny
+        }
         _ => RedirectPolicy::SameOrigin { max_hops: CONFIGURATION_REDIRECT_MAX_HOPS },
     }
 }
@@ -716,6 +745,9 @@ fn validate_purpose(
             ConfigurationOperationKind::MemoryEmbedding,
             ConfigurationRequestPurpose::MemoryEmbedding { .. }
                 | ConfigurationRequestPurpose::MemoryEmbeddingTarget { .. },
+        ) | (
+            ConfigurationOperationKind::MemoryImport,
+            ConfigurationRequestPurpose::MemoryImport { .. },
         ) | (
             ConfigurationOperationKind::ModelAvailabilityTest,
             ConfigurationRequestPurpose::ModelAvailabilityProbe { .. },
@@ -746,6 +778,10 @@ fn validate_purpose(
             ConfigurationRequestPurpose::MemoryEmbeddingTarget { model },
             TransportOperationContext::MemoryEmbeddingTarget { model: selected, .. },
         ) => model == selected,
+        (
+            ConfigurationRequestPurpose::MemoryImport { model_profile_id },
+            TransportOperationContext::MemoryImport { model_profile_id: selected, .. },
+        ) => model_profile_id == selected,
         _ => false,
     };
     if matches_kind && matches_context {

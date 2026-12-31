@@ -44,6 +44,7 @@ fn snapshot() -> ModelExecutionSnapshot {
         model_config_revision: 1,
         runtime_effective_window_tokens: 256_000,
         historical_snapshot_max_tokens: 1_024,
+        compaction_threshold_percent: None,
         request_options: ResolvedModelRequestOptions {
             effective_max_output_tokens: 512,
             temperature: None,
@@ -60,6 +61,8 @@ fn snapshot() -> ModelExecutionSnapshot {
         context_snapshot_id: ContextProjectionSnapshotId::new(),
         prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
         endpoint_fingerprint: ContentHash::blake3(b"chat-endpoint"),
+        upload_limit_bytes_per_minute:
+            aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
         created_at: UtcTimestamp::now(),
     }
 }
@@ -492,14 +495,13 @@ fn retains_bound_protocol_history_and_keeps_changing_state_out_of_prefix() {
     });
     let body = wire_body(&request, &snapshot);
     let stable = body["messages"][0].clone();
-    assert_eq!(
-        body["messages"]
-            .as_array()
-            .expect("compiled protocol array")
-            .last()
-            .expect("current state at request tail")["content"],
-        "<TaskState>TaskState</TaskState>"
-    );
+    let tail = body["messages"]
+        .as_array()
+        .expect("compiled protocol array")
+        .last()
+        .expect("current state at request tail");
+    assert_eq!(tail["role"], "user");
+    assert_eq!(tail["content"], "<TaskState>TaskState</TaskState>");
     assert_eq!(body["messages"][2]["reasoning_content"], "retained reasoning");
     let mut blocks = request.instruction_envelope.ordered_blocks.clone();
     let state = blocks.last_mut().expect("task state");
@@ -510,14 +512,13 @@ fn retains_bound_protocol_history_and_keeps_changing_state_out_of_prefix() {
         CompiledInstructionEnvelope::new(1, blocks, canonical).expect("valid protocol fixture");
     let body = wire_body(&request, &snapshot);
     assert_eq!(body["messages"][0], stable);
-    assert_eq!(
-        body["messages"]
-            .as_array()
-            .expect("compiled protocol array")
-            .last()
-            .expect("current state at request tail")["content"],
-        "<TaskState>new step and revision</TaskState>"
-    );
+    let tail = body["messages"]
+        .as_array()
+        .expect("compiled protocol array")
+        .last()
+        .expect("current state at request tail");
+    assert_eq!(tail["role"], "user");
+    assert_eq!(tail["content"], "<TaskState>new step and revision</TaskState>");
     // Endpoint and model changes cannot leak provider-owned continuation to another domain.
     for change_endpoint in [true, false] {
         let mut other = snapshot.clone();
@@ -649,9 +650,13 @@ fn an_addition_stays_a_separate_user_message_after_the_tool_result() {
         assistant["tool_calls"][0]["extra_content"]["google"]["thought_signature"],
         "thought_exact"
     );
-    let addition =
-        messages.iter().rev().find(|message| message["role"] == "user").expect("user addition");
-    assert_eq!(addition["content"], "Record the path.");
+    assert_eq!(messages[messages.len() - 2]["role"], "user");
+    assert_eq!(messages[messages.len() - 2]["content"], "Record the path.");
+    assert_eq!(messages.last().expect("tail task state")["role"], "user");
+    assert_eq!(
+        messages.last().expect("tail task state")["content"],
+        "<TaskState>TaskState</TaskState>"
+    );
 }
 
 /// A profile's thinking level is `reasoning_effort`; none named sends none.

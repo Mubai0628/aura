@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { BackgroundMotion, DefaultTerminal } from '@aura/contracts/generated';
 import type { NotificationInput } from '../notification-center-store';
 import type { useSecurityControl } from '../security-control-store';
@@ -39,12 +39,19 @@ export function GeneralSettings({
 }) {
   const ui = useUiSettings();
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string>();
-  const ready = ui.snapshot?.revision != null && !saving;
+  const ready = ui.snapshot?.revision != null && !saving && !ui.saving;
   const save = async (change: Partial<typeof ui.settings>) => {
+    if (savingRef.current || ui.saving) return;
+    savingRef.current = true;
     setSaving(true);
-    setError(await ui.save({ ...ui.settings, ...change }));
-    setSaving(false);
+    try {
+      setError(await ui.save({ ...ui.settings, ...change }));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
   return (
     <SettingsPage title="通用">

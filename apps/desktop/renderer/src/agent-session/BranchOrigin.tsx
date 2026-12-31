@@ -29,8 +29,8 @@ export function BranchOrigin({
       <span className="agent-branch-line" aria-hidden="true" />
       <span className="agent-branch-text">
         <ToolIcon name="git-branch" size={13} />
-        从「{origin.source_title.trim() || '新会话'}」第 {origin.turn_number} 轮分支 ·{' '}
-        {when(origin.created_at)}
+        从「{origin.source_title.trim() || '新会话'}」第 {origin.turn_number} 轮
+        {origin.before_user_event_id ? '编辑' : '分支'} · {when(origin.created_at)}
         {onOpenSource ? (
           gone ? (
             <span className="agent-branch-gone">原会话已不存在</span>

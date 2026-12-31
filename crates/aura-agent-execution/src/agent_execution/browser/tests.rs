@@ -12,6 +12,7 @@ fn command(session: SessionId, timeout_ms: u32) -> BrowserHostCommandV1 {
         session_id: session,
         page: None,
         expected_host: None,
+        expected_document_id: None,
         access: BrowserPageAccessV1 { read_only: false, approved_hosts: vec![], file_root: None },
         action: BrowserHostActionV1::Snapshot { max_chars: 12_000 },
         timeout_ms,

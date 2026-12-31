@@ -672,3 +672,213 @@ fn reference_prior_relates_the_new_message_to_the_prior_tasks_own_message() {
             .all(|relation| relation.earlier_user_event_id != Some(f.turn.root_user_event_id))
     );
 }
+
+#[test]
+fn empty_continuation_stop_bounds_output_limit_and_empty_non_end_turn_loops() {
+    use aura_model_domain::{AssistantContentBlock, ReasoningContentBlock};
+    use aura_persistence_v2::agent::history;
+
+    let record_step = |store: &mut V2Store,
+                       f: &support::Fixture,
+                       continuation: AgentContinuation,
+                       stop: NormalizedStopReason,
+                       text: &str| {
+        store
+            .database
+            .unit_of_work(|tx| -> aura_persistence_core::StoreResult<_> {
+                let run = turns::load_run(tx, f.turn.agent_run_id)?;
+                let step = if matches!(continuation, AgentContinuation::Initial { .. }) {
+                    turns::step(tx, f.step.model_step_id)?
+                } else {
+                    lifecycle::prepare_step(tx, run.agent_run_id, continuation, f.at)?
+                };
+                let mut snap = aura_contract_schema::canonical_fixture()
+                    .expect("fixture")
+                    .models
+                    .execution_snapshot
+                    .expect("snapshot");
+                snap.id = ModelExecutionSnapshotId::new();
+                snap.model_step_id = step.model_step_id;
+                snap.prompt_bundle_snapshot_id = run.prompt_bundle_snapshot_id;
+                aura_persistence_v2::model::insert_snapshot(tx, f.turn.session_id, &snap)?;
+                let mut running_step = step.clone();
+                running_step.state = ModelStepState::Running { execution_snapshot_id: snap.id };
+                turns::save_step(tx, &step, &running_step)?;
+                let mut running_run = run.clone();
+                running_run.state =
+                    AgentRunState::ModelRunning { model_step_id: step.model_step_id };
+                running_run.revision = Revision::new(run.revision.value() + 1);
+                turns::save_run(tx, &run, &running_run)?;
+                let mut output = f.template.clone();
+                output.model_step_id = step.model_step_id;
+                output.stop_reason = stop;
+                output.tool_calls.clear();
+                output.assistant_blocks = if text.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![AssistantContentBlock {
+                        block_id: ModelContentBlockId::new(),
+                        text: text.to_owned(),
+                        provider_reference: None,
+                    }]
+                };
+                output.reasoning_blocks = vec![ReasoningContentBlock {
+                    block_id: ModelContentBlockId::new(),
+                    text: "We".to_owned(),
+                    summary: None,
+                    provider_reference: None,
+                }];
+                history::record_output(tx, &output, None, f.at)?;
+                let mut ready_run = running_run.clone();
+                ready_run.state = AgentRunState::PreparingContext;
+                ready_run.next_model_ordinal += 1;
+                ready_run.revision = Revision::new(running_run.revision.value() + 1);
+                turns::save_run(tx, &running_run, &ready_run)?;
+                Ok(step.model_step_id)
+            })
+            .expect("record step")
+    };
+
+    // Case 1: 3 consecutive empty MaxOutputTokens steps halt with agent.output_limit_exhausted.
+    let dir1 = tempfile::tempdir().expect("dir");
+    let mut store1 = V2Store::create(&dir1.path().join("v2")).expect("store");
+    let f1 = support::Fixture::preflight(&mut store1, AgentTaskMode::Normal);
+    let s1 = record_step(
+        &mut store1,
+        &f1,
+        AgentContinuation::Initial { user_event_id: f1.turn.root_user_event_id },
+        NormalizedStopReason::MaxOutputTokens,
+        "",
+    );
+    assert_eq!(
+        guard::empty_continuation_stop(store1.database.connection(), f1.turn.agent_run_id)
+            .expect("check 1"),
+        None
+    );
+    let s2 = record_step(
+        &mut store1,
+        &f1,
+        AgentContinuation::CompletionReminder { previous_model_step_id: s1 },
+        NormalizedStopReason::MaxOutputTokens,
+        "",
+    );
+    assert_eq!(
+        guard::empty_continuation_stop(store1.database.connection(), f1.turn.agent_run_id)
+            .expect("check 2"),
+        None
+    );
+    record_step(
+        &mut store1,
+        &f1,
+        AgentContinuation::CompletionReminder { previous_model_step_id: s2 },
+        NormalizedStopReason::MaxOutputTokens,
+        "",
+    );
+    assert_eq!(
+        guard::empty_continuation_stop(store1.database.connection(), f1.turn.agent_run_id)
+            .expect("check 3"),
+        Some("agent.output_limit_exhausted")
+    );
+
+    // Case 2: 3 consecutive empty Refusal steps halt with agent.protocol_not_completed.
+    let dir2 = tempfile::tempdir().expect("dir");
+    let mut store2 = V2Store::create(&dir2.path().join("v2")).expect("store");
+    let f2 = support::Fixture::preflight(&mut store2, AgentTaskMode::Normal);
+    let r1 = record_step(
+        &mut store2,
+        &f2,
+        AgentContinuation::Initial { user_event_id: f2.turn.root_user_event_id },
+        NormalizedStopReason::Refusal,
+        "",
+    );
+    let r2 = record_step(
+        &mut store2,
+        &f2,
+        AgentContinuation::CompletionReminder { previous_model_step_id: r1 },
+        NormalizedStopReason::Refusal,
+        "",
+    );
+    assert_eq!(
+        guard::empty_continuation_stop(store2.database.connection(), f2.turn.agent_run_id)
+            .expect("check ref 2"),
+        None
+    );
+    record_step(
+        &mut store2,
+        &f2,
+        AgentContinuation::CompletionReminder { previous_model_step_id: r2 },
+        NormalizedStopReason::Refusal,
+        "",
+    );
+    assert_eq!(
+        guard::empty_continuation_stop(store2.database.connection(), f2.turn.agent_run_id)
+            .expect("check ref 3"),
+        Some("agent.protocol_not_completed")
+    );
+
+    // Case 3: A tool call step resets the trailing streak back to None.
+    let dir3 = tempfile::tempdir().expect("dir");
+    let mut store3 = V2Store::create(&dir3.path().join("v2")).expect("store");
+    let f3 = support::Fixture::preflight(&mut store3, AgentTaskMode::Normal);
+    let t1 = record_step(
+        &mut store3,
+        &f3,
+        AgentContinuation::Initial { user_event_id: f3.turn.root_user_event_id },
+        NormalizedStopReason::MaxOutputTokens,
+        "",
+    );
+    let t2 = record_step(
+        &mut store3,
+        &f3,
+        AgentContinuation::CompletionReminder { previous_model_step_id: t1 },
+        NormalizedStopReason::MaxOutputTokens,
+        "",
+    );
+    store3
+        .database
+        .unit_of_work(|tx| -> aura_persistence_core::StoreResult<_> {
+            let run = turns::load_run(tx, f3.turn.agent_run_id)?;
+            let step = lifecycle::prepare_step(
+                tx,
+                run.agent_run_id,
+                AgentContinuation::CompletionReminder { previous_model_step_id: t2 },
+                f3.at,
+            )?;
+            let mut snap = aura_contract_schema::canonical_fixture()
+                .expect("fixture")
+                .models
+                .execution_snapshot
+                .expect("snapshot");
+            snap.id = ModelExecutionSnapshotId::new();
+            snap.model_step_id = step.model_step_id;
+            snap.prompt_bundle_snapshot_id = run.prompt_bundle_snapshot_id;
+            aura_persistence_v2::model::insert_snapshot(tx, f3.turn.session_id, &snap)?;
+            let mut running_step = step.clone();
+            running_step.state = ModelStepState::Running { execution_snapshot_id: snap.id };
+            turns::save_step(tx, &step, &running_step)?;
+            let mut running_run = run.clone();
+            running_run.state = AgentRunState::ModelRunning { model_step_id: step.model_step_id };
+            running_run.revision = Revision::new(run.revision.value() + 1);
+            turns::save_run(tx, &run, &running_run)?;
+            let mut output = f3.template.clone();
+            output.model_step_id = step.model_step_id;
+            output.stop_reason = NormalizedStopReason::ToolCalls;
+            output.assistant_blocks.clear();
+            output.tool_calls = vec![aura_model_domain::NormalizedToolCall {
+                tool_call_id: ToolCallId::new(),
+                provider_call_id: "call_reset".parse().expect("provider ID"),
+                tool_name: "fs.read".into(),
+                position: 0,
+                arguments_json: "{}".into(),
+            }];
+            let batch_id = ToolBatchId::new();
+            history::record_output(tx, &output, Some(batch_id), f3.at)?;
+            Ok(())
+        })
+        .expect("record tool call step");
+    assert_eq!(
+        guard::empty_continuation_stop(store3.database.connection(), f3.turn.agent_run_id)
+            .expect("reset after tool call"),
+        None
+    );
+}

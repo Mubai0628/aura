@@ -136,14 +136,15 @@ impl ReadPlan {
         let mut query = db.prepare(
             "SELECT e.sequence,e.event_id,NULL AS batch,0 AS active FROM events e
              WHERE e.owner=?1 AND e.kind='agent.user_message' AND e.sequence < COALESCE(
-                 (SELECT MIN(n.sequence) FROM turn_tasks t JOIN events n ON n.event_id=json_extract(t.payload,'$.root_user_event_id') WHERE t.session_id=?2 AND t.rowid>(SELECT rowid FROM turn_tasks WHERE id=?4)),9223372036854775807)
+                 (SELECT MIN(n.sequence) FROM turn_tasks t JOIN events n ON n.event_id=json_extract(t.payload,'$.root_user_event_id') WHERE t.session_id=?2 AND NOT EXISTS(SELECT 1 FROM events x WHERE x.owner=t.id AND x.kind='agent.resume_point') AND t.rowid>(SELECT rowid FROM turn_tasks WHERE id=?4)),9223372036854775807)
              UNION ALL
              SELECT e.sequence,e.event_id,json_extract(s.payload,'$.state.tool_batch_id'),s.agent_run_id=?3
              FROM turn_tasks t JOIN model_steps s ON s.agent_run_id=json_extract(t.payload,'$.agent_run_id')
              JOIN events e ON e.event_id=json_extract(s.payload,'$.state.assistant_event_id')
              WHERE t.session_id=?2 AND t.rowid<=(SELECT rowid FROM turn_tasks WHERE id=?4) AND s.state='completed'
                AND (s.agent_run_id=?3 OR NOT EXISTS(
-                   SELECT 1 FROM agent_collaboration_deliveries WHERE target_run_id IN (?3,s.agent_run_id)))
+                   SELECT 1 FROM agent_collaboration_deliveries WHERE target_run_id IN (?3,s.agent_run_id)
+                UNION ALL SELECT 1 FROM events peer WHERE peer.kind='agent.peer_attempt' AND peer.owner IN (?3,s.agent_run_id)))
              ORDER BY 1 DESC"
         )?;
         let mut events = query.query(params![
@@ -226,7 +227,6 @@ impl ReadPlan {
                 plan.compaction_pressure |= plan.adopted.is_some();
             }
         }
-        plan.compaction_pressure |= plan.adopted.is_some() && plan.selected_bytes >= soft_limit;
         plan.remaining_bytes = Some(remaining);
         Ok(plan)
     }

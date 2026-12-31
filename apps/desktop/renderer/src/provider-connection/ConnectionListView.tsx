@@ -9,6 +9,7 @@ import { GroupName } from '../ui/SettingsPage';
 import { Stone } from '../ui/Stone';
 import { changedAt, connectionRoles } from './connection-roles';
 import { credentialStatusLabel } from './credential-status';
+import { ProviderUploadLimitRow } from './ProviderUploadLimitRow';
 import type { ProviderConnection } from './useProviderConnection';
 
 /** A provider's saved connections, and whether sub-agents may use all of its models. */
@@ -109,6 +110,7 @@ export function ConnectionListView({
           onChange={() => void actions.toggleProviderSubagents(provider)}
         />
       ) : null}
+      <ProviderUploadLimitRow key={provider.id} connection={connection} />
     </>
   );
 }

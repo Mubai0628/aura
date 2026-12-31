@@ -1,39 +1,57 @@
 import { describe, expect, it } from 'vitest';
 
-import { AttentionBadge, RED_DOT_SIZE, redDotPixels } from './attention-badge.js';
+import { AttentionBadge, BADGE_SIZE, badgePixels, redDotPixels } from './attention-badge.js';
 
-describe('the red dot on the taskbar button', () => {
-  it('shows while a notified conversation has not been in front, and goes once each has', () => {
-    const applied: string[][] = [];
-    let front: string | undefined;
+describe('the attention badge on the taskbar button', () => {
+  it('tracks notice kinds until looked at or cleared', () => {
+    const applied: Array<{ ids: string[]; kinds: string[] }> = [];
+    const state: { front?: string } = {};
     const badge = new AttentionBadge({
-      apply: (unseen) => applied.push([...unseen]),
-      inFront: (sessionId) => sessionId === front,
+      apply: (unseen, entries) =>
+        applied.push({ ids: [...unseen], kinds: entries.map((e) => e.kind) }),
+      inFront: (sessionId) => sessionId === state.front,
     });
-    badge.add('ses_a');
-    badge.add('ses_b');
-    badge.add('ses_a');
-    expect(applied).toEqual([['ses_a'], ['ses_a', 'ses_b']]);
+    badge.add('ses_a', 'completed');
+    badge.add('ses_b', 'question');
+    badge.add('ses_a', 'completed');
+    badge.add('ses_a', 'approval');
+    expect(applied).toEqual([
+      { ids: ['ses_a'], kinds: ['completed'] },
+      { ids: ['ses_a', 'ses_b'], kinds: ['completed', 'question'] },
+      { ids: ['ses_a', 'ses_b'], kinds: ['approval', 'question'] },
+    ]);
     expect(badge.unseen).toEqual(['ses_a', 'ses_b']);
+    badge.clearMatching((id, kind) => id === 'ses_b' && kind === 'question');
+    expect(badge.entries).toEqual([{ sessionId: 'ses_a', kind: 'approval' }]);
     badge.look();
-    expect(applied, 'nothing in front yet').toHaveLength(2);
-    front = 'ses_a';
+    expect(applied).toHaveLength(4);
+    state.front = 'ses_a';
     badge.look();
-    front = 'ses_b';
-    badge.look();
-    // The sidebar is told each change, down to none.
-    expect(applied.slice(2)).toEqual([['ses_b'], []]);
+    expect(applied.at(-1)).toEqual({ ids: [], kinds: [] });
     expect(badge.count).toBe(0);
   });
 
-  it('is a red disc with a white rim and clear corners', () => {
-    const pixels = redDotPixels();
-    const at = (x: number, y: number) => [
-      ...pixels.subarray((y * RED_DOT_SIZE + x) * 4, (y * RED_DOT_SIZE + x) * 4 + 4),
+  it('draws smooth 32x32 anti-aliased BGRA discs for warning, danger, and completed tones', () => {
+    const px = (buffer: Buffer, x: number, y: number) => [
+      ...buffer.subarray((y * BADGE_SIZE + x) * 4, (y * BADGE_SIZE + x) * 4 + 4),
     ];
-    expect(pixels.length).toBe(RED_DOT_SIZE * RED_DOT_SIZE * 4);
-    expect(at(8, 8)).toEqual([0x4d, 0x48, 0xe5, 0xff]);
-    expect(at(0, 0)).toEqual([0, 0, 0, 0]);
-    expect(at(14, 8), 'the rim').toEqual([0xff, 0xff, 0xff, 0xff]);
+    for (const tone of ['warning', 'danger', 'completed'] as const) {
+      const pixels = badgePixels(tone);
+      expect(pixels.length).toBe(BADGE_SIZE * BADGE_SIZE * 4);
+      expect(px(pixels, 0, 0), `${tone} corner is clear`).toEqual([0, 0, 0, 0]);
+      const center = px(pixels, 16, 16);
+      expect(center[3], `${tone} center is opaque`).toBe(0xff);
+      const rim = px(pixels, 26, 16);
+      expect(rim[0], `${tone} white rim B`).toBeGreaterThan(240);
+      expect(rim[1], `${tone} white rim G`).toBeGreaterThan(240);
+      expect(rim[2], `${tone} white rim R`).toBeGreaterThan(240);
+    }
+    const warning = px(badgePixels('warning'), 16, 16);
+    const danger = px(badgePixels('danger'), 16, 16);
+    const completed = px(badgePixels('completed'), 16, 16);
+    expect(warning[2], 'amber is warm red-shifted').toBeGreaterThan(warning[0]!);
+    expect(danger[2], 'danger is red-dominant').toBeGreaterThan(danger[1]!);
+    expect(completed[0], 'completed slate-teal is blue-dominant').toBeGreaterThan(completed[2]!);
+    expect(redDotPixels().equals(badgePixels('danger'))).toBe(true);
   });
 });

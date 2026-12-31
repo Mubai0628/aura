@@ -54,3 +54,25 @@ fn the_protect_env_example_blocks_env_writes_and_lets_others_through() {
     assert_eq!(records.len(), 2);
     assert!(records.iter().all(|r| r.failure.is_none()), "{records:?}");
 }
+
+#[test]
+fn a_symlinked_hook_root_is_ignored_by_registry_candidates() {
+    let f = Fixture::new();
+    let real = f.root.path().join("hooks").join("real");
+    copy_example(&real);
+    let link = f.root.path().join("hooks").join("link");
+    junction::create(&real, &link).expect("junction");
+    let registry = aura_config::HookRegistry {
+        revision: 1,
+        entries: vec![aura_config::HookRegistration {
+            path: link.display().to_string(),
+            enabled: true,
+            trusted_fingerprint: Some("unused".into()),
+        }],
+        issue: None,
+    };
+    assert!(
+        crate::hooks::registry::candidates(&registry, HookEvent::ToolBeforeCall, Some("fs.write"))
+            .is_empty()
+    );
+}

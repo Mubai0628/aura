@@ -180,6 +180,20 @@ pub struct ModelTransport<N, S> {
     pub(crate) sse_limits: SseLimits,
 }
 
+#[derive(Clone, Debug)]
+pub enum TransportRetryEvent {
+    Waiting {
+        next_attempt: u32,
+        max_attempts: u32,
+        delay: std::time::Duration,
+        failure: Box<NormalizedModelFailure>,
+    },
+    Connecting {
+        attempt: u32,
+        max_attempts: u32,
+    },
+}
+
 pub struct ModelTransportExecution<'a> {
     pub snapshot: &'a ModelExecutionSnapshot,
     pub endpoint_timeouts: &'a aura_model_domain::ModelEndpointTimeouts,
@@ -190,6 +204,7 @@ pub struct ModelTransportExecution<'a> {
     pub initial_compatibility_overrides: BTreeSet<String>,
     pub cancellation: &'a ModelCancellationToken,
     pub events: &'a TransportEventChannel,
+    pub retry_observer: Option<&'a (dyn Fn(TransportRetryEvent) + Send + Sync)>,
 }
 
 pub(crate) enum AttemptTerminal {
@@ -261,6 +276,7 @@ where
             initial_compatibility_overrides,
             cancellation,
             events,
+            retry_observer,
         } = execution;
         if adapter.api_format() != snapshot.api_format || gate.endpoint_id() != snapshot.endpoint_id
         {
@@ -357,6 +373,14 @@ where
                 .await?;
             // Evidence belongs to the attempt that produced it: a transparent
             // retry starts from an empty record rather than inheriting one.
+            if attempt_number > 1
+                && let Some(observer) = retry_observer
+            {
+                observer(TransportRetryEvent::Connecting {
+                    attempt: attempt_number,
+                    max_attempts: self.retry_policy.max_attempts(),
+                });
+            }
             let mut attempt_diagnostic = None;
             let result = self
                 .run_attempt(AttemptExecution {
@@ -366,6 +390,7 @@ where
                     adapter,
                     attempt_id,
                     client_request_id,
+                    fresh_connection: attempt_number > 1,
                     cancellation,
                     events,
                     attempt: &mut attempt,
@@ -453,6 +478,23 @@ where
                             });
                         }
                         RetryDecision::RetryAfter(delay) => {
+                            if let Some(observer) = retry_observer {
+                                observer(TransportRetryEvent::Waiting {
+                                    next_attempt: attempt_number + 1,
+                                    max_attempts: self.retry_policy.max_attempts(),
+                                    delay,
+                                    failure: Box::new(persisted.failure.clone()),
+                                });
+                            }
+                            if delay > std::time::Duration::from_secs(3) {
+                                eprintln!(
+                                    "model.transport.rate_limit_wait: provider={} attempt={} code={} delay_ms={}",
+                                    snapshot.provider_id,
+                                    attempt_number,
+                                    persisted.failure.code,
+                                    delay.as_millis()
+                                );
+                            }
                             if let Err(ModelTransportError::Cancelled) =
                                 wait_retry_delay(delay, cancellation).await
                             {

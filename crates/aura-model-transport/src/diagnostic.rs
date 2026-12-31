@@ -213,6 +213,7 @@ mod tests {
             model_config_revision: 1,
             runtime_effective_window_tokens: 256_000,
             historical_snapshot_max_tokens: 1_024,
+            compaction_threshold_percent: None,
             request_options: ResolvedModelRequestOptions {
                 effective_max_output_tokens: 512,
                 temperature: None,
@@ -229,6 +230,8 @@ mod tests {
             context_snapshot_id: ContextProjectionSnapshotId::new(),
             prompt_bundle_snapshot_id: PromptBundleSnapshotId::new(),
             endpoint_fingerprint: ContentHash::blake3(b"endpoint"),
+            upload_limit_bytes_per_minute:
+                aura_model_domain::default_provider_upload_limit_bytes_per_minute(),
             created_at: UtcTimestamp::now(),
         }
     }

@@ -10,7 +10,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
     ModelProjectionDraft, PersistenceCoordinator, PersistenceError, PersistentEventDraft,
-    coordinator::insert_event, model_projection::insert_model_projections,
+    coordinator::insert_event,
+    model_projection::insert_model_projections,
+    mutation_journal_header::{
+        MutationJournalHeader, adopt_lease_in_tx, assert_current_mutation_lease_header,
+        execute_state_update, load_mutation_journal_header, parse_journal_header, transition_in_tx,
+    },
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -130,6 +135,14 @@ impl MutationJournalRecoveryRegistry {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MetadataHeaderCommit {
+    pub header: MutationJournalHeader,
+    pub event_row_ids: Vec<i64>,
+    pub projection_changes: Vec<ProjectionChange>,
+    pub projection_outbox_ids: Vec<i64>,
+}
+
 impl PersistenceCoordinator {
     pub fn prepare_mutation_journal(
         &self,
@@ -191,13 +204,13 @@ impl PersistenceCoordinator {
         })
     }
 
-    pub fn adopt_mutation_journal_lease(
+    pub(crate) fn adopt_mutation_journal_lease_header(
         &self,
         journal_id: MutationJournalId,
         expected_journal_kind: &'static str,
         resource_kind: &'static str,
         resource_id: String,
-    ) -> Result<MutationJournalRecord, PersistenceError> {
+    ) -> Result<MutationJournalHeader, PersistenceError> {
         if expected_journal_kind.trim().is_empty()
             || resource_kind.trim().is_empty()
             || resource_id.trim().is_empty()
@@ -209,74 +222,66 @@ impl PersistenceCoordinator {
         let runtime_instance_id = self.runtime_instance_id();
         self.dispatch(move |connection| {
             let transaction = connection.transaction()?;
-            let journal = load_mutation_journal(&transaction, journal_id)?
-                .ok_or(PersistenceError::MutationJournalNotFound)?;
-            if journal.journal_kind != expected_journal_kind {
-                return Err(PersistenceError::MutationJournalKindConflict);
-            }
-            let existing = transaction
-                .query_row(
-                    "SELECT journal_id, runtime_instance_id, lease_epoch
-                     FROM mutation_leases
-                     WHERE resource_kind=?1 AND resource_id=?2",
-                    params![resource_kind, resource_id],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, i64>(2)?,
-                        ))
-                    },
-                )
-                .optional()?;
-            if let Some((leased_journal, leased_runtime, leased_epoch)) = existing {
-                if leased_journal == journal_id.to_string()
-                    && leased_runtime == runtime_instance_id.to_string()
-                    && from_sql_epoch(leased_epoch)? == journal.lease_epoch
-                {
-                    transaction.commit()?;
-                    return Ok(journal);
-                }
-                return Err(PersistenceError::MutationLeaseConflict);
-            }
-
-            let lease_epoch = next_lease_epoch(&transaction)?;
-            let now = UtcTimestamp::now();
-            let changed = transaction.execute(
-                "UPDATE mutation_journals
-                 SET owner_runtime_instance_id=?1, lease_epoch=?2, updated_at=?3
-                 WHERE journal_id=?4 AND journal_kind=?5 AND state NOT IN (
-                    'completed', 'aborted', 'reconciliation_required'
-                 )",
-                params![
-                    runtime_instance_id.to_string(),
-                    to_sql_epoch(lease_epoch)?,
-                    now.to_string(),
-                    journal_id.to_string(),
-                    expected_journal_kind,
-                ],
+            let header = adopt_lease_in_tx(
+                &transaction,
+                journal_id,
+                expected_journal_kind,
+                resource_kind,
+                &resource_id,
+                runtime_instance_id,
             )?;
-            if changed != 1 {
-                return Err(PersistenceError::MutationJournalStateConflict);
-            }
-            transaction.execute(
-                "INSERT INTO mutation_leases(
-                    resource_kind, resource_id, journal_id, runtime_instance_id,
-                    lease_epoch, acquired_at, heartbeat_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-                params![
-                    resource_kind,
-                    resource_id,
-                    journal_id.to_string(),
-                    runtime_instance_id.to_string(),
-                    to_sql_epoch(lease_epoch)?,
-                    now.to_string(),
-                ],
-            )?;
-            let adopted = load_mutation_journal(&transaction, journal_id)?
-                .ok_or(PersistenceError::MutationJournalNotFound)?;
             transaction.commit()?;
-            Ok(adopted)
+            Ok(header)
+        })
+    }
+
+    pub fn adopt_mutation_journal_lease(
+        &self,
+        journal_id: MutationJournalId,
+        expected_journal_kind: &'static str,
+        resource_kind: &'static str,
+        resource_id: String,
+    ) -> Result<MutationJournalRecord, PersistenceError> {
+        let header = self.adopt_mutation_journal_lease_header(
+            journal_id,
+            expected_journal_kind,
+            resource_kind,
+            resource_id,
+        )?;
+        self.with_reader(|connection| {
+            load_mutation_journal(connection, header.journal_id)?
+                .ok_or(PersistenceError::MutationJournalNotFound)
+        })
+    }
+
+    pub(crate) fn transition_mutation_journal_header(
+        &self,
+        journal_id: MutationJournalId,
+        expected_journal_kind: &str,
+        expected_state: &str,
+        next_state: &str,
+        error_code: Option<ErrorCode>,
+        compacted_payload_json: Option<String>,
+    ) -> Result<MutationJournalHeader, PersistenceError> {
+        validate_transition_labels(expected_journal_kind, expected_state, next_state)?;
+        let expected_journal_kind = expected_journal_kind.to_owned();
+        let expected_state = expected_state.to_owned();
+        let next_state = next_state.to_owned();
+        let runtime_instance_id = self.runtime_instance_id();
+        self.dispatch(move |connection| {
+            let transaction = connection.transaction()?;
+            let header = transition_in_tx(
+                &transaction,
+                journal_id,
+                &expected_journal_kind,
+                &expected_state,
+                &next_state,
+                error_code,
+                compacted_payload_json.as_deref(),
+                runtime_instance_id,
+            )?;
+            transaction.commit()?;
+            Ok(header)
         })
     }
 
@@ -288,43 +293,17 @@ impl PersistenceCoordinator {
         next_state: &str,
         error_code: Option<ErrorCode>,
     ) -> Result<MutationJournalRecord, PersistenceError> {
-        validate_transition_labels(expected_journal_kind, expected_state, next_state)?;
-        let expected_journal_kind = expected_journal_kind.to_owned();
-        let expected_state = expected_state.to_owned();
-        let next_state = next_state.to_owned();
-        let runtime_instance_id = self.runtime_instance_id();
-        self.dispatch(move |connection| {
-            let transaction = connection.transaction()?;
-            let journal = load_mutation_journal(&transaction, journal_id)?
-                .ok_or(PersistenceError::MutationJournalNotFound)?;
-            assert_current_mutation_lease(&transaction, &journal, runtime_instance_id)?;
-            let now = UtcTimestamp::now();
-            let changed = transaction.execute(
-                "UPDATE mutation_journals
-                 SET state=?1, error_code=?2, updated_at=?3
-                 WHERE journal_id=?4 AND journal_kind=?5 AND state=?6
-                   AND owner_runtime_instance_id=?7 AND lease_epoch=?8",
-                params![
-                    next_state,
-                    error_code.as_ref().map(ToString::to_string),
-                    now.to_string(),
-                    journal_id.to_string(),
-                    expected_journal_kind,
-                    expected_state,
-                    runtime_instance_id.to_string(),
-                    to_sql_epoch(journal.lease_epoch)?,
-                ],
-            )?;
-            if changed != 1 {
-                return Err(PersistenceError::MutationJournalStateConflict);
-            }
-            if is_terminal_mutation_state(&next_state) {
-                release_mutation_lease(&transaction, journal_id, runtime_instance_id)?;
-            }
-            let updated = load_mutation_journal(&transaction, journal_id)?
-                .ok_or(PersistenceError::MutationJournalNotFound)?;
-            transaction.commit()?;
-            Ok(updated)
+        let header = self.transition_mutation_journal_header(
+            journal_id,
+            expected_journal_kind,
+            expected_state,
+            next_state,
+            error_code,
+            None,
+        )?;
+        self.with_reader(|connection| {
+            load_mutation_journal(connection, header.journal_id)?
+                .ok_or(PersistenceError::MutationJournalNotFound)
         })
     }
 
@@ -350,14 +329,15 @@ impl PersistenceCoordinator {
         )
     }
 
-    pub(crate) fn commit_mutation_journal_metadata_with<F>(
+    pub(crate) fn commit_mutation_journal_metadata_header_with<F>(
         &self,
         journal_id: MutationJournalId,
         transition: MutationJournalMetadataTransition<'_>,
         events: Vec<PersistentEventDraft>,
         projection_drafts: Vec<ModelProjectionDraft>,
+        compacted_payload_json: Option<String>,
         metadata_mutation: F,
-    ) -> Result<MutationJournalMetadataCommit, PersistenceError>
+    ) -> Result<MetadataHeaderCommit, PersistenceError>
     where
         F: FnOnce(
                 &rusqlite::Transaction<'_>,
@@ -376,23 +356,21 @@ impl PersistenceCoordinator {
         let runtime_instance_id = self.runtime_instance_id();
         self.dispatch(move |connection| {
             let transaction = connection.transaction()?;
-            let journal = load_mutation_journal(&transaction, journal_id)?
+            let mut header = load_mutation_journal_header(&transaction, journal_id)?
                 .ok_or(PersistenceError::MutationJournalNotFound)?;
-            assert_current_mutation_lease(&transaction, &journal, runtime_instance_id)?;
-            let changed = transaction.execute(
-                "UPDATE mutation_journals
-                 SET state=?1, error_code=NULL, updated_at=?2
-                 WHERE journal_id=?3 AND journal_kind=?4 AND state=?5
-                   AND owner_runtime_instance_id=?6 AND lease_epoch=?7",
-                params![
-                    next_state,
-                    UtcTimestamp::now().to_string(),
-                    journal_id.to_string(),
-                    expected_journal_kind,
-                    expected_state,
-                    runtime_instance_id.to_string(),
-                    to_sql_epoch(journal.lease_epoch)?,
-                ],
+            assert_current_mutation_lease_header(&transaction, &header, runtime_instance_id)?;
+            let now = UtcTimestamp::now();
+            let changed = execute_state_update(
+                &transaction,
+                journal_id,
+                &expected_journal_kind,
+                &expected_state,
+                &next_state,
+                None,
+                compacted_payload_json.as_deref(),
+                now,
+                runtime_instance_id,
+                header.lease_epoch,
             )?;
             if changed != 1 {
                 return Err(PersistenceError::MutationJournalStateConflict);
@@ -410,15 +388,51 @@ impl PersistenceCoordinator {
             if is_terminal_mutation_state(&next_state) {
                 release_mutation_lease(&transaction, journal_id, runtime_instance_id)?;
             }
-            let updated = load_mutation_journal(&transaction, journal_id)?
-                .ok_or(PersistenceError::MutationJournalNotFound)?;
+            header.state = next_state;
+            header.error_code = None;
+            header.updated_at = now;
             transaction.commit()?;
-            Ok(MutationJournalMetadataCommit {
-                journal: updated,
+            Ok(MetadataHeaderCommit {
+                header,
                 event_row_ids,
                 projection_changes,
                 projection_outbox_ids,
             })
+        })
+    }
+
+    pub(crate) fn commit_mutation_journal_metadata_with<F>(
+        &self,
+        journal_id: MutationJournalId,
+        transition: MutationJournalMetadataTransition<'_>,
+        events: Vec<PersistentEventDraft>,
+        projection_drafts: Vec<ModelProjectionDraft>,
+        metadata_mutation: F,
+    ) -> Result<MutationJournalMetadataCommit, PersistenceError>
+    where
+        F: FnOnce(
+                &rusqlite::Transaction<'_>,
+            ) -> Result<(Vec<ProjectionChange>, Vec<i64>), PersistenceError>
+            + Send
+            + 'static,
+    {
+        let commit = self.commit_mutation_journal_metadata_header_with(
+            journal_id,
+            transition,
+            events,
+            projection_drafts,
+            None,
+            metadata_mutation,
+        )?;
+        let journal = self.with_reader(|connection| {
+            load_mutation_journal(connection, commit.header.journal_id)?
+                .ok_or(PersistenceError::MutationJournalNotFound)
+        })?;
+        Ok(MutationJournalMetadataCommit {
+            journal,
+            event_row_ids: commit.event_row_ids,
+            projection_changes: commit.projection_changes,
+            projection_outbox_ids: commit.projection_outbox_ids,
         })
     }
 }
@@ -438,31 +452,6 @@ fn validate_transition_labels(
                 "mutation {label} must not be blank"
             )));
         }
-    }
-    Ok(())
-}
-
-pub(crate) fn assert_current_mutation_lease(
-    connection: &Connection,
-    journal: &MutationJournalRecord,
-    runtime_instance_id: RuntimeInstanceId,
-) -> Result<(), PersistenceError> {
-    let lease = connection
-        .query_row(
-            "SELECT runtime_instance_id, lease_epoch
-             FROM mutation_leases WHERE journal_id=?1",
-            [journal.journal_id.to_string()],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-        )
-        .optional()?;
-    let Some((leased_runtime, leased_epoch)) = lease else {
-        return Err(PersistenceError::MutationLeaseConflict);
-    };
-    if journal.owner_runtime_instance_id != runtime_instance_id
-        || leased_runtime != runtime_instance_id.to_string()
-        || from_sql_epoch(leased_epoch)? != journal.lease_epoch
-    {
-        return Err(PersistenceError::MutationLeaseConflict);
     }
     Ok(())
 }
@@ -506,7 +495,7 @@ pub(crate) fn release_mutation_lease(
     Ok(())
 }
 
-fn is_terminal_mutation_state(state: &str) -> bool {
+pub(crate) fn is_terminal_mutation_state(state: &str) -> bool {
     matches!(state, "completed" | "aborted" | "reconciliation_required")
 }
 
@@ -521,11 +510,12 @@ pub(crate) fn clear_stale_mutation_leases(
     Ok(removed)
 }
 
-pub(crate) fn insert_prepared_mutation_journal(
+pub(crate) fn insert_prepared_mutation_journal_encoded(
     connection: &Connection,
     runtime_instance_id: RuntimeInstanceId,
     input: &PrepareMutationJournal,
-) -> Result<MutationJournalRecord, PersistenceError> {
+    payload_json: &str,
+) -> Result<MutationJournalHeader, PersistenceError> {
     input.validate()?;
     // One journal leases a resource at a time. Another journal still holding it is a conflict
     // the caller can wait out, not a storage failure.
@@ -552,7 +542,7 @@ pub(crate) fn insert_prepared_mutation_journal(
             input.journal_kind,
             input.idempotency_key,
             input.initial_state,
-            serde_json::to_string(&input.payload)?,
+            payload_json,
             runtime_instance_id.to_string(),
             to_sql_epoch(lease_epoch)?,
             now.to_string(),
@@ -572,8 +562,32 @@ pub(crate) fn insert_prepared_mutation_journal(
             now.to_string(),
         ],
     )?;
-    load_mutation_journal(connection, input.journal_id)?
-        .ok_or(PersistenceError::MutationJournalNotFound)
+    Ok(MutationJournalHeader {
+        journal_id: input.journal_id,
+        journal_kind: input.journal_kind.clone(),
+        idempotency_key: input.idempotency_key.clone(),
+        state: input.initial_state.clone(),
+        owner_runtime_instance_id: runtime_instance_id,
+        lease_epoch,
+        error_code: None,
+        created_at: now,
+        updated_at: now,
+    })
+}
+
+pub(crate) fn insert_prepared_mutation_journal(
+    connection: &Connection,
+    runtime_instance_id: RuntimeInstanceId,
+    input: &PrepareMutationJournal,
+) -> Result<MutationJournalRecord, PersistenceError> {
+    let payload_json = serde_json::to_string(&input.payload)?;
+    let header = insert_prepared_mutation_journal_encoded(
+        connection,
+        runtime_instance_id,
+        input,
+        &payload_json,
+    )?;
+    Ok(header.into_record(input.payload.clone()))
 }
 
 pub(crate) fn load_mutation_journal(
@@ -603,53 +617,15 @@ pub(crate) fn load_mutation_journal(
             },
         )
         .optional()?;
-    raw.map(
-        |(
-            journal_id,
-            journal_kind,
-            idempotency_key,
-            state,
-            payload_json,
-            owner_runtime_instance_id,
-            lease_epoch,
-            error_code,
-            created_at,
-            updated_at,
-        )| {
-            Ok(MutationJournalRecord {
-                journal_id: MutationJournalId::from_str(&journal_id)?,
-                journal_kind,
-                idempotency_key,
-                state,
-                payload: serde_json::from_str(&payload_json)?,
-                owner_runtime_instance_id: RuntimeInstanceId::from_str(&owner_runtime_instance_id)?,
-                lease_epoch: from_sql_epoch(lease_epoch)?,
-                error_code: error_code
-                    .map(|value| {
-                        ErrorCode::from_str(&value).map_err(|_| {
-                            PersistenceError::InvalidRequest(
-                                "persisted mutation journal error code is invalid".to_owned(),
-                            )
-                        })
-                    })
-                    .transpose()?,
-                created_at: UtcTimestamp::from_str(&created_at).map_err(|_| {
-                    PersistenceError::InvalidRequest(
-                        "persisted mutation journal created_at is invalid".to_owned(),
-                    )
-                })?,
-                updated_at: UtcTimestamp::from_str(&updated_at).map_err(|_| {
-                    PersistenceError::InvalidRequest(
-                        "persisted mutation journal updated_at is invalid".to_owned(),
-                    )
-                })?,
-            })
-        },
-    )
+    raw.map(|(jid, kind, idem, state, payload_json, owner, epoch, err, created, updated)| {
+        let header =
+            parse_journal_header(jid, kind, idem, state, owner, epoch, err, created, updated)?;
+        Ok(header.into_record(serde_json::from_str(&payload_json)?))
+    })
     .transpose()
 }
 
-fn next_lease_epoch(connection: &Connection) -> Result<u64, PersistenceError> {
+pub(crate) fn next_lease_epoch(connection: &Connection) -> Result<u64, PersistenceError> {
     let current = connection.query_row(
         "SELECT COALESCE(MAX(lease_epoch), 0) FROM mutation_journals",
         [],
@@ -661,7 +637,7 @@ fn next_lease_epoch(connection: &Connection) -> Result<u64, PersistenceError> {
         .ok_or_else(|| PersistenceError::InvalidRequest("mutation lease epoch overflow".to_owned()))
 }
 
-fn to_sql_epoch(value: u64) -> Result<i64, PersistenceError> {
+pub(crate) fn to_sql_epoch(value: u64) -> Result<i64, PersistenceError> {
     if value == 0 {
         return Err(PersistenceError::InvalidRequest(
             "mutation lease epoch must be positive".to_owned(),
@@ -672,7 +648,7 @@ fn to_sql_epoch(value: u64) -> Result<i64, PersistenceError> {
     })
 }
 
-fn from_sql_epoch(value: i64) -> Result<u64, PersistenceError> {
+pub(crate) fn from_sql_epoch(value: i64) -> Result<u64, PersistenceError> {
     let value = from_sql_epoch_allow_zero(value)?;
     if value == 0 {
         return Err(PersistenceError::InvalidRequest(

@@ -5,6 +5,7 @@ use serde_json::json;
 use std::{collections::BTreeMap, fs, sync::Arc};
 
 mod credential_withholding;
+mod field_search;
 mod field_values;
 mod forgetting;
 mod titles;
@@ -66,6 +67,32 @@ impl TestMemory {
 
     fn read(&self, number: &str) -> Value {
         self.tool("memory.read", json!({"target":{"reference":number}}))
+    }
+
+    // The watcher can start another batch after settle(). Only repeat a read that
+    // explicitly observed a busy view. A ready view with no neighbors is a real result.
+    fn augmented(
+        &self,
+        vault: &Arc<Vault>,
+        query: &str,
+        seeds: &[crate::recall::RecallHit],
+    ) -> Vec<crate::recall::RecallHit> {
+        for _ in 0..160 {
+            let mut hits = seeds.to_vec();
+            let (_, _, stages) = crate::search_probe::measure(|| {
+                self.memory.augment_native_recall(
+                    self.workspace.workspace_id,
+                    std::slice::from_ref(vault),
+                    query,
+                    &mut hits,
+                )
+            });
+            if !stages.iter().any(|(stage, _)| *stage == "view_busy") {
+                return hits;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("fixture Vault stayed busy during association lookup")
     }
 
     fn settle(&self) -> crate::canvas::CanvasView {
@@ -165,7 +192,11 @@ fn recall_and_explicit_reads_share_daily_usage_while_search_does_not_count() {
         "n1"
     );
     let vault = f.memory.global_vault().expect("global");
-    let search = f.tool("memory.search", json!({"scope":"global","query":"arc_wait.rs"}));
+    let search = f.tool(
+        "memory.search",
+        json!({"scope":"global","queries":[{"fields":["body"],"query":"arc_wait.rs"}]}),
+    )["results"][0]
+        .clone();
     assert_eq!(search["hits"][0]["reference"], "n1");
     let id = search["hits"][0]["metadata"]["id"].as_str().expect("fixture identity");
     let receipts =
@@ -213,7 +244,9 @@ fn related_search_respects_switch_both_caps_and_hidden_pairs() {
         }
     }
     let graph = f.settle();
-    let search = || f.tool("memory.search", json!({"scope":"global","query":"Auditsearchkey"}));
+    let search = || {
+        f.tool("memory.search", json!({"scope":"global","queries":[{"fields":["body"],"query":"Auditsearchkey", "include_related": true}]}))["results"][0].clone()
+    };
     let result = search();
     let hits = result["hits"].as_array().expect("seeds");
     assert_eq!(hits.len(), 4);
@@ -317,13 +350,10 @@ fn weighted_order_tracks_archive_restore_and_a_current_changed_statement() {
         for hit in &mut hits {
             hit.note.score = if hit.note.path == "left.md" { 1.0 } else { 0.995 };
         }
-        f.memory.augment_native_recall(
-            f.workspace.workspace_id,
-            std::slice::from_ref(&vault),
-            query,
-            &mut hits,
-        );
-        hits.into_iter().map(|hit| (hit.note.path, hit.note.score)).collect::<Vec<_>>()
+        f.augmented(&vault, query, &hits)
+            .into_iter()
+            .map(|hit| (hit.note.path, hit.note.score))
+            .collect::<Vec<_>>()
     };
     let baseline = ranked();
     assert_eq!(baseline[0].0, "left.md");
@@ -399,16 +429,7 @@ fn automatic_one_hop_keeps_the_seed_and_requires_visible_query_relevant_neighbor
     )
     .hits;
     assert_eq!(hits.len(), 1);
-    let augment = |query| {
-        let mut rows = hits.clone();
-        f.memory.augment_native_recall(
-            f.workspace.workspace_id,
-            std::slice::from_ref(&vault),
-            query,
-            &mut rows,
-        );
-        rows
-    };
+    let augment = |query| f.augmented(&vault, query, &hits);
     assert_eq!(augment(anchor).len(), 1);
     f.setting(|s| s.associated_recall = true);
     let augmented = augment(anchor);
@@ -469,12 +490,20 @@ fn search_by_tag_returns_verified_notes_with_conversation_numbers() {
             &WriteActor::default(),
         )
         .expect("tagged fixture");
-    let hits = f.tool("memory.search", json!({"scope":"global","query":"tag:iris-routed"}));
+    let hits = f.tool(
+        "memory.search",
+        json!({"scope":"global","queries":[{"fields":["tag"],"query":"iris-routed"}]}),
+    )["results"][0]
+        .clone();
     assert_eq!(hits["hits"].as_array().expect("tag matches").len(), 1);
     assert_eq!(hits["hits"][0]["path"], path.as_str());
     assert_eq!(hits["hits"][0]["reference"], "n1");
     assert_eq!(f.read("n1")["path"], path.as_str());
-    let other = f.tool("memory.search", json!({"scope":"global","query":"tag:unlisted"}));
+    let other = f.tool(
+        "memory.search",
+        json!({"scope":"global","queries":[{"fields":["tag"],"query":"unlisted"}]}),
+    )["results"][0]
+        .clone();
     assert_eq!(other["hits"], json!([]));
 }
 

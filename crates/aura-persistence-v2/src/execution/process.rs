@@ -8,19 +8,37 @@ pub fn running_shells(
     session: SessionId,
     live: &[SecurityOperationId],
 ) -> StoreResult<Vec<ManagedProcessViewV1>> {
-    let mut statement = db.prepare("SELECT c.id,o.id FROM tool_calls c JOIN operations o ON o.id=c.operation_id WHERE json_extract(o.payload,'$.content.identity.session_id')=?1 AND json_extract(o.payload,'$.content.action_kind') IN ('shell.cmd','shell.powershell') ORDER BY c.rowid")?;
-    let ids = statement
-        .query_map([session.to_string()], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut result = Vec::new();
-    for (id, operation) in ids {
-        let operation =
-            operation.parse().map_err(|_| aura_persistence_core::PersistenceCoreError::Conflict)?;
-        if !live.contains(&operation) {
+    if live.is_empty() {
+        return Ok(Vec::new());
+    }
+    use rusqlite::{OptionalExtension, params};
+    let session_text = session.to_string();
+    let mut statement = db.prepare(
+        "SELECT c.id, o.id, c.rowid FROM operations o \
+         JOIN tool_calls c ON c.operation_id=o.id \
+         WHERE o.id=?1 \
+           AND json_extract(o.payload,'$.content.identity.session_id')=?2 \
+           AND json_extract(o.payload,'$.content.action_kind') IN ('shell.cmd','shell.powershell')",
+    )?;
+    let mut seen = std::collections::HashSet::new();
+    let mut ids = Vec::new();
+    for operation in live {
+        if !seen.insert(*operation) {
             continue;
         }
+        if let Some(row) = statement
+            .query_row(params![operation.to_string(), &session_text], |row| {
+                Ok((row.get::<_, i64>(2)?, row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .optional()?
+        {
+            ids.push(row);
+        }
+    }
+    drop(statement);
+    ids.sort_by_key(|(rowid, _, _)| *rowid);
+    let mut result = Vec::new();
+    for (_, id, _) in ids {
         let call = id.parse().map_err(|_| aura_persistence_core::PersistenceCoreError::Conflict)?;
         let view = super::shell::query(
             db,

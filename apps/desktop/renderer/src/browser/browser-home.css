@@ -9,7 +9,8 @@
   justify-content: center;
   gap: 18px;
   padding: 24px 20px 40px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   background:
     radial-gradient(120% 80% at 50% 0%, var(--surface) 0%, transparent 70%), var(--canvas);
   animation: browser-home-in var(--dur-slow) var(--ease-out) both;

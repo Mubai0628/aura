@@ -113,6 +113,16 @@ test('a secure input refused because its prompt had gone says nothing was typed'
   expect(toolCallStateLabel(gone.summary)).toBe('提示已不在，未输入');
 });
 
+test.each([
+  ['fs.checkpoint_full', '回退空间已满，未写入。请检查设置 → 存储'],
+  ['fs.checkpoint_unavailable', '无法保存回退记录，未写入'],
+])('explains a protected write stopped by %s', (code, message) => {
+  const refused = entry('fs.write', 'finalized', 'operation_rejected');
+  Object.assign(refused.summary, { error_code: code, error_class: 'unavailable' });
+  expect(stateOf(refused).text).toBe(message);
+  expect(toolCallStateLabel(refused.summary)).toBe(message);
+});
+
 // A sub-agent call refused for its own input, such as a name over 40 characters, read
 // "工具暂不可用"; it is a request the model can correct.
 test('a sub-agent call refused for its own input reads as an invalid request', () => {
@@ -153,6 +163,15 @@ test('a call the user refused, a mode change voided or a Hook stopped says which
     });
     expect(stateOf(call).text).toBe(text);
   }
+});
+
+test('an equivalent continuation action reports its prior effect instead of blaming the target', () => {
+  const call = entry('peers.dispatch', 'finalized', 'not_executed');
+  Object.assign(call.summary, {
+    outcome: { type: 'not_executed', reason: 'resource_claim_resolution_failed' },
+    error_code: 'tool.resource.prior_effect',
+  });
+  expect(stateOf(call).text).toBe('已拦截重复操作，请核对原结果');
 });
 
 // Several not-run reasons read only "未执行", and the shared label showed the raw reason.

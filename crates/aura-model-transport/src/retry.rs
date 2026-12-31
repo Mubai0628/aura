@@ -51,6 +51,11 @@ impl TransportRetryPolicy {
     }
 
     #[must_use]
+    pub const fn max_attempts(&self) -> u32 {
+        self.max_attempts
+    }
+
+    #[must_use]
     pub const fn jitter_limit(&self) -> Duration {
         self.base_backoff
     }

@@ -45,6 +45,40 @@ impl AgentExecution {
     ) -> Result<(), BackendError> {
         let content = &operation.content;
         if !action(&content.action_kind) {
+            if matches!(
+                content.action_kind.as_str(),
+                "browser.click"
+                    | "browser.type"
+                    | "browser.press"
+                    | "browser.hover"
+                    | "browser.scroll"
+                    | "browser.select"
+                    | "browser.navigate"
+            ) {
+                let expected = content
+                    .action
+                    .get("expected_document_id")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| rejected(STALE))?;
+                let session = content.identity.session_id.ok_or_else(|| rejected(STALE))?;
+                let page = content
+                    .resources
+                    .iter()
+                    .find_map(|resource| match resource {
+                        ResourceDescriptor::BrowserPage { page_ref } => {
+                            page_ref.rsplit_once('/').map(|(_, page)| page)
+                        }
+                        _ => None,
+                    })
+                    .ok_or_else(|| rejected(STALE))?;
+                if self.browser.observation(session, page).and_then(|p| p.document_id).as_deref()
+                    != Some(expected)
+                {
+                    return Err(rejected(
+                        "browser.document_changed: 页面已变化，请重新查看快照后再操作。",
+                    ));
+                }
+            }
             return Ok(());
         }
         let stale = || rejected(STALE);

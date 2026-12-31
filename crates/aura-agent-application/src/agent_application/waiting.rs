@@ -10,9 +10,11 @@ use aura_agent_domain::MessageSender;
 use aura_core_base::append_core_log;
 use aura_core_broker::agent_store::StoreStep;
 use aura_execution_contract::*;
-use aura_persistence_v2::agent::{approval, approver, model_context::StopNote, query, session};
+use aura_persistence_v2::agent::{approval, approver, model_context::StopNote, session};
 use aura_security_contract::ApprovalDecisionKind;
 use aura_security_service::external_grants;
+
+mod question;
 
 impl AgentApplication {
     /// One budget for a whole entry: never reset per descendant or per stage.
@@ -75,70 +77,6 @@ impl AgentApplication {
             outcome.stage,
             outcome.waited_ms
         )
-    }
-
-    pub async fn answer(
-        self: &Arc<Self>,
-        command: CommandInvocationId,
-        input: AgentQueryAnswerRequest,
-    ) -> anyhow::Result<AgentRunProjection> {
-        let deadline = Self::stop_deadline();
-        let request =
-            AgentRunRequest { session_id: input.session_id, agent_run_id: input.agent_run_id };
-        self.status(&request).await?;
-        let answered_input = input.clone();
-        let answered = self
-            .store
-            .read(StoreStep::operation("agent.query.answered"), move |db| {
-                query::answered(db, command, &answered_input)
-            })
-            .await?;
-        if answered {
-            return Ok(self.status(&request).await?);
-        }
-        self.idle_within(input.agent_run_id, deadline).await?;
-        for answer in &input.answers {
-            if let QueryAnswerValue::FileOrDirectory { file_reference_id } = answer.value {
-                anyhow::ensure!(
-                    self.execution
-                        .persistence
-                        .resolve_file_reference(input.session_id, file_reference_id)?
-                        .is_some(),
-                    "agent.query_file_scope"
-                );
-            }
-        }
-        let stored = input.clone();
-        self.store
-            .write(StoreStep::operation("agent.query.answer"), move |journal| {
-                journal
-                    .database
-                    .unit_of_work(|tx| query::answer(tx, command, &stored, UtcTimestamp::now()))
-            })
-            .await?;
-        self.launch(input.agent_run_id)?;
-        Ok(self.status(&request).await?)
-    }
-
-    /// The user touched the waiting question (clicked it, chose, typed), so
-    /// its countdown starts again. The run's timer reads the later deadline when it next wakes.
-    pub async fn touch_query(
-        self: &Arc<Self>,
-        input: AgentQueryTouchRequest,
-    ) -> anyhow::Result<AgentQueryTouchView> {
-        let deadline_at = self
-            .update_human_wait(AgentWaitActivityRequest {
-                session_id: input.session_id,
-                target: AgentWaitTarget::Query {
-                    agent_run_id: input.agent_run_id,
-                    query_id: input.query_id,
-                },
-                viewer: "query-touch".into(),
-                activity: AgentWaitActivity::Touch,
-            })
-            .await?
-            .deadline_at;
-        Ok(AgentQueryTouchView { query_id: input.query_id, deadline_at })
     }
 
     /// The question as the user sees it. A sub-agent's deletion may also be answered with
@@ -419,7 +357,7 @@ impl AgentApplication {
             .write(StoreStep::run(run, "agent.cancel.request"), move |journal| {
                 journal.database.unit_of_work(|tx| match &note {
                     Some(note) => store::request_cancel_noting(tx, run, note, at),
-                    None => store::request_cancel(tx, run, at),
+                    None => store::request_peer_stop(tx, run, at, true),
                 })
             })
             .await?;
@@ -494,6 +432,7 @@ impl AgentApplication {
     /// The shutdown entry a `Drop` can call: fires every cancellation and reports every live run
     /// as residue. It never claims the work ended.
     pub fn shutdown(&self) {
+        self.memory_import.cancel_all();
         self.stop_maintenance();
         // The background task is stopped first: a task still doing journal work while the runs
         // are cancelled would keep a worker busy for no reason.

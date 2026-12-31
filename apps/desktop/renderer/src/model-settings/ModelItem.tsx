@@ -42,6 +42,7 @@ export function ModelItem({
   onNotify: (notification: NotificationInput) => void;
   writeUnavailableReason: string | undefined;
 }) {
+  const operation = useModelAvailability(model, endpoint, onNotify);
   const route = useMemo(
     () =>
       ({
@@ -50,8 +51,7 @@ export function ModelItem({
       }) as const,
     [model.id],
   );
-  const change = useScopedModelProjection(route);
-  const operation = useModelAvailability(model, endpoint, onNotify);
+  const change = useScopedModelProjection(route, !operation.testing);
   const testing = operation.testing || change?.payload.active_availability_test != null;
   const prerequisite =
     writeUnavailableReason ?? availabilityPrerequisite(endpoint.auth_scheme, credentialState);

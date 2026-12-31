@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   HookEntryView,
   HookMoveDirection,
@@ -36,6 +36,7 @@ export function HookSettings({ coreReady }: { coreReady: boolean }) {
   const [loadError, setLoadError] = useState<string>();
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState<string>();
+  const busyRef = useRef(false);
   const [notice, setNotice] = useState<Notice>();
   // The folder whose dialog is open: a listed Hook's, or one being added.
   const [opened, setOpened] = useState<string>();
@@ -63,7 +64,8 @@ export function HookSettings({ coreReady }: { coreReady: boolean }) {
 
   /** One user action at a time; a refusal reloads the list so the page shows the truth. */
   async function run(label: string, work: () => Promise<Notice | undefined>) {
-    if (busy) return;
+    if (busyRef.current || busy) return;
+    busyRef.current = true;
     setBusy(label);
     setNotice(undefined);
     try {
@@ -74,6 +76,7 @@ export function HookSettings({ coreReady }: { coreReady: boolean }) {
       setNotice({ alert: true, text: userMessage(reason, '操作结果未确认，请刷新后核对。') });
       setReload((value) => value + 1);
     } finally {
+      busyRef.current = false;
       setBusy(undefined);
     }
   }

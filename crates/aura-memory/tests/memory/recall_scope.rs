@@ -33,6 +33,29 @@ fn aliases_expand_within_the_supplied_vaults_and_preserve_notes() {
 }
 
 #[test]
+fn a_shared_verb_cannot_expand_an_unrelated_alias_during_automatic_recall() {
+    let sample = Sample::new();
+    let project = sample.project_a.open();
+    for (query, needed, unrelated) in [
+        (
+            "继续月报交付，按当前题名规范写文件，并引用更正出处。项目名为青杉，月份为 2026 年 11 月。",
+            "rules/report-b.md",
+            true,
+        ),
+        ("查查交付清单中需要列出的信息", "rules/release-manifest.md", false),
+        ("Release Manifest", "rules/release-index.md", false),
+    ] {
+        let request = MemorySearch { query: query.into(), limit: Some(12), ..Default::default() };
+        let found = search(&[&project], &request, &[], None);
+        let paths = found.hits.iter().map(|hit| hit.note.path.as_str()).collect::<Vec<_>>();
+        assert!(paths.contains(&needed), "{query} {paths:?}");
+        if unrelated {
+            assert!(!paths.contains(&"rules/release-manifest.md"), "{query} {paths:?}");
+        }
+    }
+}
+
+#[test]
 fn exact_body_duplicates_collapse_and_conflicts_with_distinct_values_survive() {
     let sample = Sample::new();
     let project = sample.project_a.open();

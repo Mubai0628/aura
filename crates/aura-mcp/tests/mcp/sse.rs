@@ -37,3 +37,12 @@ fn a_line_or_an_event_over_the_limit_is_refused() {
     let mut parser = SseParser::new(12);
     assert_eq!(parser.feed(b"data: 1234567\ndata: 1234567\n"), Err(SseTooLarge(12)));
 }
+
+#[test]
+fn bom_and_unterminated_final_event_are_handled() {
+    let mut parser = SseParser::new(1024);
+    assert!(parser.feed("\u{feff}data: {\"ok\":true}".as_bytes()).expect("ok").is_empty());
+    let last = parser.finish().expect("finish ok").expect("final event");
+    assert_eq!(last.data, "{\"ok\":true}");
+    assert!(parser.finish().expect("empty after finish").is_none());
+}

@@ -179,6 +179,10 @@ impl AgentApplication {
                 let Some(app) = weak.upgrade() else {
                     return;
                 };
+                let Ok(Some(_permit)) = app.installer.scheduling(None) else {
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    continue;
+                };
                 let expired = app
                     .store
                     .write(StoreStep::run(run, "agent.expiry.expire"), move |journal| {

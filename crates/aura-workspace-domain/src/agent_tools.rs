@@ -44,6 +44,9 @@ impl JsonSchema for OpaquePageCursor {
     }
 }
 
+/// Maximum number of `fs.read` picture files carried in active context before eviction or compaction.
+pub const MAX_FS_READ_IMAGE_SLOTS: u32 = 16;
+
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct AgentFileReadInput {
@@ -53,6 +56,11 @@ pub struct AgentFileReadInput {
     pub range: TextReadRange,
     /// Leave out to detect the encoding.
     pub explicit_encoding: Option<TextEncoding>,
+    /// Optional active image slot IDs from `image_pool.items` (such as `["img_1", "img_2"]`) or
+    /// `["all"]` to release stale pictures from context before loading this image. Only valid when
+    /// reading an image file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replace_images: Vec<String>,
 }
 /// What `fs.read` answers: a text file's text, or a picture.
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq)]
@@ -63,6 +71,34 @@ pub enum AgentFileReadResult {
     Picture(AgentFilePictureResult),
 }
 
+/// One active `fs.read` picture currently occupying a slot in the model context.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentImagePoolEntry {
+    /// Short stable slot handle (for example `"img_1"`) to pass to `replace_images`.
+    pub id: String,
+    /// Path or display name of the picture file.
+    pub path: String,
+    /// Dimensions sent to the model as `"<width>x<height>"`.
+    pub dim: String,
+    /// Approximate size sent to the model in KiB.
+    pub kb: u32,
+}
+
+/// Snapshot of the `fs.read` context image pool returned alongside picture reads.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentImagePoolStatus {
+    /// Maximum number of `fs.read` pictures kept in context before compaction.
+    pub limit: u32,
+    /// Number of slots currently occupied.
+    pub used: u32,
+    /// Number of remaining free slots (`limit - used`).
+    pub remaining: u32,
+    /// Compact structured summary of active pictures in oldest-first order.
+    pub items: Vec<AgentImagePoolEntry>,
+}
+
 /// A PNG, JPEG, GIF or WebP file `fs.read` found. A model that takes images is sent the picture
 /// with this result.
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq)]
@@ -70,14 +106,31 @@ pub enum AgentFileReadResult {
 pub struct AgentFilePictureResult {
     /// The path the read used.
     pub path: String,
+    /// Media type sent to the model (or original media type when not sent):
     /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
     pub media_type: String,
+    /// Original file size on disk in bytes.
     pub byte_length: u64,
+    /// Byte length of the normalized copy sent to the model, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_byte_length: Option<u64>,
+    /// Pixel dimensions `[width, height]` of the image sent to the model, when decoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<[u32; 2]>,
     /// Whether the picture goes to the model with this result.
     pub shown_to_model: bool,
     /// The stored copy the model is sent, when it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_artifact_id: Option<ArtifactId>,
+    /// Short pool slot handle assigned to this picture (or reused when deduplicated).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_slot_id: Option<String>,
+    /// Active picture artifacts explicitly released by `replace_images` in this call.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced_artifact_ids: Vec<ArtifactId>,
+    /// Current `fs.read` image pool capacity, remaining slots, and active entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_pool: Option<AgentImagePoolStatus>,
     pub note: String,
 }
 

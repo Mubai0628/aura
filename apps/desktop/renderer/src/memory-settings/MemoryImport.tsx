@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type {
+  MemoryImportDefaultModel,
   MemoryImportKind,
+  MemoryImportMode,
   MemoryImportProject,
   MemoryImportView,
   MemoryVaultRequest,
@@ -9,6 +11,7 @@ import { shortDay } from '../ui/dates';
 import { MemoryDialog } from './MemoryDialog';
 import { userMessage } from '../agent-session/user-message';
 import { failureOf } from './memory-words';
+import { useImportScan } from './useImportScan';
 import type { useMemory } from './useMemory';
 
 type Call = ReturnType<typeof useMemory>['call'];
@@ -29,6 +32,7 @@ export function MemoryImport({
 }) {
   const [vault, setVault] = useState(initialVault);
   const [projects, setProjects] = useState<MemoryImportProject[]>([]);
+  const [defaultModel, setDefaultModel] = useState<MemoryImportDefaultModel | null>(null);
   const [error, setError] = useState('');
   const [locked, setLocked] = useState(false);
   const changed = useRef(false);
@@ -37,7 +41,10 @@ export function MemoryImport({
     let open = true;
     void call('memory.import.projects', {}).then(
       (value) => {
-        if (open) setProjects(value.projects);
+        if (open) {
+          setProjects(value.projects);
+          setDefaultModel(value.default_model ?? null);
+        }
       },
       (cause: unknown) => {
         if (open) setError(importFailure(cause));
@@ -82,6 +89,7 @@ export function MemoryImport({
         }
         key={active}
         vault={vault}
+        defaultModel={defaultModel}
         call={call}
         setLocked={setLocked}
         onWritten={() => {
@@ -95,6 +103,7 @@ export function MemoryImport({
 function ImportTask({
   into,
   vault,
+  defaultModel,
   call,
   setLocked,
   onWritten,
@@ -102,6 +111,7 @@ function ImportTask({
   /** Where the notes go, which stands before the ways to choose them. */
   into: ReactNode;
   vault: MemoryVaultRequest;
+  defaultModel: MemoryImportDefaultModel | null;
   call: Call;
   setLocked: (value: boolean) => void;
   onWritten: () => void;
@@ -111,9 +121,30 @@ function ImportTask({
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [pendingKind, setPendingKind] = useState<MemoryImportKind | null>(null);
+  const reasonId = useId();
   const stop = useRef(false);
   const next = useRef<Promise<void> | null>(null);
-  const loaded = task?.entries ?? [];
+  const [visible, setVisible] = useState(0);
+  const pageSize = useRef(0);
+  const scanning = task?.phase === 'scanning';
+  const preview = task?.phase === 'preview' || scanning;
+  const loaded = preview ? task.entries.slice(0, visible) : (task?.entries ?? []);
+  const showFirstPage = useCallback((view: MemoryImportView | null) => {
+    pageSize.current = view?.entries.length ?? 0;
+    setVisible(pageSize.current);
+    setTask(view);
+  }, []);
+  const stopScan = useImportScan(
+    call,
+    vault,
+    scanning && !error && !cancelling ? task.task_id : undefined,
+    setTask,
+    setOverrides,
+    importFailure,
+    setError,
+  );
 
   useEffect(() => {
     let open = true;
@@ -121,7 +152,7 @@ function ImportTask({
     void call('memory.import.get', { vault, after: null })
       .then(
         ({ task: pending }) => {
-          if (open) setTask(pending ?? null);
+          if (open) showFirstPage(pending ?? null);
         },
         (cause: unknown) => {
           if (open) setError(importFailure(cause));
@@ -134,7 +165,7 @@ function ImportTask({
       open = false;
       stop.current = true;
     };
-  }, [call, vault]);
+  }, [call, vault, showFirstPage]);
 
   async function action(work: () => Promise<void>) {
     setBusy(true);
@@ -150,11 +181,27 @@ function ImportTask({
     }
   }
 
-  function choose(kind: MemoryImportKind) {
+  function choose(kind: MemoryImportKind, mode: MemoryImportMode) {
+    setPendingKind(null);
+    setChoosing(true);
     void action(async () => {
-      const { task: preview } = await call('memory.import.choose', { vault, kind });
+      const { task: preview } = await call('memory.import.choose', { vault, kind, mode });
       if (preview) {
-        setTask(preview);
+        showFirstPage(preview);
+        setOverrides(new Map());
+      }
+    }).finally(() => setChoosing(false));
+  }
+
+  function switchMode(view: MemoryImportView, mode: MemoryImportMode) {
+    void action(async () => {
+      const { task: switched } = await call('memory.import.switch_mode', {
+        vault,
+        task_id: view.task_id,
+        mode,
+      });
+      if (switched) {
+        showFirstPage(switched);
         setOverrides(new Map());
       }
     });
@@ -174,23 +221,31 @@ function ImportTask({
       }
       while (!stop.current && current?.phase === 'running') {
         current = (await call('memory.import.advance', request)).task ?? null;
-        if (current?.imported) onWritten();
+        if (current?.imported || (current?.notes_created ?? 0) > 0) onWritten();
         setTask(current);
+        if (current?.last_error) break;
       }
     });
   }
 
   async function cancel(view: MemoryImportView) {
     stop.current = true;
+    stopScan();
     setCancelling(true);
     try {
-      await next.current;
+      const cancelPromise =
+        view.phase === 'running' && view.mode === 'other_agent'
+          ? call('memory.import.cancel', { vault, task_id: view.task_id })
+          : undefined;
+      if (view.phase === 'running') await next.current;
       await action(async () => {
-        const { task: stopped } = await call('memory.import.cancel', {
-          vault,
-          task_id: view.task_id,
-        });
-        if (stopped?.imported) onWritten();
+        const { task: stopped } = cancelPromise
+          ? await cancelPromise
+          : await call('memory.import.cancel', {
+              vault,
+              task_id: view.task_id,
+            });
+        if (stopped?.imported || (stopped?.notes_created ?? 0) > 0) onWritten();
         setTask(stopped ?? null);
       });
     } finally {
@@ -199,6 +254,11 @@ function ImportTask({
   }
 
   function loadMore(view: MemoryImportView) {
+    if (preview && visible < view.entries.length) {
+      const step = pageSize.current;
+      setVisible((count) => count + step);
+      return;
+    }
     void action(async () => {
       const { task: page } = await call('memory.import.get', {
         vault,
@@ -206,28 +266,55 @@ function ImportTask({
       });
       if (page?.task_id === view.task_id && page.phase === view.phase) {
         setTask({ ...page, entries: [...view.entries, ...page.entries] });
+        setVisible(view.entries.length + page.entries.length);
       } else {
-        setTask(page ?? null);
+        showFirstPage(page ?? null);
         setOverrides(new Map());
       }
     });
   }
 
   const running = task?.phase === 'running';
-  const preview = task?.phase === 'preview';
+  const modelMode = task?.mode === 'other_agent';
+  const modelAvailable = Boolean(defaultModel?.available);
+  const modelHint = !defaultModel
+    ? '需先在「模型」设置中配置默认模型'
+    : defaultModel.available
+      ? `使用默认模型（${defaultModel.display_name}）自动整理为 Aura 规范记忆`
+      : (defaultModel.unavailable_reason ?? '默认模型当前不可用，请检查模型与凭证设置');
+  const nonStandardCount = task?.non_standard_count ?? 0;
+  const checked = scanning ? (task.checked ?? 0) : (task?.total ?? 0);
+  const firstIssue = loaded[0]?.issue;
+  // Share a reason only across fully checked, visible rows. Mixed outcomes
+  // and any new page of unchecked entries keep their own explanations.
+  const commonIssue =
+    preview &&
+    loaded.length > 1 &&
+    firstIssue &&
+    loaded.every((entry) => entry.index < checked && entry.issue === firstIssue)
+      ? firstIssue
+      : undefined;
   const selected =
     (task?.selected ?? 0) +
-    [...overrides].reduce((delta, [, checked]) => delta + (checked ? 1 : -1), 0);
+    [...overrides].reduce(
+      (delta, [index, chosen]) => (index < checked ? delta + (chosen ? 1 : -1) : delta),
+      0,
+    );
 
   return (
     <>
       <div className="memory-actions is-first">
         {into}
+        {choosing ? (
+          <span role="status" className="memory-import-wait">
+            正在读取文件列表…
+          </span>
+        ) : null}
         <button
           type="button"
           className="button is-small memory-import-choose-files"
           disabled={busy || running || preview}
-          onClick={() => choose('files')}
+          onClick={() => setPendingKind('files')}
         >
           选择文件
         </button>
@@ -235,17 +322,85 @@ function ImportTask({
           type="button"
           className="button is-small memory-import-choose-folder"
           disabled={busy || running || preview}
-          onClick={() => choose('folder')}
+          onClick={() => setPendingKind('folder')}
         >
           选择文件夹
         </button>
       </div>
+      {pendingKind && !running && !preview ? (
+        <div className="memory-import-mode-picker" role="group" aria-label="选择记忆来源类型">
+          <p>请选择要导入的记忆来源类型（{pendingKind === 'folder' ? '文件夹' : '文件'}）：</p>
+          <div className="memory-import-mode-options">
+            <button
+              type="button"
+              className="button memory-import-mode-card memory-import-mode-native"
+              disabled={busy}
+              onClick={() => choose(pendingKind, 'aura_native')}
+            >
+              <span>导入 Aura 自身记忆</span>
+              <small>直接按 Aura 规范解析，不消耗模型</small>
+            </button>
+            <button
+              type="button"
+              className="button memory-import-mode-card memory-import-mode-other"
+              disabled={busy || !modelAvailable}
+              title={modelHint}
+              onClick={() => choose(pendingKind, 'other_agent')}
+            >
+              <span>导入其他 Agent 记忆</span>
+              <small>{modelHint}</small>
+            </button>
+          </div>
+          <div className="memory-actions">
+            <button
+              type="button"
+              className="button is-small memory-import-mode-cancel"
+              onClick={() => setPendingKind(null)}
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      ) : null}
       {error ? <p role="alert">{error}</p> : null}
+      {task?.last_error && task.phase === 'running' ? <p role="alert">{task.last_error}</p> : null}
       {task && preview ? (
         <>
           <p role="status">
-            找到 {task.total} 个文件，已选 {selected} 条。
+            <span className="memory-import-mode-badge">
+              {modelMode ? '模型整理导入' : 'Aura 规范导入'} ·
+            </span>
+            {scanning &&
+            task.vault_checked != null &&
+            task.vault_total != null &&
+            task.vault_checked < task.vault_total
+              ? `正在核对已有记忆 ${task.vault_checked} / ${task.vault_total} · `
+              : null}
+            {scanning ? `已检查 ${checked} / ${task.total} 个文件` : `找到 ${task.total} 个文件`}
+            ，已选 {selected} 条。
+            {commonIssue ? (
+              <span id={reasonId} className="memory-import-common">
+                {commonIssue}
+              </span>
+            ) : null}
           </p>
+          {!scanning && !modelMode && nonStandardCount > 0 ? (
+            <div className="memory-import-fallback" role="note">
+              <span>
+                检测到 {nonStandardCount} 个文件不符合 Aura 记忆规范（可能是其他 Agent
+                或普通笔记）。
+              </span>
+              <button
+                type="button"
+                className="button is-small memory-import-switch-other"
+                disabled={busy || cancelling || !modelAvailable}
+                title={modelHint}
+                onClick={() => switchMode(task, 'other_agent')}
+              >
+                改用其他 Agent 记忆（模型整理）
+              </button>
+            </div>
+          ) : null}
           <ul className="memory-import-candidates">
             {loaded.map((entry) => (
               <li key={entry.index}>
@@ -253,8 +408,11 @@ function ImportTask({
                   <input
                     type="checkbox"
                     aria-label={entry.name}
-                    disabled={busy || Boolean(entry.issue)}
-                    checked={overrides.get(entry.index) ?? entry.selected}
+                    aria-describedby={commonIssue ? reasonId : undefined}
+                    disabled={busy || cancelling || entry.index >= checked || Boolean(entry.issue)}
+                    checked={
+                      entry.index < checked && (overrides.get(entry.index) ?? entry.selected)
+                    }
                     onChange={(event) => {
                       const checked = event.target.checked;
                       setOverrides((previous) => {
@@ -267,6 +425,8 @@ function ImportTask({
                   />{' '}
                   {entry.name}
                 </label>
+                {entry.index >= checked ? <small>检查中</small> : null}
+                {entry.review ? <small>与库中笔记的匹配结果已变化，请重新确认。</small> : null}
                 {entry.title && entry.title !== entry.name ? <small>{entry.title}</small> : null}
                 {entry.duplicate ? (
                   <small>正文相同</small>
@@ -281,12 +441,21 @@ function ImportTask({
                     <time dateTime={entry.created_at}>{shortDay(entry.created_at)}</time>
                   </small>
                 ) : null}
-                {entry.issue ? <small>{entry.issue}</small> : null}
+                {entry.issue && !commonIssue ? <small>{entry.issue}</small> : null}
               </li>
             ))}
           </ul>
           <div className="memory-actions">
-            {typeof task.next_after === 'number' ? (
+            {scanning && error ? (
+              <button
+                type="button"
+                className="button memory-import-resume"
+                onClick={() => setError('')}
+              >
+                继续检查
+              </button>
+            ) : null}
+            {visible < task.entries.length || (!scanning && typeof task.next_after === 'number') ? (
               <button
                 type="button"
                 className="button memory-import-more"
@@ -299,7 +468,7 @@ function ImportTask({
             <button
               type="button"
               className="button memory-import-confirm"
-              disabled={busy || selected === 0}
+              disabled={busy || cancelling || scanning || selected === 0}
               onClick={() => writeBatches(task, true)}
             >
               导入所选笔记
@@ -307,7 +476,7 @@ function ImportTask({
             <button
               type="button"
               className="button memory-import-cancel"
-              disabled={busy}
+              disabled={busy || cancelling}
               onClick={() => void cancel(task)}
             >
               取消导入
@@ -315,10 +484,15 @@ function ImportTask({
           </div>
         </>
       ) : null}
-      {task && !preview ? (
+      {task && !preview && !choosing ? (
         <>
           <p role="status">
-            已导入 {task.imported} / {task.selected}
+            {running && modelMode
+              ? `正在使用默认模型整理并导入：已处理 ${task.imported} / ${task.selected} 个文件`
+              : `已导入 ${task.imported} / ${task.selected}`}
+            {modelMode && (task.notes_created ?? 0) > 0
+              ? `（已生成 ${task.notes_created} 条记忆）`
+              : null}
             {task.phase === 'cancelled' ? ' · 已取消，已导入的笔记已保留' : null}
           </p>
           {loaded.length > 0 ? (

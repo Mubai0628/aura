@@ -692,9 +692,12 @@ pub fn complete_batch(
 ) -> StoreResult<HistoryAtomicGroupPreimageV1> {
     let stored = crate::tool::execution::batch(tx, batch_id)?;
     let already_published = stored.result.is_some()
-        && crate::context::history(tx, stored.batch.invocation_identity.session_id)?
-            .iter()
-            .any(|h| h.tool_batch_id == batch_id);
+        && crate::context::history_by_tool_batch(
+            tx,
+            stored.batch.invocation_identity.session_id,
+            batch_id,
+        )?
+        .is_some();
     let batch = stored.batch;
     let identity = &batch.invocation_identity;
     let step = turns::step(tx, identity.model_step_id)?;

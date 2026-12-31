@@ -24,6 +24,10 @@ pub enum ModelConfigError {
     /// A default or backup connection that is not this provider's, or named twice.
     #[error("provider connections must be the provider's own, each named once: {0}")]
     InvalidProviderConnections(aura_domain_common::ProviderId),
+    #[error(
+        "provider {provider_id} upload_limit_mib_per_minute ({value}) must be between 16 and 4096"
+    )]
+    InvalidProviderUploadLimit { provider_id: aura_domain_common::ProviderId, value: u32 },
     #[error("model endpoint URL is invalid: {0}")]
     Url(#[from] crate::ModelUrlError),
     #[error("model endpoint was not found: {0}")]
@@ -60,6 +64,12 @@ pub enum ModelConfigError {
     InvalidExecutionCredentialBinding,
     #[error("historical snapshot maximum must be greater than zero")]
     InvalidHistoricalSnapshotLimit,
+    #[error(
+        "max output tokens ({max_output_tokens}) cannot exceed 80% of context window ({window_tokens}; limit {limit_tokens})"
+    )]
+    OutputLimitExceedsWindowShare { max_output_tokens: u64, window_tokens: u64, limit_tokens: u64 },
+    #[error("compaction threshold percent ({percent}) must be between 50 and 95")]
+    InvalidCompactionThreshold { percent: u8 },
     #[error("model profile requires an explicit or catalog-provided max output token limit: {0}")]
     OutputLimitConfigurationRequired(ModelProfileId),
     #[error("user context-window override revision is exhausted")]

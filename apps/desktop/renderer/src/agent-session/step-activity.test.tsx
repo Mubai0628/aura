@@ -173,3 +173,47 @@ test('an unsettled stop shows no live activity even if the stored step is still 
   expect(turnStatus(pending, new Map(), false)).toBe('等待确认任务状态');
   expect(screen.queryByRole('status')).toBeNull();
 });
+
+test('shows retry countdown and connecting elapsed time even without a partial step', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-23T10:00:00Z'));
+  const waiting: AgentTurnView = {
+    ...turn('running', []),
+    model_retrying: {
+      phase: 'waiting',
+      attempt: 4,
+      max_attempts: 5,
+      reason: '连接模型服务波动',
+      since: '2026-12-23T10:00:00Z',
+      wait_until: '2026-12-23T10:00:05Z',
+    },
+  };
+  const view = render(<StepActivity item={waiting} />);
+  expect(turnStatus(waiting, new Map(), false)).toBe('正在重试连接');
+  expect(screen.getByRole('status').textContent).toBe(
+    '连接模型服务波动，将在 5 秒后自动重试（第 4/5 次）',
+  );
+  act(() => vi.advanceTimersByTime(3_000));
+  expect(screen.getByRole('status').textContent).toBe(
+    '连接模型服务波动，将在 2 秒后自动重试（第 4/5 次）',
+  );
+  act(() => vi.advanceTimersByTime(3_000));
+  expect(screen.getByRole('status').textContent).toBe(
+    '连接模型服务波动，即将自动重试（第 4/5 次）',
+  );
+
+  const connecting: AgentTurnView = {
+    ...turn('running', []),
+    model_retrying: {
+      phase: 'connecting',
+      attempt: 4,
+      max_attempts: 5,
+      reason: '连接模型服务波动',
+      since: '2026-12-23T10:00:06Z',
+    },
+  };
+  view.rerender(<StepActivity item={connecting} />);
+  expect(screen.getByRole('status').textContent).toBe('正在重新连接模型服务（第 4/5 次）· 0 秒');
+  act(() => vi.advanceTimersByTime(4_000));
+  expect(screen.getByRole('status').textContent).toBe('正在重新连接模型服务（第 4/5 次）· 4 秒');
+});

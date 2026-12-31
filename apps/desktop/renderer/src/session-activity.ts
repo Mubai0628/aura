@@ -1,4 +1,8 @@
-import type { AgentSessionActivity, AgentSessionActivityState } from '@aura/contracts/generated';
+import type {
+  AgentSessionActivity,
+  AgentSessionActivityState,
+  AgentSessionWaitingFor,
+} from '@aura/contracts/generated';
 import { useSyncExternalStore } from 'react';
 
 /** How often the window asks; a task that starts or ends shows within this. */
@@ -6,14 +10,30 @@ export const ACTIVITY_EVERY_MS = 1500;
 
 export type SessionActivity = ReadonlyMap<string, AgentSessionActivityState>;
 
-const NOTHING: SessionActivity = new Map();
+export interface SessionActivityEntry {
+  state: AgentSessionActivityState;
+  waitingFor?: AgentSessionWaitingFor;
+}
 
-const same = (known: SessionActivity, sessions: readonly AgentSessionActivity[]) =>
+export type SessionActivityDetails = ReadonlyMap<string, SessionActivityEntry>;
+
+const NOTHING: SessionActivity = new Map();
+const NO_DETAILS: SessionActivityDetails = new Map();
+
+const same = (known: SessionActivityDetails, sessions: readonly AgentSessionActivity[]) =>
   known.size === sessions.length &&
-  sessions.every((entry) => known.get(entry.session_id) === entry.state);
+  sessions.every((entry) => {
+    const current = known.get(entry.session_id);
+    return (
+      current !== undefined &&
+      current.state === entry.state &&
+      current.waitingFor === (entry.waiting_for ?? undefined)
+    );
+  });
 
 // One poll for every part of the window that shows activity.
 let known: SessionActivity = NOTHING;
+let knownDetails: SessionActivityDetails = NO_DETAILS;
 const listeners = new Set<() => void>();
 let stop: (() => void) | undefined;
 
@@ -27,11 +47,18 @@ function start(): () => void {
       try {
         const result = await read({});
         if (alive && result.ok) {
-          const next = new Map(
-            result.value.sessions.map((entry) => [entry.session_id, entry.state]),
-          );
-          if (!same(known, result.value.sessions)) {
-            known = next;
+          if (!same(knownDetails, result.value.sessions)) {
+            const nextStates = new Map<string, AgentSessionActivityState>();
+            const nextDetails = new Map<string, SessionActivityEntry>();
+            for (const entry of result.value.sessions) {
+              nextStates.set(entry.session_id, entry.state);
+              nextDetails.set(entry.session_id, {
+                state: entry.state,
+                ...(entry.waiting_for ? { waitingFor: entry.waiting_for } : {}),
+              });
+            }
+            known = nextStates;
+            knownDetails = nextDetails;
             for (const listener of listeners) listener();
           }
         }
@@ -57,6 +84,7 @@ function subscribe(listener: () => void): () => void {
     stop?.();
     stop = undefined;
     known = NOTHING;
+    knownDetails = NO_DETAILS;
   };
 }
 
@@ -67,4 +95,9 @@ function subscribe(listener: () => void): () => void {
  */
 export function useSessionActivity(): SessionActivity {
   return useSyncExternalStore(subscribe, () => known);
+}
+
+/** Detailed activity state including what a waiting conversation waits for. */
+export function useSessionActivityDetails(): SessionActivityDetails {
+  return useSyncExternalStore(subscribe, () => knownDetails);
 }

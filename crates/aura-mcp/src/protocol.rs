@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 /// Versions Aura accepts from a server. The request names the newest one Aura was built and
 /// tested against; a server answering with another listed version is accepted.
-pub const PROTOCOL_VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"];
+pub const PROTOCOL_VERSIONS: [&str; 5] =
+    ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 pub const REQUESTED_PROTOCOL_VERSION: &str = "2025-11-25";
 const MAX_INSTRUCTIONS_CHARS: usize = 8_000;
 

@@ -10,7 +10,7 @@ use aura_model_domain::{ModelEndpointConfig, ModelExecutionSnapshot, TransportOp
 use aura_model_transport::ProviderRequestPlan;
 use aura_network_control::{
     ConfigurationRequestCredentialBindingV1, ConfigurationRequestTargetV1,
-    ConfigurationResponseMediaPolicyV1, ConfigurationTransportPolicyV1,
+    ConfigurationResponseMediaPolicyV1, ConfigurationTransportPolicyV1, ProviderRateLimitOverride,
     ProviderTransportAttemptGrant, ProviderTransportAuthorizationBinding,
     ProviderTransportGatewayRequest, ProviderTransportImmutableRequest,
     ProviderTransportRequestAuthority, canonical_non_secret_headers_hash,
@@ -43,6 +43,7 @@ pub async fn authorize_request<F: ModelEgressAuthorizationFacts>(
     plan: &ProviderRequestPlan,
     attempt: TransportAttemptId,
     request_id: NetworkRequestId,
+    fresh_connection: bool,
     now: UtcTimestamp,
 ) -> Result<ProviderTransportGatewayRequest> {
     ensure!(
@@ -205,6 +206,11 @@ pub async fn authorize_request<F: ModelEgressAuthorizationFacts>(
             byte_limits: limits,
             connect_timeout_ms: endpoint.timeouts.connect_ms,
             timeout_ms: endpoint.timeouts.total_ms,
+            fresh_connection,
         },
+        rate_limit_override: Some(ProviderRateLimitOverride {
+            provider_id: snapshot.provider_id,
+            upload_bytes_per_window: snapshot.upload_limit_bytes_per_minute,
+        }),
     })
 }

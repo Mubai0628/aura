@@ -138,18 +138,22 @@ impl Shared {
                     Some(cancelled_params(&id, reason)),
                 ));
                 // A late answer within the grace is still the real outcome.
-                return match answer.recv_timeout(CANCEL_GRACE) {
+                let outcome = match answer.recv_timeout(CANCEL_GRACE) {
                     Ok(Reply::Result(value)) => Ok(value),
                     Ok(Reply::Error(error)) => Err(RequestFailure::Rpc(error)),
                     Err(_) if stop => Err(RequestFailure::Cancelled),
                     Err(_) => Err(RequestFailure::TimedOut),
                 };
+                self.forget(&id);
+                return outcome;
             }
-            match answer.recv_timeout(Duration::from_millis(50).min(deadline - Instant::now())) {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match answer.recv_timeout(Duration::from_millis(50).min(remaining)) {
                 Ok(Reply::Result(value)) => return Ok(value),
                 Ok(Reply::Error(error)) => return Err(RequestFailure::Rpc(error)),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.forget(&id);
                     return Err(RequestFailure::Lost(
                         self.ended().unwrap_or_else(|| "连接已断开".into()),
                     ));
@@ -239,14 +243,20 @@ fn read(shared: &Shared, events: &mpsc::Receiver<SessionEvent>) {
                     }
                 }
             },
-            SessionEvent::Stderr(bytes) => {
-                if let Ok(lines) = errors.push(&bytes) {
+            SessionEvent::Stderr(bytes) => match errors.push(&bytes) {
+                Ok(lines) => {
                     for line in lines {
                         shared.stderr_line(&String::from_utf8_lossy(&line));
                     }
                 }
-            }
+                Err(aura_mcp::FrameError::TooLarge) => {
+                    shared.stderr_line("[标准错误单行超过上限，已截断]");
+                }
+            },
             SessionEvent::Ended { exit_code, memory_limit_reached, .. } => {
+                if let Some(tail) = errors.finish() {
+                    shared.stderr_line(&String::from_utf8_lossy(&tail));
+                }
                 let ended = match exit_code {
                     Some(code) => format!("服务器进程已退出（退出码 {code}）"),
                     None => "服务器进程已结束".into(),
@@ -260,6 +270,9 @@ fn read(shared: &Shared, events: &mpsc::Receiver<SessionEvent>) {
                 return;
             }
         }
+    }
+    if let Some(tail) = errors.finish() {
+        shared.stderr_line(&String::from_utf8_lossy(&tail));
     }
     shared.end("服务器进程已结束".into());
     shared.drained.store(true, Ordering::Release);
@@ -453,5 +466,41 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeout_and_disconnect_clean_pending_requests_and_flush_stderr_tail() {
+        let shared = Arc::new(Shared {
+            session: Mutex::new(None),
+            pending: Mutex::new(HashMap::new()),
+            stderr: Mutex::new(VecDeque::new()),
+            ended: Mutex::new(None),
+            tools_changed: AtomicBool::new(false),
+            next_id: AtomicI64::new(1),
+            last_used: Mutex::new(Instant::now()),
+            drained: AtomicBool::new(false),
+        });
+        let (tx, rx) = mpsc::channel();
+        tx.send(SessionEvent::Stderr(b"final line without newline".to_vec())).expect("send");
+        tx.send(SessionEvent::Ended {
+            exit_code: Some(1),
+            memory_limit_reached: false,
+            stop_confirmed: true,
+        })
+        .expect("end");
+        drop(tx);
+        read(&shared, &rx);
+        let tail = shared.stderr.lock().expect("stderr");
+        assert_eq!(
+            tail.iter().cloned().collect::<Vec<_>>(),
+            vec!["final line without newline".to_owned()]
+        );
+        assert!(shared.pending.lock().expect("pending").is_empty());
+        assert!(shared.ended().is_some_and(|m| m.contains("退出码 1")));
     }
 }

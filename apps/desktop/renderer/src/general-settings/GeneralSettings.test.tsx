@@ -179,3 +179,36 @@ test('interface settings that were not read say what cannot be changed, and read
   await userEvent.click(within(alert).getByRole('button', { name: '重试' }));
   await vi.waitFor(() => expect(screen.queryByText(/界面设置没有读到/u)).toBeNull());
 });
+
+test('high frame rate switch locks while updateUiSettings is pending', async () => {
+  let resolveSave!: (reply: unknown) => void;
+  update.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveSave = resolve;
+      }),
+  );
+  show();
+  const hfr = await screen.findByRole<HTMLButtonElement>('switch', { name: '高帧模式' });
+  await vi.waitFor(() => expect(hfr.disabled).toBe(false));
+  const { fireEvent } = await import('@testing-library/react');
+  fireEvent.click(hfr);
+  fireEvent.click(hfr);
+  fireEvent.click(hfr);
+  expect(hfr.disabled).toBe(true);
+  expect(update).toHaveBeenCalledTimes(1);
+  resolveSave({
+    ok: true,
+    value: {
+      revision: 5,
+      settings: {
+        show_debug_information: false,
+        default_terminal: 'power_shell',
+        high_frame_rate: false,
+      },
+      issue: null,
+    },
+  });
+  await vi.waitFor(() => expect(hfr.disabled).toBe(false));
+  expect(hfr.getAttribute('aria-checked')).toBe('false');
+});

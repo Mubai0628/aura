@@ -3,16 +3,17 @@ use super::*;
 impl AgentApplication {
     pub(super) async fn continuation_facts(
         self: &Arc<Self>,
-        run_id: AgentRunId,
         step: &ModelStep,
         turn: &TurnTask,
         history: &model_context::ModelHistory,
+        answer_additions: Vec<EventId>,
         sections: &mut Vec<ContextSectionInput>,
     ) -> anyhow::Result<(
         ContextPreparationTriggerV1,
         Option<ToolContinuationFactsV1>,
         Option<CoreContinuationFactsV1>,
     )> {
+        let run_id = turn.agent_run_id;
         if matches!(step.continuation, AgentContinuation::Initial { .. }) {
             let current = turn.clone();
             if let Some((delivery_id, content)) = self
@@ -64,6 +65,8 @@ impl AgentApplication {
                                         .flat_map(|g| g.user_event_ids)
                                         .filter(|id| *id != user_event_id),
                                     );
+                                } else {
+                                    ids.extend(answer_additions);
                                 }
                                 Ok(ids
                                     .into_iter()

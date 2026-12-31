@@ -1154,6 +1154,11 @@ export type TransportOperationContext =
       model: string;
       selection_revision?: Revision | null;
       type: 'memory_embedding_target';
+    }
+  | {
+      correlation_id: CorrelationId;
+      model_profile_id: ModelProfileId;
+      type: 'memory_import';
     };
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -6191,6 +6196,7 @@ export type ResourceInvocationContextV1 =
  * via the `definition` "ToolResourceErrorCode".
  */
 export type ToolResourceErrorCode =
+  | 'tool.resource.prior_effect'
   | 'tool.resource.http_model_authentication_forbidden'
   | 'tool.resource.http_request_invalid'
   | 'tool.resource.http_credential_unavailable'
@@ -6991,6 +6997,11 @@ export type AgentAttachmentDraft =
       text: string;
     }
   | {
+      /**
+       * A bounded, picked local file must still match the bytes selected before
+       * admission. It remains a reference, never an inline model upload.
+       */
+      expected_hash?: ContentHash | null;
       kind: 'file';
       path: string;
     }
@@ -7014,6 +7025,22 @@ export type AgentAttachmentDraft =
  * via the `definition` "CoreRestartCause".
  */
 export type CoreRestartCause = 'crash' | 'unresponsive' | 'transport_lost' | 'user_restart';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentChangeKind".
+ */
+export type AgentChangeKind =
+  'created' | 'changed' | 'deleted' | 'conflict' | 'restored' | 'interrupted';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "InterruptedProcessState".
+ */
+export type InterruptedProcessState = 'ended' | 'running' | 'unverified';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "InterruptedShell".
+ */
+export type InterruptedShell = 'powershell' | 'cmd';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "AgentCollaborationGraphId".
@@ -7352,6 +7379,11 @@ export type ModeEpisodeEndReason =
 export type AgentTaskMode = 'normal' | 'plan' | 'goal';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentModelRetryPhase".
+ */
+export type AgentModelRetryPhase = 'waiting' | 'connecting';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "AgentPeerResultKind".
  */
 export type AgentPeerResultKind = 'dispatch' | 'question';
@@ -7544,6 +7576,62 @@ export type AgentSessionActivityState = 'running' | 'waiting';
 export type AgentSessionWaitingFor = ('approval' | 'question') | 'sensitive_input' | 'context';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBoundaryAction".
+ */
+export type TaskBoundaryAction = 'archived' | 'reopened';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefId".
+ */
+export type TaskBriefId = string;
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefActor".
+ */
+export type TaskBriefActor = 'model' | 'user';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefArchiveReason".
+ */
+export type TaskBriefArchiveReason = 'completed' | 'superseded' | 'cancelled' | 'user_boundary';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefMilestoneStatus".
+ */
+export type TaskBriefMilestoneStatus =
+  'pending' | 'in_progress' | 'completed' | 'deferred' | 'cancelled' | 'obsolete';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefStatus".
+ */
+export type TaskBriefStatus = 'active' | 'archived';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskLineageState".
+ */
+export type TaskLineageState =
+  | (
+      | 'active'
+      | 'suspended_by_topic_switch'
+      | 'interrupted_resumable'
+      | 'completed'
+      | 'cancelled_by_user'
+    )
+  | 'expired';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentTurnMemoryOrganizationAction".
+ */
+export type AgentTurnMemoryOrganizationAction =
+  'created' | 'updated' | 'superseded' | 'conflicted' | 'event';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentTurnMemoryOrganizationState".
+ */
+export type AgentTurnMemoryOrganizationState =
+  'running' | 'completed' | 'skipped' | 'failed' | 'interrupted';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "TodoItemId".
  */
 export type TodoItemId = string;
@@ -7581,6 +7669,16 @@ export type PluginChatKind = 'private' | 'group';
  * via the `definition` "AgentTurnOutcome".
  */
 export type AgentTurnOutcome = ('completed' | 'failed' | 'cancelled') | 'recovery_required';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "SubmissionAction".
+ */
+export type SubmissionAction = 'inspect' | 'retry' | 'discard';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "SubmissionState".
+ */
+export type SubmissionState = 'none' | 'unaccepted' | 'reselect' | 'accepted';
 /**
  * What a turn is for. Only `/init` differs from an ordinary turn: it is a one-off
  * task that runs as Normal and leaves the session's Plan or Goal mode untouched.
@@ -8325,6 +8423,83 @@ export type CancelDisposition = 'accepted' | 'too_late_to_cancel' | 'unknown_req
  * via the `definition` "CapabilityReadiness".
  */
 export type CapabilityReadiness = 'ready' | 'unavailable';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointAction".
+ */
+export type CheckpointAction =
+  | {
+      action: 'configure';
+      policy: CheckpointPolicy;
+    }
+  | {
+      action: 'pin';
+      pinned: boolean;
+      root_user_event_id: EventId;
+      session_id: SessionId;
+    }
+  | {
+      action: 'remove';
+      root_user_event_id: EventId;
+      session_id: SessionId;
+    }
+  | {
+      action: 'clean';
+    };
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointItem".
+ */
+export type CheckpointItem =
+  | {
+      kind: 'project';
+      project: string;
+      usage: CheckpointUsage;
+      workspace_id: WorkspaceId;
+    }
+  | {
+      kind: 'session';
+      session_id: SessionId;
+      title: string;
+      usage: CheckpointUsage;
+    }
+  | {
+      bytes: number;
+      kind: 'task';
+      pinned: boolean;
+      project: string;
+      records: number;
+      root_user_event_id: EventId;
+      session_id: SessionId;
+      status: CheckpointStatus;
+      title: string;
+      turn_task_id: TurnTaskId;
+      updated_at_ms: number;
+    };
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointStatus".
+ */
+export type CheckpointStatus = 'retained' | 'expired' | 'pressure' | 'protected' | 'pinned';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointScope".
+ */
+export type CheckpointScope =
+  | {
+      scope: 'projects';
+    }
+  | {
+      scope: 'sessions';
+      workspace_id: WorkspaceId;
+    }
+  | {
+      scope: 'tasks';
+      session_id: SessionId;
+    }
+  | {
+      scope: 'pinned';
+    };
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "ChromeAssistOutcome".
@@ -9369,6 +9544,12 @@ export type MemoryDesktopRevision = number;
 export type MemoryEmbeddingCatalogMatch = 'matched' | 'unmatched' | 'ambiguous';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemorySearchField".
+ */
+export type MemorySearchField =
+  'body' | 'title' | 'filename' | 'tag' | 'created_at' | 'updated_at' | 'last_confirmed_at';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryForgetAction".
  */
 export type MemoryForgetAction = 'forget' | 'restore';
@@ -9379,9 +9560,14 @@ export type MemoryForgetAction = 'forget' | 'restore';
 export type MemoryImportKind = 'files' | 'folder';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportMode".
+ */
+export type MemoryImportMode = 'aura_native' | 'other_agent';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryImportPhase".
  */
-export type MemoryImportPhase = 'preview' | 'running' | 'complete' | 'cancelled';
+export type MemoryImportPhase = 'scanning' | 'preview' | 'running' | 'complete' | 'cancelled';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryRelation".
@@ -9538,19 +9724,6 @@ export type NormalizedIssueCode = string;
  * via the `definition` "OldDataKind".
  */
 export type OldDataKind = 'early_layout' | 'namespace' | 'unfinished';
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "TaskLineageState".
- */
-export type TaskLineageState =
-  | (
-      | 'active'
-      | 'suspended_by_topic_switch'
-      | 'interrupted_resumable'
-      | 'completed'
-      | 'cancelled_by_user'
-    )
-  | 'expired';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "OperationState".
@@ -10050,6 +10223,11 @@ export type StoragePart = 'data' | 'install';
  */
 export type StorageUseKind =
   'sessions' | 'execution' | 'backups' | 'memory' | 'window' | 'worktrees' | 'extensions' | 'other';
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefCloseReason".
+ */
+export type TaskBriefCloseReason = 'completed' | 'superseded' | 'cancelled';
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "TaskLineageRelationKind".
@@ -12112,6 +12290,7 @@ export interface ModelCatalogMetadata {
  */
 export interface ModelContextWindowConfig {
   catalog_window_tokens?: number | null;
+  compaction_threshold_percent?: number | null;
   historical_snapshot_max_tokens: number;
   runtime_corrected_window_tokens?: number | null;
   runtime_correction_basis?: RuntimeWindowCorrectionBasis | null;
@@ -12189,6 +12368,10 @@ export interface ModelProviderConfig {
   slug: ProviderSlug;
   source: ModelProviderSource;
   updated_at: UtcTimestamp;
+  /**
+   * Maximum upload volume allowed for this provider per 60-second window (in MiB).
+   */
+  upload_limit_mib_per_minute?: number;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -12250,6 +12433,7 @@ export interface ModelExecutionSnapshot {
   base_url: string;
   chat_instruction_role?: ChatInstructionRole | null;
   chat_output_token_field?: ChatOutputTokenField | null;
+  compaction_threshold_percent?: number | null;
   context_snapshot_id: ContextProjectionSnapshotId;
   created_at: UtcTimestamp;
   credential_binding_fingerprint?: ContentHash | null;
@@ -12275,6 +12459,7 @@ export interface ModelExecutionSnapshot {
   request_options: ResolvedModelRequestOptions;
   resolved_request_url: string;
   runtime_effective_window_tokens: number;
+  upload_limit_bytes_per_minute?: number;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -12553,6 +12738,7 @@ export interface ModelProfileSetSubagentAvailabilityRequest {
  * via the `definition` "ModelProfileUpdateRequest".
  */
 export interface ModelProfileUpdateRequest {
+  compaction_threshold_percent?: number | null;
   display_name: string;
   enabled: boolean;
   expected_revision: ExpectedRevision;
@@ -18536,6 +18722,11 @@ export interface AgentAssistantView {
    */
   context_compacting?: AgentContextCompactingView | null;
   /**
+   * Automatic compaction before this step did not produce a new summary, so Aura
+   * continued with the existing context. Absent when compaction succeeded or did not run.
+   */
+  context_compaction_failed?: AgentContextCompactionFailedView | null;
+  /**
    * `compaction.state == running` from that same inspection, when recorded.
    */
   context_compaction_running?: boolean;
@@ -18629,6 +18820,16 @@ export interface AgentContextCompactingView {
   since: string;
 }
 /**
+ * A non-blocking automatic compaction failure before a step that proceeded with existing context.
+ *
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentContextCompactionFailedView".
+ */
+export interface AgentContextCompactionFailedView {
+  at: UtcTimestamp;
+  code: string;
+}
+/**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "AgentInterimReplyView".
  */
@@ -18649,6 +18850,21 @@ export interface AgentToolInputView {
   received_bytes: number;
   target?: string | null;
   title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentAttemptMeter".
+ */
+export interface AgentAttemptMeter {
+  agent_run_id: AgentRunId;
+  cached_input_tokens: number;
+  completed_operations: number;
+  input_tokens: number;
+  metered: number;
+  output_tokens: number;
+  sent: number;
+  turn_task_id: TurnTaskId;
+  uncertain_operations: number;
 }
 /**
  * The turn's "继续" was sent by Aura itself after Core restarted, and why it restarted.
@@ -18682,6 +18898,10 @@ export interface AgentBranchCopyingView {
  * via the `definition` "AgentBranchOrigin".
  */
 export interface AgentBranchOrigin {
+  /**
+   * For an edited message the numbered turn is the first one omitted.
+   */
+  before_user_event_id?: EventId | null;
   created_at: UtcTimestamp;
   source_session_id: SessionId;
   /**
@@ -18693,6 +18913,114 @@ export interface AgentBranchOrigin {
    * The turn's number in that conversation, counting from 1.
    */
   turn_number: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentChangeEntry".
+ */
+export interface AgentChangeEntry {
+  can_reapply?: boolean;
+  can_restore: boolean;
+  diff: string;
+  had_changes: boolean;
+  keeps_edits: boolean;
+  kind: AgentChangeKind;
+  path: string;
+  reason?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentChangePreview".
+ */
+export interface AgentChangePreview {
+  entries: AgentChangeEntry[];
+  gaps: string[];
+  review?: AgentResumeReview | null;
+  revision: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentResumeReview".
+ */
+export interface AgentResumeReview {
+  attempts: AgentAttemptMeter[];
+  confirmed_through: TurnTaskId;
+  interruption?: AgentInterruptionReview | null;
+  later_inputs: string[];
+  later_turns: number;
+}
+/**
+ * A missing exit status is never an observation of success. Interrupted
+ * commands and live operations are exposed for direct inspection before
+ * continuing when work may still be running.
+ *
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentInterruptionReview".
+ */
+export interface AgentInterruptionReview {
+  active_operations?: AgentLiveOperation[];
+  commands?: AgentInterruptedCommand[];
+  revision?: ContentHash | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentLiveOperation".
+ */
+export interface AgentLiveOperation {
+  kind: string;
+  operation_id: SecurityOperationId;
+  started_at?: UtcTimestamp | null;
+  state: string;
+  summary?: string | null;
+  tool_call_id: ToolCallId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentInterruptedCommand".
+ */
+export interface AgentInterruptedCommand {
+  operation_id?: SecurityOperationId | null;
+  process_id: number;
+  process_name?: string | null;
+  process_state: InterruptedProcessState;
+  script: string;
+  shell: InterruptedShell;
+  started_at?: UtcTimestamp | null;
+  tool_call_id: ToolCallId;
+  working_dir?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentChangeRequest".
+ */
+export interface AgentChangeRequest {
+  session_id: SessionId;
+  /**
+   * Include the persisted suffix beginning at this turn's own user input.
+   */
+  since_user_event_id?: EventId | null;
+  turn_task_id: TurnTaskId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentChangeRestore".
+ */
+export interface AgentChangeRestore {
+  confirmed_through?: TurnTaskId | null;
+  /**
+   * Explicit unique paths, bounded by the selected revision's actual file set.
+   *
+   * @minItems 1
+   */
+  paths: [string, ...string[]];
+  /**
+   * Reapply a verified rollback. Older requests are rollback-only.
+   */
+  reapply?: boolean;
+  revision: string;
+  session_id: SessionId;
+  since_user_event_id?: EventId | null;
+  turn_task_id: TurnTaskId;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -18848,16 +19176,25 @@ export interface AgentContextWindowResolveRequest {
   source_model_step_id: ModelStepId;
 }
 /**
- * The user's 继续 for a turn a restart of Aura cut off: a new turn says "继续" ahead of the
- * queue, which stays paused until the user resumes it.
+ * Bind a manual continuation to the immutable root and the displayed attempt.
  *
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "AgentContinueRequest".
  */
 export interface AgentContinueRequest {
+  /**
+   * Required when the user reviewed intervening turns before resuming an older task.
+   */
+  confirmed_through?: TurnTaskId | null;
+  expected_revision?: Revision | null;
+  /**
+   * An explicit manual choice to skip the reviewed commands and keep current files.
+   */
+  reviewed_interruption?: ContentHash | null;
+  root_user_event_id?: EventId | null;
   session_id: SessionId;
   /**
-   * The cut-off turn the user saw; a later turn makes the request stale.
+   * The interrupted attempt the user selected.
    */
   turn_task_id: string;
 }
@@ -18993,6 +19330,12 @@ export interface AgentFileReadInput {
         range_kind: 'characters';
         start_character_offset: number;
       };
+  /**
+   * Optional active image slot IDs from `image_pool.items` (such as `["img_1", "img_2"]`) or
+   * `["all"]` to release stale pictures from context before loading this image. Only valid when
+   * reading an image file.
+   */
+  replace_images?: string[];
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -19490,6 +19833,20 @@ export interface GoalState {
   turn_task_id: TurnTaskId;
 }
 /**
+ * In-memory retry state while a running turn waits to retry or reconnect to the model.
+ *
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentModelRetryingView".
+ */
+export interface AgentModelRetryingView {
+  attempt: number;
+  max_attempts: number;
+  phase: AgentModelRetryPhase;
+  reason: string;
+  since: UtcTimestamp;
+  wait_until?: UtcTimestamp | null;
+}
+/**
  * What the settings form shows for the proxy field. It is not a validated proxy.
  *
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -19536,6 +19893,10 @@ export interface AgentNetworkProxyTestResult {
  */
 export interface AgentPeerInputView {
   delivery_id: EventId;
+  /**
+   * Whether a cancelled run was stopped by the receiving user. Absent for non-cancellations.
+   */
+  recipient_stopped?: boolean | null;
   source_session_id: SessionId;
   source_session_title?: string | null;
   text: string;
@@ -19893,9 +20254,13 @@ export interface AgentSessionActivity {
  * via the `definition` "AgentSessionBranchRequest".
  */
 export interface AgentSessionBranchRequest {
+  /**
+   * Only an exact match for this turn's own user input may select an exclusive boundary.
+   */
+  before_user_event_id?: EventId | null;
   session_id: SessionId;
   /**
-   * The finished turn the branch continues from; it and every turn before it are carried.
+   * Normally the branch includes this turn. Editing its user message excludes the turn.
    */
   turn_task_id: string;
 }
@@ -19959,7 +20324,86 @@ export interface AgentSessionProjection {
   revision: Revision;
   runtime_instance_id: RuntimeInstanceId;
   session_id: SessionId;
+  /**
+   * Chronological archive and reopen boundary markers for the conversation timeline.
+   */
+  task_boundaries?: AgentTaskBoundaryView[];
+  /**
+   * Session-scoped Working Task Briefs (active and archived) when any exist.
+   */
+  task_brief?: AgentTaskBriefSessionView | null;
   turns: AgentTurnView[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentTaskBoundaryView".
+ */
+export interface AgentTaskBoundaryView {
+  action: TaskBoundaryAction;
+  after_turn_task_id?: TurnTaskId | null;
+  at: UtcTimestamp;
+  boundary_id: EventId;
+  brief_id?: TaskBriefId | null;
+  by: TaskBriefActor;
+  note?: string | null;
+  title?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentTaskBriefSessionView".
+ */
+export interface AgentTaskBriefSessionView {
+  active?: TaskBrief | null;
+  archived?: TaskBrief[];
+  revision: Revision;
+  session_id: SessionId;
+  unrelated_open_lineages?: OpenTaskLineageSummary[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBrief".
+ */
+export interface TaskBrief {
+  archive_note?: string | null;
+  archive_reason?: TaskBriefArchiveReason | null;
+  archived_at?: UtcTimestamp | null;
+  archived_by?: TaskBriefActor | null;
+  brief_id: TaskBriefId;
+  constraints?: string[];
+  created_at: UtcTimestamp;
+  decisions_and_handoff?: string[];
+  goal: string;
+  linked_lineage_ids?: TaskLineageId[];
+  linked_user_event_ids?: EventId[];
+  milestones?: TaskBriefMilestone[];
+  revision: Revision;
+  session_id: SessionId;
+  status: TaskBriefStatus;
+  title: string;
+  updated_at: UtcTimestamp;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefMilestone".
+ */
+export interface TaskBriefMilestone {
+  id: string;
+  note?: string | null;
+  status: TaskBriefMilestoneStatus;
+  title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "OpenTaskLineageSummary".
+ */
+export interface OpenTaskLineageSummary {
+  last_active_at: UtcTimestamp;
+  lineage_id: TaskLineageId;
+  revision: Revision;
+  root_preview: string;
+  root_user_event_id: EventId;
+  source_count: number;
+  state: TaskLineageState;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -19992,6 +20436,14 @@ export interface AgentTurnView {
    * can be copied or branched from again; it cannot be continued, retried or implemented here.
    */
   imported?: boolean;
+  /**
+   * End-of-turn background memory organization status and applied items.
+   */
+  memory_organization?: AgentTurnMemoryOrganizationView | null;
+  /**
+   * In-memory live retry state while a running turn waits to retry or reconnect to the model.
+   */
+  model_retrying?: AgentModelRetryingView | null;
   next_messages?: AgentTurnHistoryCursor | null;
   peer_input?: AgentPeerInputView | null;
   plan?: PlanRecord | null;
@@ -19999,6 +20451,31 @@ export interface AgentTurnView {
   todo: TodoState;
   turn: TurnTask;
   user_messages: AgentUserMessageView[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentTurnMemoryOrganizationView".
+ */
+export interface AgentTurnMemoryOrganizationView {
+  created: number;
+  events: number;
+  ignored: number;
+  items?: AgentTurnMemoryOrganizationItem[];
+  reason?: string | null;
+  state: AgentTurnMemoryOrganizationState;
+  updated: number;
+  updated_at: UtcTimestamp;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentTurnMemoryOrganizationItem".
+ */
+export interface AgentTurnMemoryOrganizationItem {
+  action: AgentTurnMemoryOrganizationAction;
+  path?: string | null;
+  scope: string;
+  summary: string;
+  title: string;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -20226,6 +20703,40 @@ export interface AgentStartRequest {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentSubmissionProbe".
+ */
+export interface AgentSubmissionProbe {
+  command_invocation_id: CommandInvocationId;
+  session_id: SessionId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentSubmissionReceipt".
+ */
+export interface AgentSubmissionReceipt {
+  accepted: boolean;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentSubmissionResolution".
+ */
+export interface AgentSubmissionResolution {
+  action: SubmissionAction;
+  session_id: SessionId;
+  token?: CorrelationId | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentSubmissionView".
+ */
+export interface AgentSubmissionView {
+  attachment_count?: number | null;
+  state: SubmissionState;
+  text?: string | null;
+  token?: CorrelationId | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "AgentSubmitRequest".
  */
 export interface AgentSubmitRequest {
@@ -20256,6 +20767,32 @@ export interface AgentSubmitRequest {
    */
   speed_mode?: TurnSpeedMode | null;
   text: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentTaskBriefBoundaryRequest".
+ */
+export interface AgentTaskBriefBoundaryRequest {
+  expire_linked_lineages?: boolean;
+  expire_unrelated_lineage_ids?: TaskLineageId[];
+  note?: string | null;
+  session_id: SessionId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentTaskBriefListRequest".
+ */
+export interface AgentTaskBriefListRequest {
+  session_id: SessionId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "AgentTaskBriefReopenRequest".
+ */
+export interface AgentTaskBriefReopenRequest {
+  brief_id: TaskBriefId;
+  note?: string | null;
+  session_id: SessionId;
 }
 /**
  * The user takes back one thing a sub-agent's commands could do without asking.
@@ -21704,6 +22241,11 @@ export interface BrowserHostCommandV1 {
    */
   command_id: string;
   /**
+   * The top-level document present before the input was authorized. A missing binding on
+   * a legacy write requires a fresh observation rather than permission to replay the write.
+   */
+  expected_document_id?: string | null;
+  /**
    * The host of the page when Core authorized the action (none: a blank or workspace page).
    * An input action on a page that has since moved elsewhere is refused, not carried out.
    */
@@ -22341,6 +22883,69 @@ export interface CapabilityStatus {
   capability: string;
   readiness: CapabilityReadiness;
   reason_code: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointPolicy".
+ */
+export interface CheckpointPolicy {
+  hard_limit_mib: number;
+  recent_tasks: number;
+  retention_days: number;
+  soft_limit_mib: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointCommand".
+ */
+export interface CheckpointCommand {
+  change: CheckpointAction;
+  expected_revision: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointUsage".
+ */
+export interface CheckpointUsage {
+  bytes: number;
+  pinned: number;
+  protected: number;
+  reclaimable_bytes: number;
+  reclaimable_tasks: number;
+  tasks: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointQuery".
+ */
+export interface CheckpointQuery {
+  offset: number;
+  /**
+   * A draft used to quantify the next cleanup. Never saved by a read.
+   */
+  simulate?: CheckpointPolicy | null;
+  view: CheckpointScope;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointReport".
+ */
+export interface CheckpointReport {
+  charged_bytes: number;
+  items: CheckpointItem[];
+  policy: CheckpointPolicy;
+  revision: string;
+  total_rows: number;
+  usage: CheckpointUsage;
+  used_bytes: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "CheckpointResult".
+ */
+export interface CheckpointResult {
+  released_bytes: number;
+  removed_tasks: number;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -24991,6 +25596,7 @@ export interface GraphPull {
 export interface GraphPullRequest {
   acknowledge_through: GraphCounter;
   base_graph_revision?: GraphCounter | null;
+  interacting?: boolean | null;
   session: GraphSession;
 }
 /**
@@ -26294,6 +26900,129 @@ export interface MemoryExportHandle {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryFieldMatch".
+ */
+export interface MemoryFieldMatch {
+  /**
+   * Matching text or exact metadata value.
+   */
+  evidence: string;
+  field: MemorySearchField;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryFieldQuery".
+ */
+export interface MemoryFieldQuery {
+  /**
+   * Optional exact category.
+   */
+  category?: string | null;
+  /**
+   * Match any selected field. All text terms must occur within the same field.
+   *
+   * @minItems 1
+   * @maxItems 7
+   */
+  fields:
+    | [MemorySearchField]
+    | [MemorySearchField, MemorySearchField]
+    | [MemorySearchField, MemorySearchField, MemorySearchField]
+    | [MemorySearchField, MemorySearchField, MemorySearchField, MemorySearchField]
+    | [
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+      ]
+    | [
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+      ]
+    | [
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+      ];
+  /**
+   * Include separate graph references for association lookup.
+   */
+  include_related?: boolean;
+  /**
+   * Optional maximum for this group. Omit for 5 hits.
+   */
+  limit?: number | null;
+  /**
+   * Body/title: all space-separated literals. Filename: stem fragment or name with extension. Tag: exact label. UTC: YYYY, YYYY-MM or YYYY-MM-DD.
+   */
+  query: string;
+  /**
+   * Omit for current notes (active and conflicted). Select one exact status only when the request calls for that state.
+   */
+  status?: MemoryStatus | null;
+  /**
+   * Optional same-note qualifier. Use for generic text such as a format or label shared by several subjects.
+   */
+  subject?: MemorySearchSubject | null;
+}
+/**
+ * A second typed condition that must match the same note revision as the primary query.
+ *
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemorySearchSubject".
+ */
+export interface MemorySearchSubject {
+  /**
+   * Match any of these fields, independently of the primary fields.
+   *
+   * @minItems 1
+   * @maxItems 7
+   */
+  fields:
+    | [MemorySearchField]
+    | [MemorySearchField, MemorySearchField]
+    | [MemorySearchField, MemorySearchField, MemorySearchField]
+    | [MemorySearchField, MemorySearchField, MemorySearchField, MemorySearchField]
+    | [
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+      ]
+    | [
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+      ]
+    | [
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+        MemorySearchField,
+      ];
+  /**
+   * Distinctive subject using the same literal, tag, filename or date syntax.
+   */
+  query: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryForgetRequest".
  */
 export interface MemoryForgetRequest {
@@ -26352,6 +27081,15 @@ export interface MemoryForgottenPage {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryHitMetadata".
+ */
+export interface MemoryHitMetadata {
+  conflicts_with_ids?: MemoryId[];
+  id: MemoryId;
+  status: MemoryStatus;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryImportConfirm".
  */
 export interface MemoryImportConfirm {
@@ -26368,6 +27106,16 @@ export interface MemoryImportConfirm {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportDefaultModel".
+ */
+export interface MemoryImportDefaultModel {
+  available: boolean;
+  display_name: string;
+  model_profile_id: ModelProfileId;
+  unavailable_reason?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryImportEntry".
  */
 export interface MemoryImportEntry {
@@ -26377,8 +27125,10 @@ export interface MemoryImportEntry {
   index: number;
   issue?: string | null;
   name: string;
+  review?: boolean | null;
   selected: boolean;
   similar: boolean;
+  suggest_model_organize?: boolean;
   time_unknown: boolean;
   title: string;
 }
@@ -26397,6 +27147,7 @@ export interface MemoryImportOrigin {
  */
 export interface MemoryImportPick {
   kind: MemoryImportKind;
+  mode?: 'aura_native' | 'other_agent';
   vault: MemoryVaultRequest;
 }
 /**
@@ -26407,6 +27158,7 @@ export interface MemoryImportPick {
  */
 export interface MemoryImportPrepare {
   kind: MemoryImportKind;
+  mode?: 'aura_native' | 'other_agent';
   /**
    * @minItems 1
    * @maxItems 10000
@@ -26427,6 +27179,7 @@ export interface MemoryImportProject {
  * via the `definition` "MemoryImportProjects".
  */
 export interface MemoryImportProjects {
+  default_model?: MemoryImportDefaultModel | null;
   projects: MemoryImportProject[];
 }
 /**
@@ -26449,19 +27202,42 @@ export interface MemoryImportSnapshot {
  * via the `definition` "MemoryImportView".
  */
 export interface MemoryImportView {
+  /**
+   * Number of rows with complete checks, in the original enumeration order.
+   */
+  checked?: number | null;
   entries: MemoryImportEntry[];
   imported: number;
+  last_error?: string | null;
+  mode?: 'aura_native' | 'other_agent';
   next_after?: number | null;
+  non_standard_count?: number;
+  notes_created?: number | null;
   phase: MemoryImportPhase;
   selected: number;
   task_id: ArtifactId;
   total: number;
+  vault_checked?: number | null;
+  vault_total?: number | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryImportSwitchMode".
+ */
+export interface MemoryImportSwitchMode {
+  mode: MemoryImportMode;
+  task_id: ArtifactId;
+  vault: MemoryVaultRequest;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryImportTaskRequest".
  */
 export interface MemoryImportTaskRequest {
+  /**
+   * A scan request can never advance a confirmed write, even if delivered late.
+   */
+  scan_after?: number | null;
   task_id: ArtifactId;
   vault: MemoryVaultRequest;
 }
@@ -26497,6 +27273,14 @@ export interface MemoryLocalEmbeddingStatus {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryMaintenanceRetryRequest".
+ */
+export interface MemoryMaintenanceRetryRequest {
+  session_id: SessionId;
+  turn_task_id: TurnTaskId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryMutationResult".
  */
 export interface MemoryMutationResult {
@@ -26521,6 +27305,61 @@ export interface MemoryOnlineEmbedding {
   binding: ContentHash;
   dimensions: number;
   profile_id: ModelProfileId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryQueryResult".
+ */
+export interface MemoryQueryResult {
+  hits: MemorySearchToolHit[];
+  /**
+   * Index or revision changes prevented complete verification.
+   */
+  incomplete: boolean;
+  /**
+   * Another verified match exists beyond this query's limit.
+   */
+  more: boolean;
+  notice?: string | null;
+  withheld_for_credentials?: number;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemorySearchToolHit".
+ */
+export interface MemorySearchToolHit {
+  hash: string;
+  /**
+   * Only fields that matched this version, in the requested order.
+   */
+  matches: MemoryFieldMatch[];
+  metadata: MemoryHitMetadata;
+  path: string;
+  /**
+   * Conversation number accepted by memory.read.
+   */
+  reference: string;
+  /**
+   * Optional graph neighbors, distinct from direct matches.
+   */
+  related?: MemoryAssociationReference[];
+  /**
+   * Separate subject evidence, present only for a qualified lookup.
+   */
+  subject_matches?: MemoryFieldMatch[];
+  superseded_by?: MemoryReplacementReference[];
+  title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "MemoryReplacementReference".
+ */
+export interface MemoryReplacementReference {
+  id: MemoryId;
+  path: string;
+  status: MemoryStatus;
+  title: string;
+  version: string;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -26576,17 +27415,6 @@ export interface MemoryRepairResult {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemoryReplacementReference".
- */
-export interface MemoryReplacementReference {
-  id: MemoryId;
-  path: string;
-  status: MemoryStatus;
-  title: string;
-  version: string;
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemoryScopeInput".
  */
 export interface MemoryScopeInput {
@@ -26610,11 +27438,72 @@ export interface MemorySearchHit {
  * via the `definition` "MemorySearchInput".
  */
 export interface MemorySearchInput {
-  category?: string | null;
-  include_inactive?: boolean;
-  limit?: number | null;
-  query: string;
-  scope: MemoryScope;
+  /**
+   * Independent facts in result order. Up to 100 matching notes shared fairly across groups.
+   *
+   * @minItems 1
+   * @maxItems 10
+   */
+  queries:
+    | [MemoryFieldQuery]
+    | [MemoryFieldQuery, MemoryFieldQuery]
+    | [MemoryFieldQuery, MemoryFieldQuery, MemoryFieldQuery]
+    | [MemoryFieldQuery, MemoryFieldQuery, MemoryFieldQuery, MemoryFieldQuery]
+    | [MemoryFieldQuery, MemoryFieldQuery, MemoryFieldQuery, MemoryFieldQuery, MemoryFieldQuery]
+    | [
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+      ]
+    | [
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+      ]
+    | [
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+      ]
+    | [
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+      ]
+    | [
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+        MemoryFieldQuery,
+      ];
+  /**
+   * One Vault for the whole batch.
+   */
+  scope: 'global' | 'project';
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -26627,27 +27516,14 @@ export interface MemorySearchResult {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "MemorySearchToolHit".
- */
-export interface MemorySearchToolHit {
-  excerpt: string;
-  hash: string;
-  metadata: MemoryMetadata;
-  path: string;
-  scope: MemoryScope;
-  score: number;
-  semantic_similarity?: number | null;
-  superseded_by?: MemoryReplacementReference[];
-  title: string;
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "MemorySearchToolResult".
  */
 export interface MemorySearchToolResult {
-  hits: MemorySearchToolHit[];
-  incomplete: boolean;
-  withheld_for_credentials?: number;
+  /**
+   * One group per query, including empty groups, in input order.
+   */
+  results: MemoryQueryResult[];
+  scope: MemoryScope;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
@@ -26670,6 +27546,7 @@ export interface MemorySessionConsentView {
  */
 export interface MemorySettings {
   assist_recall?: boolean;
+  auto_organize?: boolean;
   global_auto_recall?: boolean;
   native_association?: NativeAssociationSettings;
   semantic_endpoint_binding?: ContentHash | null;
@@ -27279,6 +28156,17 @@ export interface ModelProviderConnectionsRequest {
   provider_id: ProviderId;
 }
 /**
+ * Sets a provider's per-60-second upload byte ceiling (in MiB).
+ *
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "ModelProviderUploadLimitRequest".
+ */
+export interface ModelProviderUploadLimitRequest {
+  expected_revision: ExpectedRevision;
+  provider_id: ProviderId;
+  upload_limit_mib_per_minute: number;
+}
+/**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "NativeAssociationSettings".
  */
@@ -27545,19 +28433,6 @@ export interface OldDataRemoveRequest {
    * The ids of the items to remove, from the listing.
    */
   ids: string[];
-}
-/**
- * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
- * via the `definition` "OpenTaskLineageSummary".
- */
-export interface OpenTaskLineageSummary {
-  last_active_at: UtcTimestamp;
-  lineage_id: TaskLineageId;
-  revision: Revision;
-  root_preview: string;
-  root_user_event_id: EventId;
-  source_count: number;
-  state: TaskLineageState;
 }
 /**
  * Whether it opened, and what the user is told either way.
@@ -29892,6 +30767,101 @@ export interface StorageSelectedFolder {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefCloseInput".
+ */
+export interface TaskBriefCloseInput {
+  authority_event_id?: EventId | null;
+  expected_revision: Revision;
+  expire_linked_lineages?: boolean;
+  milestone_dispositions?: TaskBriefMilestoneDisposition[];
+  note?: string | null;
+  reason: TaskBriefCloseReason;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefMilestoneDisposition".
+ */
+export interface TaskBriefMilestoneDisposition {
+  milestone_id: string;
+  reason: string;
+  status: TaskBriefMilestoneStatus;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefCloseResult".
+ */
+export interface TaskBriefCloseResult {
+  archived: TaskBrief;
+  expired_lineage_ids: TaskLineageId[];
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefHistoryInput".
+ */
+export interface TaskBriefHistoryInput {
+  brief_id?: TaskBriefId | null;
+  limit?: number | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefHistoryResult".
+ */
+export interface TaskBriefHistoryResult {
+  active?: TaskBriefSummary | null;
+  archived: TaskBriefSummary[];
+  detail?: TaskBrief | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefSummary".
+ */
+export interface TaskBriefSummary {
+  archive_note?: string | null;
+  archive_reason?: TaskBriefArchiveReason | null;
+  archived_at?: UtcTimestamp | null;
+  archived_by?: TaskBriefActor | null;
+  brief_id: TaskBriefId;
+  linked_user_event_count: number;
+  milestone_completed: number;
+  milestone_open: number;
+  milestone_total: number;
+  revision: Revision;
+  status: TaskBriefStatus;
+  title: string;
+  updated_at: UtcTimestamp;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefReopenInput".
+ */
+export interface TaskBriefReopenInput {
+  brief_id: TaskBriefId;
+  link_current_turn?: boolean;
+  note?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefReopenResult".
+ */
+export interface TaskBriefReopenResult {
+  paused_active?: TaskBriefSummary | null;
+  reopened: TaskBrief;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TaskBriefUpsertInput".
+ */
+export interface TaskBriefUpsertInput {
+  constraints?: string[];
+  decisions_and_handoff?: string[];
+  expected_revision?: Revision | null;
+  goal: string;
+  link_user_event_ids?: EventId[];
+  milestones?: TaskBriefMilestone[];
+  title: string;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "TaskLineage".
  */
 export interface TaskLineage {
@@ -30207,6 +31177,25 @@ export interface TodoItemDraft {
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TodoItemPatch".
+ */
+export interface TodoItemPatch {
+  item_id: TodoItemId;
+  status: TodoStatus;
+  title?: string | null;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
+ * via the `definition` "TodoMutationResult".
+ */
+export interface TodoMutationResult {
+  items: TodoItem[];
+  revision: Revision;
+  sync_note?: string | null;
+  turn_task_id: TurnTaskId;
+}
+/**
+ * This interface was referenced by `AuraContractCatalog`'s JSON-Schema
  * via the `definition` "TodoReplaceInput".
  */
 export interface TodoReplaceInput {
@@ -30219,9 +31208,10 @@ export interface TodoReplaceInput {
  */
 export interface TodoUpdateInput {
   expected_revision: Revision;
-  item_id: TodoItemId;
-  status: TodoStatus;
+  item_id?: TodoItemId | null;
+  status?: TodoStatus | null;
   title?: string | null;
+  updates?: TodoItemPatch[] | null;
 }
 /**
  * This interface was referenced by `AuraContractCatalog`'s JSON-Schema

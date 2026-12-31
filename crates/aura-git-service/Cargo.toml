@@ -26,6 +26,7 @@ aura-tool-domain = { path = "../aura-tool-domain" }
 aura-tool-registry = { path = "../aura-tool-registry" }
 aura-windows-platform = { path = "../aura-windows-platform" }
 aura-workspace-domain = { path = "../aura-workspace-domain" }
+serde.workspace = true
 serde_json.workspace = true
 time.workspace = true
 url.workspace = true

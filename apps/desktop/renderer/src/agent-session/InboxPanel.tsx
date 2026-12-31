@@ -3,12 +3,15 @@ import { MessageReferencesLine } from '../composer-references/MessageReferences'
 import { ProgramWords } from '../composer-references/MessagePrograms';
 import { referenceText } from '../composer-references/reference-text';
 import type { AgentInboxAction, AgentInboxProjection } from '@aura/contracts/generated';
-import { useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppIcon } from '../app-icons';
 import { MessageAttachments } from '../composer-attachments/MessageAttachments';
 import { MarkdownBlocks } from '../markdown-body';
+import { still } from '../motion/still';
 import { ExpandIcon, ToolIcon } from '../tool-icon';
 import { Stone } from '../ui/Stone';
+import { consumeQueueFlight, QUEUE_WAY_MS, recordAdditionFlight } from './message-flight';
+import { isTransientIdleInbox, useSending } from './sending';
 import { withoutQuoteMarks } from './quote-reply/quote-parts';
 import { queuePauseMessage } from './user-message';
 import { connectionCause, failedAction } from './failure-text';
@@ -87,9 +90,59 @@ export function InboxPanel({
       setBusy(false);
     }
   };
-  const queued = inbox.messages.filter((message) => message.destination.lane !== 'addition');
+  const queued = useMemo(
+    () => inbox.messages.filter((message) => message.destination.lane !== 'addition'),
+    [inbox.messages],
+  );
+  const sending = useSending(inbox.session_id);
+  const suppressed = isTransientIdleInbox(inbox, activeTurn, sending);
+  const listRef = useRef<HTMLOListElement>(null);
+  const knownIdsRef = useRef<Set<string>>(new Set());
+  const sessionRef = useRef(inbox.session_id);
+  useLayoutEffect(() => {
+    if (sessionRef.current !== inbox.session_id) {
+      sessionRef.current = inbox.session_id;
+      knownIdsRef.current = new Set();
+    }
+    if (suppressed) return;
+    const known = knownIdsRef.current;
+    const newIds: string[] = [];
+    for (const message of queued) {
+      if (!known.has(message.message_id)) {
+        known.add(message.message_id);
+        newIds.push(message.message_id);
+      }
+    }
+    if (!newIds.length) return;
+    const from = consumeQueueFlight(inbox.session_id);
+    const list = listRef.current;
+    if (!from || !list || still()) return;
+    const targetId = newIds.at(-1);
+    const item = Array.from(list.querySelectorAll<HTMLLIElement>('li')).find(
+      (element) => element.dataset.inboxMessageId === targetId,
+    );
+    if (!item || typeof item.animate !== 'function') return;
+    const row = item.querySelector<HTMLElement>('.agent-inbox-row');
+    const preview = (row?.querySelector<HTMLElement>('.agent-inbox-preview') ??
+      item) as HTMLElement;
+    const rect = preview.getBoundingClientRect();
+    item.animate(
+      [
+        { transform: `translateY(${from.y - rect.top}px)`, opacity: 0.35 },
+        { transform: 'none', opacity: 1 },
+      ],
+      { duration: QUEUE_WAY_MS, easing: 'cubic-bezier(0.5, 0.05, 0.15, 1)', fill: 'backwards' },
+    );
+    if (row && typeof row.animate === 'function') {
+      row.animate([{ transform: `translateX(${from.x - rect.left}px)` }, { transform: 'none' }], {
+        duration: QUEUE_WAY_MS,
+        easing: 'cubic-bezier(0.25, 0.6, 0.2, 1)',
+        fill: 'backwards',
+      });
+    }
+  }, [inbox.session_id, queued, suppressed]);
   const pauseMessage = inbox.pause_reason ? queuePauseMessage(inbox.pause_reason) : undefined;
-  if (!queued.length && !inbox.pause_reason) return null;
+  if (suppressed || (!queued.length && !inbox.pause_reason)) return null;
   return (
     <section className="dock-card agent-inbox" aria-label="消息队列">
       <header>
@@ -112,12 +165,16 @@ export function InboxPanel({
           {pauseMessage}
         </p>
       ) : null}
-      <ol>
+      <ol ref={listRef}>
         {queued.map((message) => {
           const lane = '下一轮';
           const open = shown === message.message_id;
           return (
-            <li key={message.message_id} data-open={open || undefined}>
+            <li
+              key={message.message_id}
+              data-inbox-message-id={message.message_id}
+              data-open={open || undefined}
+            >
               <div className="agent-inbox-row">
                 {editing === message.message_id ? (
                   <form
@@ -184,13 +241,23 @@ export function InboxPanel({
                           disabled={busy || Boolean(message.skills?.length)}
                           label="立即追加"
                           tip={message.skills?.length ? '带 Skill 的消息下一轮才用' : '立即追加'}
-                          onClick={() =>
+                          onClick={(event) => {
+                            const preview = event.currentTarget
+                              .closest('li')
+                              ?.querySelector('.agent-inbox-preview');
+                            if (preview) {
+                              const rect = preview.getBoundingClientRect();
+                              recordAdditionFlight(inbox.session_id, message.message_id, {
+                                x: rect.left,
+                                y: rect.top,
+                              });
+                            }
                             void mutate({
                               action: 'append',
                               message_id: message.message_id,
                               turn_task_id: activeTurn,
-                            })
-                          }
+                            });
+                          }}
                         >
                           <ToolIcon name="corner-down-right" size={16} />
                         </Stone>
@@ -211,11 +278,11 @@ export function InboxPanel({
               </div>
               {open && editing !== message.message_id ? (
                 <div className="agent-inbox-full">
-                  <MarkdownBlocks className="agent-message-text" programs text={message.text} />
                   <MessageAttachments
                     sessionId={inbox.session_id}
                     attachments={message.attachments ?? []}
                   />
+                  <MarkdownBlocks className="agent-message-text" programs text={message.text} />
                   <MessageReferencesLine references={message.references} />
                   <ChosenSkillsLine skills={message.skills} />
                 </div>

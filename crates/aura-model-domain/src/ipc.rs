@@ -26,6 +26,8 @@ pub mod model_ipc_method {
     pub const PROVIDER_RENAME: &str = "models.provider.rename";
     /// A provider's default connection and its backups.
     pub const PROVIDER_SET_CONNECTIONS: &str = "models.provider.set_connections";
+    /// A provider's per-minute upload limit in MiB.
+    pub const PROVIDER_SET_UPLOAD_LIMIT: &str = "models.provider.set_upload_limit";
     pub const PROVIDER_DELETE: &str = "models.provider.delete";
     pub const ENDPOINT_CREATE: &str = "models.endpoint.create";
     pub const ENDPOINT_CREATE_WITH_CREDENTIAL: &str = "models.endpoint.create_with_credential";
@@ -193,6 +195,15 @@ pub struct ModelProviderConnectionsRequest {
     pub provider_id: ProviderId,
     pub default_endpoint_id: Option<EndpointId>,
     pub backup_endpoint_ids: Vec<EndpointId>,
+}
+
+/// Sets a provider's per-60-second upload byte ceiling (in MiB).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelProviderUploadLimitRequest {
+    pub expected_revision: ExpectedRevision,
+    pub provider_id: ProviderId,
+    pub upload_limit_mib_per_minute: u32,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -489,6 +500,8 @@ pub struct ModelProfileUpdateRequest {
     pub historical_snapshot_max_tokens: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary_length_mode: Option<crate::SummaryLengthMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_threshold_percent: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

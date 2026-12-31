@@ -25,7 +25,10 @@ mod selection;
 #[cfg(test)]
 mod tests;
 
-const HOLDOUT: &str = "holdout-online.json";
+const HOLDOUT: &str = "holdout-043.json";
+const DEVELOPMENT: [&str; 4] =
+    ["development.json", "holdout.json", "holdout-online.json", "development-043.json"];
+const INPUT_VERSION: &str = "association-query-320/utf8-paragraph-v1";
 const PROFILES: [&str; 2] = [
     "openai/text-embedding-3-small/1536.json",
     "alibaba-cn/qwen3.7-text-embedding-flash/1024.json",
@@ -40,7 +43,7 @@ fn research_only() -> StudyResult<bool> {
 }
 
 fn freeze_directory(research: bool) -> &'static str {
-    if research { "research-frozen-online" } else { "frozen-online" }
+    if research { "research-frozen-online-043" } else { "frozen-online-043" }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -55,11 +58,34 @@ enum Split {
 struct FrozenOnline {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     research_only: bool,
+    input_version: String,
+    protocol_sha256: String,
     development_sha256: String,
     development_recording_sha256: String,
     holdout_sha256: String,
     identity: MemoryTestEmbeddingIdentity,
     retrieval: HybridProfile,
+}
+
+#[derive(Deserialize)]
+struct Protocol {
+    development_files: Vec<String>,
+    holdout_file: String,
+    input_version: String,
+    development_sha256: String,
+    holdout_sha256: String,
+}
+
+fn protocol() -> StudyResult<(Protocol, String)> {
+    let bytes = committed("protocol-043.json")?;
+    let protocol: Protocol = serde_json::from_slice(&bytes)?;
+    if protocol.development_files != DEVELOPMENT
+        || protocol.holdout_file != HOLDOUT
+        || protocol.input_version != INPUT_VERSION
+    {
+        return Err("unknown online input protocol".into());
+    }
+    Ok((protocol, digest(&bytes)))
 }
 
 struct Dataset {
@@ -69,11 +95,18 @@ struct Dataset {
 
 impl Dataset {
     fn development() -> StudyResult<Self> {
-        let a = committed("development.json")?;
-        let b = committed("holdout.json")?;
-        let mut topics = serde_json::from_slice::<Vec<Topic>>(&a)?;
-        topics.extend(serde_json::from_slice::<Vec<Topic>>(&b)?);
-        Ok(Self { topics, sha256: digest(&[a, b].concat()) })
+        let mut corpus = Vec::new();
+        let mut topics = Vec::new();
+        for name in DEVELOPMENT {
+            let bytes = committed(name)?;
+            topics.extend(serde_json::from_slice::<Vec<Topic>>(&bytes)?);
+            corpus.extend(bytes);
+        }
+        let sha256 = digest(&corpus);
+        if sha256 != protocol()?.0.development_sha256 {
+            return Err("development split differs from the committed protocol".into());
+        }
+        Ok(Self { topics, sha256 })
     }
     fn committed(name: &str) -> StudyResult<Self> {
         let bytes = committed(name)?;
@@ -84,10 +117,18 @@ impl Dataset {
 impl FrozenOnline {
     fn committed() -> StudyResult<(Self, Dataset)> {
         let research = research_only()?;
+        let (protocol, protocol_sha256) = protocol()?;
         let required = PROFILES.map(|profile| format!("{}/{profile}", freeze_directory(research)));
         for path in &required {
             let sealed: Self = serde_json::from_slice(&committed(path)?)?;
-            if sealed.research_only != research || freeze_path(&sealed.identity, research)? != *path
+            sealed.retrieval.validate()?;
+            if sealed.research_only != research
+                || freeze_path(&sealed.identity, research)? != *path
+                || sealed.identity.catalog_model_id != sealed.identity.model
+                || sealed.input_version != INPUT_VERSION
+                || sealed.protocol_sha256 != protocol_sha256
+                || sealed.development_sha256 != protocol.development_sha256
+                || sealed.holdout_sha256 != protocol.holdout_sha256
             {
                 return Err("committed freeze identity or purpose mismatch".into());
             }
@@ -152,8 +193,12 @@ impl EmbeddingSource for CaptureInputs {
                 text: input.text.to_owned(),
                 sha256: hash,
             });
-            // A nonzero placeholder drives the ordinary segment builder and query path.
-            encoded.push(EncodedInput::whole(input, vec![1.0, 0.0]));
+            // Both vectors are nonzero. Orthogonality avoids unrelated artificial matches
+            // consuming the production budget during input export.
+            encoded.push(EncodedInput::whole(
+                input,
+                if is_query { vec![0.0, 1.0] } else { vec![1.0, 0.0] },
+            ));
         }
         Ok(EmbeddingBatch { space_id: self.space.id().clone(), inputs: encoded })
     }
@@ -210,6 +255,15 @@ fn write_new(path: &Path, value: &impl Serialize) -> StudyResult<()> {
 }
 
 #[test]
+#[cfg(feature = "test-fixtures")]
+fn compare_retrieval_layers_on_frozen_development() -> StudyResult<()> {
+    let dataset = Dataset::development()?;
+    let corpus = Corpus::stage(&dataset.topics)?;
+    super::quality::compare_layers(&corpus, &dataset.topics, "development")?;
+    Ok(())
+}
+
+#[test]
 #[ignore = "exports synthetic inputs for an isolated online recording"]
 fn export_online_recording_inputs() -> StudyResult<()> {
     let (split, dataset, max_input_bytes) = match env::var("AURA_MEMORY_ONLINE_SPLIT")?.as_str() {
@@ -232,6 +286,7 @@ fn export_online_recording_inputs() -> StudyResult<()> {
         ),
         &serde_json::json!({
             "schema_version": 1, "split": split, "corpus_sha256": dataset.sha256,
+            "input_version": INPUT_VERSION,
             "max_input_bytes": max_input_bytes, "texts": texts,
         }),
     )
@@ -289,7 +344,8 @@ fn freeze_path(identity: &MemoryTestEmbeddingIdentity, research: bool) -> StudyR
 #[ignore = "uses the chosen development profile to produce a freeze file for review and commit"]
 fn freeze_recorded_online_profile() -> StudyResult<()> {
     let development = Dataset::development()?;
-    let holdout_sha256 = digest(&committed(HOLDOUT)?);
+    let (protocol, protocol_sha256) = protocol()?;
+    let holdout_sha256 = protocol.holdout_sha256;
     let recording = fs::read(env::var("AURA_MEMORY_ONLINE_DEVELOPMENT_RECORDING")?)?;
     let source = Arc::new(Replay::open(&recording, Split::Development, &development.sha256, None)?);
     let retrieval =
@@ -319,6 +375,8 @@ fn freeze_recorded_online_profile() -> StudyResult<()> {
         &path,
         &FrozenOnline {
             research_only: research,
+            input_version: INPUT_VERSION.into(),
+            protocol_sha256,
             development_sha256: development.sha256,
             development_recording_sha256: digest(&recording),
             holdout_sha256,
@@ -339,7 +397,11 @@ fn evaluate_frozen_recorded_online_holdout() -> StudyResult<()> {
         &holdout.sha256,
         Some(&frozen.identity),
     )?);
-    let before = evaluate(&Corpus::stage(&holdout.topics)?, &holdout.topics, true)?;
+    let corpus = Corpus::stage(&holdout.topics)?;
+    #[cfg(feature = "test-fixtures")]
+    let before = super::quality::compare_layers(&corpus, &holdout.topics, "holdout")?;
+    #[cfg(not(feature = "test-fixtures"))]
+    let before = evaluate(&corpus, &holdout.topics, true)?;
     let (corpus, _) = stage_replay(&holdout.topics, &source, frozen.retrieval)?;
     let after = evaluate_replay(&corpus, &holdout.topics, &source)?;
     print_quality("holdout", "literal", None, &before, None, true);
@@ -351,5 +413,8 @@ fn evaluate_frozen_recorded_online_holdout() -> StudyResult<()> {
         Some(&before),
         true,
     );
+    if !frozen.research_only && !after.qualifies(&before) {
+        return Err("online model did not qualify on the independent holdout".into());
+    }
     Ok(())
 }

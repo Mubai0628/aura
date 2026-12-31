@@ -39,6 +39,10 @@ CREATE INDEX memory_entries_body_hash ON memory_entries(body_hash);
 CREATE INDEX memory_entries_updated_at ON memory_entries(updated_at DESC,relative_path);
 CREATE INDEX memory_entries_standing ON memory_entries(relative_path)
     WHERE standing=1 AND valid=1 AND status IN ('active','conflicted','superseded');
+CREATE INDEX memory_entries_high_priority_prefs ON memory_entries(importance DESC, updated_at DESC, relative_path)
+    WHERE status='active' AND valid=1 AND standing=0 AND importance>=4 AND category IN ('conventions','decisions');
+CREATE INDEX memory_entries_active_catalog ON memory_entries(updated_at DESC, relative_path)
+    WHERE status='active' AND valid=1;
 -- memory_fts is initialized by memory/search_index.sql.
 CREATE TABLE memory_links (
     source_path TEXT NOT NULL REFERENCES memory_entries(relative_path) ON DELETE CASCADE,

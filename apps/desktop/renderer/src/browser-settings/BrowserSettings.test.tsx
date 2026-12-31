@@ -21,18 +21,38 @@ const shown = (
 
 let getSettings: ReturnType<typeof vi.fn>;
 let updateSettings: ReturnType<typeof vi.fn>;
-let command: ReturnType<typeof vi.fn>;
+let command: ReturnType<
+  typeof vi.fn<
+    (input: { kind: string }) => Promise<{ ok: boolean; message?: string; changed?: boolean }>
+  >
+>;
 beforeEach(() => {
   getSettings = vi.fn(async () => ({ ok: true, value: shown() }));
   updateSettings = vi.fn(async (request: { settings: BrowserSettingsSnapshot['settings'] }) => ({
     ok: true,
     value: { ...shown(), revision: 4, settings: request.settings },
   }));
-  command = vi.fn(async () => ({ ok: true }));
+  command = vi.fn(async () => ({ ok: true, changed: true }));
+  const privacy = (input: { kind: string }) =>
+    input.kind === 'preview'
+      ? Promise.resolve({
+          ok: true,
+          preview: { id: 'previewed-all', origin: null, domain: '', tabs: 2, affected: [] },
+        })
+      : command(input);
   Object.defineProperty(window, 'aura', {
     configurable: true,
     value: {
-      v1: { browser: { getSettings, updateSettings, command, pages: vi.fn(), onState: vi.fn() } },
+      v1: {
+        browser: {
+          getSettings,
+          updateSettings,
+          command,
+          privacy,
+          pages: vi.fn(),
+          onState: vi.fn(),
+        },
+      },
     },
   });
 });
@@ -114,23 +134,19 @@ describe('设置 → 高级功能', () => {
     await screen.findByText('docs.rs');
     await user.click(screen.getByRole('button', { name: '清除浏览数据' }));
     expect(command).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: '清除' }));
-    expect(command).toHaveBeenCalledWith({ kind: 'clear-data' });
+    await user.click(await screen.findByRole('button', { name: '清除' }));
+    expect(command).toHaveBeenCalledWith({ kind: 'clear', id: 'previewed-all' });
     expect(await screen.findByText('已清除')).toBeTruthy();
   });
 
-  it('browsing data that was not cleared says why and that it is kept', async () => {
+  it('an unconfirmed clearing keeps the reason and lets the user review the scope again', async () => {
     command.mockResolvedValueOnce({ ok: false, message: '浏览器没有回应' });
     const user = userEvent.setup();
     render(<BrowserSettings coreReady />);
     await screen.findByText('docs.rs');
     await user.click(screen.getByRole('button', { name: '清除浏览数据' }));
-    await user.click(screen.getByRole('button', { name: '清除' }));
-    expect(
-      await screen.findByText(
-        '浏览数据没有清除（浏览器没有回应），登录状态和缓存仍在；请稍后再试。',
-      ),
-    ).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: '清除' }));
+    expect(await screen.findByText(/浏览器没有回应/u)).toBeTruthy();
   });
 
   it('settings that were not read can be read again from 重试', async () => {
@@ -178,5 +194,18 @@ describe('设置 → 高级功能 after Core comes back', () => {
     view.rerender(<BrowserSettings coreReady />);
     await screen.findByText('docs.rs');
     expect(screen.queryByText(/浏览器设置没有读到/u)).toBeNull();
+  });
+
+  it('unlocks saving state when updateSettings rejects instead of freezing the page', async () => {
+    const user = userEvent.setup();
+    updateSettings.mockRejectedValueOnce(new Error('IPC rejected'));
+    render(<BrowserSettings coreReady />);
+    await screen.findByText('docs.rs');
+    const toggle = screen.getByRole<HTMLButtonElement>('switch', { name: '启用内置浏览器' });
+    await user.click(toggle);
+    expect((await screen.findByRole('alert')).textContent).toBe('浏览器设置没有保存，请重试。');
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    await user.click(toggle);
+    expect(updateSettings).toHaveBeenCalledTimes(2);
   });
 });

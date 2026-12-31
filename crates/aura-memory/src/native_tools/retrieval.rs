@@ -1,15 +1,13 @@
 use super::*;
 use crate::canvas::{NoteKey, Scope};
-use aura_domain_common::{MemoryId, WorkspacePath};
+use aura_domain_common::MemoryId;
 use std::collections::BTreeSet;
 
 impl MemoryService {
-    pub(super) fn annotate_search(
+    pub(super) fn number_recent(
         &self,
         vault: &Vault,
-        workspace: &MemoryWorkspace,
         session: SessionId,
-        with_related: bool,
         value: &mut Value,
     ) -> MemoryResult<()> {
         let hits = value["hits"]
@@ -31,7 +29,32 @@ impl MemoryService {
         let references = self.references.show(session, &direct)?;
         #[cfg(feature = "test-fixtures")]
         crate::search_probe::mark("assign_numbers");
+        for (hit, reference) in hits.iter_mut().zip(references) {
+            hit["reference"] = Value::String(reference);
+        }
+        Ok(())
+    }
+
+    pub(super) fn number_groups(
+        &self,
+        vault: &Vault,
+        workspace: &MemoryWorkspace,
+        session: SessionId,
+        input: &MemorySearchInput,
+        results: &mut [MemoryQueryResult],
+        direct: &[Seen],
+    ) -> MemoryResult<()> {
+        #[cfg(feature = "test-fixtures")]
+        crate::search_probe::mark("field_search");
+        let references = self.references.show(session, direct)?;
+        #[cfg(feature = "test-fixtures")]
+        crate::search_probe::mark("assign_numbers");
         let policy = self.native_association_settings();
+        let with_related = input
+            .queries
+            .iter()
+            .zip(results.iter())
+            .any(|(q, r)| q.include_related && !r.hits.is_empty());
         let view = (with_related && policy.search_related)
             .then(|| {
                 let project = match vault.scope() {
@@ -57,8 +80,15 @@ impl MemoryService {
         crate::search_probe::mark("related_view");
         let mut count = 0;
         let mut shown = direct.iter().map(|row| row.subject).collect::<BTreeSet<_>>();
-        for ((hit, seen), reference) in hits.iter_mut().zip(direct).zip(references) {
-            hit["reference"] = Value::String(reference);
+        let hits = results
+            .iter_mut()
+            .zip(input.queries.iter())
+            .flat_map(|(group, q)| group.hits.iter_mut().map(move |hit| (hit, q.include_related)));
+        for (((hit, include_related), seen), reference) in hits.zip(direct).zip(references) {
+            hit.reference = reference;
+            if !include_related {
+                continue;
+            }
             let Some(view) = &view else { continue };
             let key = view.key_for(vault, seen.id_in(vault.scope())?);
             if view.nodes.get(&key).is_none_or(|node| node.content_hash != seen.hash) {
@@ -93,61 +123,10 @@ impl MemoryService {
                 });
                 count += 1;
             }
-            if !related.is_empty() {
-                hit["related"] = encode(&related)?;
-            }
+            hit.related = related;
         }
         Ok(())
     }
-}
-
-pub(super) fn tagged(
-    vault: &Vault,
-    query: &MemorySearchInput,
-    tag: &str,
-) -> MemoryResult<MemorySearchResult> {
-    if tag.is_empty() {
-        return Err(MemoryError::Invalid("memory tag query requires a label"));
-    }
-    // An explicit tool read waits for a watcher batch instead of failing as busy.
-    let state = vault.lock();
-    vault.require_available()?;
-    let paths = state.index.tagged_paths(
-        tag,
-        query.category.as_deref(),
-        query.include_inactive,
-        query.limit.unwrap_or(20).clamp(1, 100),
-    )?;
-    drop(state);
-    let mut result = MemorySearchResult {
-        hits: Vec::with_capacity(paths.len()),
-        incomplete: false,
-        withheld_for_credentials: 0,
-    };
-    for (path, hash) in paths {
-        let checked = WorkspacePath::parse(&path).ok().and_then(|p| vault.read_path(&p).ok());
-        let Some(note) = checked.filter(|note| {
-            note.hash == hash && note.note.metadata.tags.iter().any(|value| value == tag)
-        }) else {
-            result.incomplete = true;
-            continue;
-        };
-        if !safe_read(&note)? {
-            result.withheld_for_credentials += 1;
-            continue;
-        }
-        let title = note.note.title();
-        result.hits.push(MemorySearchHit {
-            scope: vault.scope().scope(),
-            path,
-            title,
-            hash,
-            metadata: note.note.metadata,
-            excerpt: note.note.body.chars().take(480).collect(),
-            score: 1.0,
-        });
-    }
-    Ok(result)
 }
 
 pub(super) fn current_neighbor(

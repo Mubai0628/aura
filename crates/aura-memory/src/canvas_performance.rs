@@ -62,6 +62,7 @@ fn edit_p95_gate_accepts_the_limit_and_excludes_only_the_slowest_sample() {
 
 fn measure(limits: &PublicationLimits) -> Vec<String> {
     let total = limits.total;
+    let mut trace = HostTrace::new(total);
     let root = tempfile::tempdir().expect("isolated benchmark Vault");
     let data = root.path();
     let roots = VaultRoots::new(data.join("notes"), data.join("memory-vaults"));
@@ -112,6 +113,7 @@ fn measure(limits: &PublicationLimits) -> Vec<String> {
         assert_eq!(settle(&memory).nodes.len(), total);
         let published = start.elapsed();
         full.push(published);
+        trace.record("full", sample, published);
         println!(
             "native corpus={total} full_sample={sample} index_ms={:.2} projection_ms={:.2}",
             indexed.as_secs_f64() * 1_000.0,
@@ -136,7 +138,9 @@ fn measure(limits: &PublicationLimits) -> Vec<String> {
         edit(&vault, i);
         let view = settle(&memory);
         assert!(view.revision > revision);
-        edits.push(start.elapsed());
+        let elapsed = start.elapsed();
+        edits.push(elapsed);
+        trace.record("edit", i + 1, elapsed);
         revision = view.revision;
         for (is_archived, samples) in [(true, &mut archive), (false, &mut restore)] {
             let start = Instant::now();
@@ -149,7 +153,9 @@ fn measure(limits: &PublicationLimits) -> Vec<String> {
                 .filter(|node| node.weight.as_ref().is_some_and(|w| w.archived_sources != 0))
                 .count();
             assert_eq!(affected, if is_archived { 1_000 } else { 0 });
-            samples.push(start.elapsed());
+            let elapsed = start.elapsed();
+            samples.push(elapsed);
+            trace.record(if is_archived { "archive" } else { "restore" }, i + 1, elapsed);
         }
     }
     // A new note changes the document count; it must not rescore the whole Vault.
@@ -159,7 +165,9 @@ fn measure(limits: &PublicationLimits) -> Vec<String> {
         create(&vault, count + i);
         let view = settle(&memory);
         assert!(view.revision > revision);
-        creates.push(start.elapsed());
+        let elapsed = start.elapsed();
+        creates.push(elapsed);
+        trace.record("create", i + 1, elapsed);
         revision = view.revision;
     }
     let exceeded = [
@@ -181,6 +189,32 @@ fn measure(limits: &PublicationLimits) -> Vec<String> {
         size(&roots.cache.with_file_name("memory-association-control")),
     );
     exceeded
+}
+
+struct HostTrace {
+    total: usize,
+    start: Instant,
+    cpu: Option<aura_windows_platform::CpuLoad>,
+}
+
+impl HostTrace {
+    fn new(total: usize) -> Self {
+        Self { total, start: Instant::now(), cpu: aura_windows_platform::CpuLoad::start().ok() }
+    }
+
+    fn record(&mut self, action: &str, sample: usize, cost: Duration) {
+        let busy = self.cpu.as_mut().and_then(|cpu| cpu.busy_percent().ok());
+        let free = aura_windows_platform::physical_memory().ok().map(|memory| memory.available);
+        let rss = aura_windows_platform::current_process_working_set()
+            .ok()
+            .map(|memory| memory.working_set_bytes);
+        println!(
+            "native_load corpus={} action={action} sample={sample} elapsed_ms={:.2} cost_ms={:.2} cpu_percent={busy:?} free_bytes={free:?} rss={rss:?}",
+            self.total,
+            self.start.elapsed().as_secs_f64() * 1000.0,
+            cost.as_secs_f64() * 1000.0
+        );
+    }
 }
 
 fn metrics(

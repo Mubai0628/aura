@@ -32,6 +32,72 @@ struct LocalBatch<'a> {
 }
 
 impl VaultVectors {
+    pub(super) fn try_hydrate_readonly(
+        &self,
+        vault: &Vault,
+        source: &dyn EmbeddingSource,
+    ) -> Result<bool, EmbeddingError> {
+        let project_generation =
+            vault.active_project_generation().ok_or(EmbeddingError::SelectionChanged)?;
+        let space = source.space().id();
+        if self.ready(vault, space).is_ok() {
+            return Ok(true);
+        }
+        let mut plan = self.reconcile.try_lock().map_err(|_| EmbeddingError::Pending)?;
+        let epoch = self.engine.epoch.load(Ordering::Acquire);
+        let revision = vault.recall_revision().map_err(|_| EmbeddingError::Pending)?;
+        {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.reset {
+                return Ok(false);
+            }
+        }
+        let Some(observed) = FileRevision::read(&self.path) else {
+            return Ok(false);
+        };
+        let Some(db) =
+            VectorStore::open_readonly(&self.path, vault.identity(), &space.to_string())?
+        else {
+            return Ok(false);
+        };
+        let work = Work::new(vault, &db, space, revision, project_generation, epoch)?;
+        if !work.pending.is_empty() || !work.obsolete.is_empty() || db.has_orphan_vectors()? {
+            return Ok(false);
+        }
+        let matrix = db.load(source.space().spec().dimensions)?;
+        drop(db);
+        if FileRevision::read(&self.path).as_ref() != Some(&observed) {
+            return Ok(false);
+        }
+        let still_current = vault.recall_revision().ok() == Some(revision)
+            && self.engine.epoch.load(Ordering::Acquire) == epoch
+            && vault.active_project_generation() == Some(project_generation);
+        if !still_current {
+            return Ok(false);
+        }
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.reset {
+            return Ok(false);
+        }
+        state.commit_revision = state.commit_revision.wrapping_add(1);
+        let changed = state.commit_revision;
+        state.vectors = Some(MatrixRevision {
+            space: space.clone(),
+            revision: changed,
+            file: observed,
+            matrix: Arc::new(matrix),
+        });
+        let mut coverage = work.coverage;
+        coverage.pending = false;
+        coverage.failure = work.withheld_reason.map(failure);
+        state.coverage = coverage;
+        state.withheld_reason = work.withheld_reason;
+        state.retry_after = None;
+        state.complete = Some((space.clone(), revision));
+        *plan = None;
+        Ok(true)
+    }
+
     pub(super) fn reconcile(
         &self,
         vault: &Vault,
@@ -44,7 +110,9 @@ impl VaultVectors {
         if self.ready(vault, space).is_ok() {
             return Ok(false);
         }
-        source.prepare()?;
+        if self.try_hydrate_readonly(vault, source)? {
+            return Ok(false);
+        }
         let mut plan = self.reconcile.try_lock().map_err(|_| EmbeddingError::Pending)?;
         let epoch = self.engine.epoch.load(Ordering::Acquire);
         let revision = vault.recall_revision().map_err(|_| EmbeddingError::Pending)?;
@@ -71,6 +139,9 @@ impl VaultVectors {
             *plan = Some(Work::new(vault, &db, space, revision, project_generation, epoch)?);
         }
         let work = plan.as_mut().expect("created backfill plan");
+        if !work.pending.is_empty() {
+            source.prepare()?;
+        }
         let dimensions = source.space().spec().dimensions;
         let mut base = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -118,8 +189,9 @@ impl VaultVectors {
             return Err(EmbeddingError::SelectionChanged);
         }
         let complete = prepared.len() == work.pending.len();
-        if !prepared.is_empty() || !added.is_empty() || complete {
-            db.commit(&prepared, added, complete.then_some(work.obsolete.as_slice()))?;
+        let needs_prune = complete && (!work.obsolete.is_empty() || db.has_orphan_vectors()?);
+        if !prepared.is_empty() || !added.is_empty() || needs_prune {
+            db.commit(&prepared, added, needs_prune.then_some(work.obsolete.as_slice()))?;
         }
         let updates = prepared
             .iter()

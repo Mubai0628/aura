@@ -1,5 +1,5 @@
 import type { AgentApprovalReview, AgentTeamMemberView } from '@aura/contracts/generated';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ApprovalPanel } from '../agent-session/ApprovalPanel';
 import { Conversation } from '../agent-session/Conversation';
 import { useAgentSession } from '../agent-session/useAgentSession';
@@ -10,6 +10,7 @@ import { refreshAgentTeam, showAgentTeam } from './team-store';
 import { WorktreeChanges } from './WorktreeChanges';
 import './agent-team.css';
 import { stopFailure } from './failure-words';
+import { runViewTransition } from '../motion/view-transition';
 
 const CLOSED = { merged: '已合回', discarded: '已丢弃' } as const;
 
@@ -48,6 +49,11 @@ export function AgentRecord({
 }) {
   const agent = useAgentSession(member.session_id);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
+  const attachViewport = useCallback((node: HTMLDivElement | null) => {
+    viewportRef.current = node;
+    setViewportElement(node);
+  }, []);
   const [stopping, setStopping] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [changes, setChanges] = useState(false);
@@ -82,7 +88,9 @@ export function AgentRecord({
         <nav aria-label="会话路径" className="agent-team-record-path">
           <button
             className="agent-team-record-up"
-            onClick={() => focusAgent(parentSessionId, undefined)}
+            onClick={() =>
+              runViewTransition('subagent-back', () => focusAgent(parentSessionId, undefined))
+            }
             type="button"
           >
             {parentTitle || '新会话'}
@@ -132,18 +140,21 @@ export function AgentRecord({
           <WorktreeChanges agent={member.agent} sessionId={parentSessionId} />
         </div>
       ) : null}
-      <div className="agent-team-record-scroll" ref={viewportRef}>
+      <div className="agent-team-record-scroll" ref={attachViewport}>
         <div className="conversation-column">
           <Conversation
             readOnly
             sessionId={member.session_id}
             projection={agent.projection}
             viewportRef={viewportRef}
+            viewportElement={viewportElement}
             onChanged={agent.refresh}
             loading={agent.loading}
             error={agent.error}
             loadOlder={agent.loadOlder}
             loadTurnOlder={agent.loadTurnOlder}
+            dynamicallyLoadedSteps={agent.dynamicallyLoadedSteps}
+            dynamicallyLoadedUsers={agent.dynamicallyLoadedUsers}
           />
         </div>
       </div>

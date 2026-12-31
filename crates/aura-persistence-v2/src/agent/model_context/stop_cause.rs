@@ -49,6 +49,7 @@ pub enum StopCause {
         block: Option<(String, String)>,
     },
     NoFinishingCall,
+    OutputLimitExhausted,
     RepeatedMistake,
     UnverifiedDelivery,
     /// The provider failed the run's last step; `asked_again` when a step of it was retried.
@@ -94,6 +95,7 @@ pub fn stop_cause(
             block: hook_block(db, run, &["turn.before_complete"])?,
         },
         "agent.protocol_not_completed" => StopCause::NoFinishingCall,
+        "agent.output_limit_exhausted" => StopCause::OutputLimitExhausted,
         "agent.deterministic_correction_exhausted" => StopCause::RepeatedMistake,
         "agent.exact_artifact_unverified" => StopCause::UnverifiedDelivery,
         "agent.execution_interrupted" => execution_stop(db, run)?,
@@ -133,6 +135,10 @@ impl StopCause {
                 "it ended twice without the call that finishes a turn in its mode, even after a reminder"
                     .into()
             }
+            Self::OutputLimitExhausted => {
+                "consecutive responses hit the output-token limit without a usable answer or tool call"
+                    .into()
+            }
             Self::UnverifiedDelivery => "the delivered file still did not verify against the user's explicit verbatim requirement".into(),
             Self::RepeatedMistake => {
                 "the same mistake in a tool call's arguments came again after it had been pointed out twice"
@@ -143,6 +149,9 @@ impl StopCause {
                 match (failure.code.as_str(), failure.category) {
                     ("model_reasoning_loop", _) => format!(
                         "the model's reasoning for its last step kept returning to the same passage without starting an answer{again}"
+                    ),
+                    ("model_leaked_tool_markup", _) => format!(
+                        "the model's last step wrote raw tool-call markup into plain text instead of calling tools cleanly{again}"
                     ),
                     (_, ModelFailureCategory::Persistence) => {
                         format!("Aura could not record the answer to its last step{again}")
@@ -201,6 +210,9 @@ impl StopCause {
                 ("model_reasoning_loop", _) => {
                     "None of it was kept. Decide the next step early and keep the reasoning short."
                 }
+                ("model_leaked_tool_markup", _) => {
+                    "None of it was kept. Call tools through the structured tool interface with exact declared tool names instead of writing XML or DSML tags in text."
+                }
                 (
                     _,
                     ModelFailureCategory::Authentication
@@ -222,6 +234,9 @@ impl StopCause {
             Self::ModelDisabled => "The user needs to re-enable that model or choose another one.",
             Self::CompactionFailed | Self::CompactionNoProgress => {
                 "The history above is as it was."
+            }
+            Self::OutputLimitExhausted => {
+                "The user can raise the model's max output tokens, lower the reasoning effort, or compact context before continuing."
             }
             Self::Internal => "If it happens again, tell the user.",
             _ => return None,
@@ -251,6 +266,9 @@ impl StopCause {
             .into(),
             Self::NoFinishingCall => {
                 "它两次结束时都没有调用这个模式结束一轮要用的工具，提醒后也一样".into()
+            }
+            Self::OutputLimitExhausted => {
+                "连续多次在思考或生成阶段触及最大输出上限，未能产生有效回复或工具调用".into()
             }
             Self::RepeatedMistake => "同一个工具参数错误指出两次后又出现了".into(),
             Self::UnverifiedDelivery => "交付文件里仍未核对到用户要求逐字保留的内容".into(),

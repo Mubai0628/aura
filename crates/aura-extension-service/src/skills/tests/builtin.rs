@@ -111,3 +111,28 @@ fn a_skill_that_comes_with_aura_is_switched_off_but_never_removed() {
     assert_eq!(f.view(NAME)["state"], "disabled");
     assert!(loading::load(&f.runtime, None, NAME, None).expect("read").is_err());
 }
+
+#[test]
+fn all_four_authoring_skills_come_with_aura_clean_and_searchable() {
+    let f = Fixture::new();
+    f.runtime.include_builtin_skills();
+    for (name, query) in [
+        ("write-aura-plugin", "插件"),
+        ("write-aura-skill", "SKILL.md"),
+        ("write-aura-mcp", "MCP"),
+        ("write-aura-hook", "Hook"),
+    ] {
+        let skill = f.view(name);
+        assert_eq!(skill["source"], "aura_builtin", "{name}");
+        assert_eq!(skill["state"], "ready", "{name}: {skill}");
+        assert_eq!(skill["warnings"], json!([]), "{name}: {skill}");
+        assert_eq!(skill["missing_references"], json!([]), "{name}: {skill}");
+        let loaded = loading::load(&f.runtime, None, name, None).expect("read").expect("loaded");
+        assert!(!loaded.instructions.trim().is_empty(), "{name}");
+        let (found, _) = loading::search(&f.runtime, None, query, 20).expect("search");
+        assert!(
+            found.iter().any(|item| item.name == name),
+            "query {query} should find {name}, got {found:?}"
+        );
+    }
+}

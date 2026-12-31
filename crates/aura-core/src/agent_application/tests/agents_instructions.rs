@@ -18,9 +18,12 @@ pub(super) fn agents_block(request: &Value) -> String {
     text[start..end].to_owned()
 }
 
-/// State at the request's active checkpoint.
+/// State at the request's trailing task-state carrier.
 fn task_state(request: &Value) -> String {
-    let text = instructions(request);
+    let messages = request["messages"].as_array().expect("messages");
+    let last = messages.last().expect("trailing task state message");
+    assert_eq!(last["role"], "user");
+    let text = last["content"].as_str().expect("trailing task state");
     let (_, state) = text.split_once("<Current-Task-State>").expect("checkpoint state");
     state.split_once("</Current-Task-State>").expect("closed checkpoint state").0.to_owned()
 }

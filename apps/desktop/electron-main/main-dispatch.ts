@@ -44,6 +44,7 @@ const WORKSPACE_LIFECYCLE_PREPARE_EVENT_CHANNEL = 'aura:v1:workspace-lifecycle-p
  * workspace lifecycle preparation to the Renderer.
  */
 export interface MainDispatchState {
+  forgetSession?: (session: string) => Promise<void>;
   /** Main's current Core supervisor, read where the code read it before. */
   supervisor: () => CoreSupervisor | undefined;
   /** The active Aura window, read where the code read it before. */
@@ -271,6 +272,14 @@ export function createMainDispatch(deps: MainDispatchState) {
       })) as P03MainResult[Command];
     }
 
+    if (command === 'session.delete') {
+      const removed = await activeSupervisor.requestP03(
+        'session.delete',
+        params as P03MainParams['session.delete'],
+      );
+      await deps.forgetSession?.(removed.session_id);
+      return removed as P03MainResult[Command];
+    }
     return (await activeSupervisor.requestP03<P03CoreCommand>(
       command as P03CoreCommand,
       params as P03CoreParams[P03CoreCommand],

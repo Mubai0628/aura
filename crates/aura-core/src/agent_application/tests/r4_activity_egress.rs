@@ -65,23 +65,19 @@ fn dynamic_tail(body: &serde_json::Value) -> String {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    // OpenAI Chat: the trailing `system`/`developer` message after the history.
+    // OpenAI Chat & Anthropic Messages: the trailing `user` message after the history.
     if let Some(messages) = body["messages"].as_array()
-        && let Some(last) =
-            messages.iter().rev().find(|m| m["role"] == "system" || m["role"] == "developer")
+        && let Some(last) = messages.last()
+        && last["role"] == "user"
     {
         return parts_to_text(&last["content"]);
     }
-    // OpenAI Responses: the trailing `developer` input item, whose content is a part array.
+    // OpenAI Responses: the trailing `user` input item, whose content is a part array.
     if let Some(input) = body["input"].as_array()
-        && let Some(item) =
-            input.iter().rev().find(|item| item["role"] == "developer" || item["role"] == "system")
+        && let Some(item) = input.last()
+        && item["role"] == "user"
     {
         return parts_to_text(&item["content"]);
-    }
-    // Anthropic: the trailing system string.
-    if let Some(system) = body["system"].as_str() {
-        return system.to_owned();
     }
     String::new()
 }

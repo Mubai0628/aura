@@ -1,41 +1,9 @@
-//! Continuing a turn a restart of Core cut off: by itself when Main says Core restarted while Aura
-//! stayed open, or when the user presses 继续. Either way the turn that continues it says "继续",
-//! as the user would type it, ahead of whatever is queued. Nothing the cut-off turn left
-//! unfinished is replayed: its history already says which calls did not run and which results
-//! are unknown, and the model reads that as it reads any history.
+//! Allocate one independent run against a verified interruption without accepting new user input.
 use super::*;
 use aura_core_base::append_core_log;
 use aura_core_broker::agent_store::StoreStep;
 use aura_persistence_v2::agent::restart_continuation::{self as record, Decision};
-
-/// What the continuing turn says, as the user would.
-const CONTINUE: &str = "继续";
-
-/// A "继续" for a cut-off turn.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Continuation {
-    after: TurnTaskId,
-    /// Set when Aura continues by itself: why Core restarted, and when the new Core started.
-    automatic: Option<(CoreRestartCause, UtcTimestamp)>,
-}
-
-impl Continuation {
-    /// Inside the transaction that creates `turn`. Aura's own continuation is recorded, and the
-    /// queue the restart paused follows it as it would have followed the cut-off turn; after the
-    /// user's 继续 the queue stays paused until the user resumes it.
-    pub(super) fn record(
-        self,
-        tx: &aura_persistence_core::Transaction<'_>,
-        turn: &TurnTask,
-        at: UtcTimestamp,
-    ) -> aura_persistence_core::StoreResult<()> {
-        let Some((cause, restarted_at)) = self.automatic else {
-            return Ok(());
-        };
-        record::record(tx, turn.turn_task_id, self.after, cause, restarted_at, at)?;
-        aura_persistence_v2::agent::inbox::resume(tx, turn.session_id, at)
-    }
-}
+use aura_persistence_v2::agent::resumption;
 
 impl AgentApplication {
     /// Starts [`Self::continue_after_restart`] on its own task, once per process: Core calls it
@@ -83,7 +51,18 @@ impl AgentApplication {
             let outcome = if decision == Decision::Continue {
                 let automatic = Some((cause, restarted_at));
                 match self
-                    .start_continuation(CommandInvocationId::new(), cut.session_id, turn, automatic)
+                    .start_continuation(
+                        CommandInvocationId::new(),
+                        AgentContinueRequest {
+                            session_id: cut.session_id,
+                            turn_task_id: turn,
+                            expected_revision: None,
+                            confirmed_through: None,
+                            reviewed_interruption: None,
+                            root_user_event_id: None,
+                        },
+                        automatic,
+                    )
                     .await
                 {
                     Ok(_) => "continued",
@@ -107,73 +86,181 @@ impl AgentApplication {
         decisions
     }
 
-    /// The user's 继续 for a turn a restart cut off. The queue stays paused.
+    /// The desktop binds a manual action to the version and immutable input it displayed.
     pub async fn continue_turn(
         self: &Arc<Self>,
         command: CommandInvocationId,
         request: AgentContinueRequest,
     ) -> anyhow::Result<AgentRunProjection> {
-        let turn = request.turn_task_id;
-        let session = request.session_id;
-        let current = self
-            .store
-            .read(StoreStep::operation("agent.continue.check"), move |db| {
-                Ok(turns::load(db, turn)?.session_id == session && record::cut_off(db, turn)?)
-            })
-            .await?;
-        anyhow::ensure!(
-            current,
-            "agent.continue_stale: 这一轮已经继续过或会话有了新的进展，请刷新后再看"
-        );
-        self.start_continuation(command, session, turn, None).await
+        self.start_continuation(command, request, None).await
     }
 
-    /// Starts the "继续" turn with the session's model, or the cut-off run's when the session
-    /// has none, and the thinking level the cut-off turn used.
     async fn start_continuation(
         self: &Arc<Self>,
         command: CommandInvocationId,
-        session_id: SessionId,
-        after: TurnTaskId,
+        request: AgentContinueRequest,
         automatic: Option<(CoreRestartCause, UtcTimestamp)>,
     ) -> anyhow::Result<AgentRunProjection> {
-        let configured = self
+        let session_id = request.session_id;
+        let after = request.turn_task_id;
+        let confirmed = request.confirmed_through;
+        let reviewing = request.reviewed_interruption.is_some();
+        self.ensure_session(session_id).await?;
+        let core_started_at = Self::core_process_started_at();
+        let (point, mut configured, existing) = self
             .store
-            .read(StoreStep::operation("agent.continue.configuration"), move |db| {
-                store::configuration(db, turns::load(db, after)?.agent_run_id)
+            .read(StoreStep::operation("agent.continue.check"), move |db| {
+                let source = turns::load(db, after)?;
+                let point = resumption::ResumePoint::from(&source);
+                let current = request.expected_revision == Some(point.revision)
+                    && request.root_user_event_id == Some(point.root_user_event_id);
+                let legacy_restart = request.expected_revision.is_none()
+                    && request.root_user_event_id.is_none()
+                    && record::cut_off(db, after)?;
+                if point.session_id != session_id
+                    || reviewing && (!current || automatic.is_some())
+                    || !current && (!legacy_restart || confirmed.is_some())
+                {
+                    return Err(aura_persistence_core::PersistenceCoreError::Invalid(
+                        "agent.continue_stale",
+                    ));
+                }
+                let successor = resumption::successor(db, point)?;
+                if successor.is_none() {
+                    if automatic.is_some() {
+                        resumption::verify(db, point, confirmed)?;
+                    } else if reviewing {
+                        resumption::require_interruption(db, point, confirmed)?;
+                    } else {
+                        resumption::verify_manual(
+                            db,
+                            point,
+                            confirmed,
+                            Some(core_started_at),
+                            |pid, started| super::changes::observe_process(pid, started).0,
+                        )?;
+                    }
+                }
+                Ok((point, store::configuration(db, source.agent_run_id)?, successor))
             })
             .await?;
-        let model_profile_id = self
-            .execution
-            .persistence
-            .session_model_binding(session_id)?
-            .map_or(configured.request.model_profile_id, |binding| binding.model_profile_id);
-        let request = AgentStartRequest {
-            session_id,
-            model_profile_id,
-            text: CONTINUE.to_owned(),
-            mode: AgentTaskMode::Normal,
-            goal_budget: None,
-            explicit_backend_id: None,
-            skill_ids: Vec::new(),
-            reasoning_effort: configured.request.reasoning_effort,
-            speed_mode: configured.request.speed_mode.clone(),
-            computer_mode: configured.request.computer_mode,
-            attachments: Vec::new(),
-            references: Vec::new(),
+        if let Some(agent_run_id) = existing {
+            return Ok(self.status(&AgentRunRequest { session_id, agent_run_id }).await?);
+        }
+        let binding = self.execution.persistence.session_model_binding(session_id)?;
+        if configured.purpose == AgentTaskPurpose::PeerDispatch {
+            anyhow::ensure!(
+                automatic.is_none() && binding.is_some(),
+                "agent.continue_peer_unavailable"
+            );
+        }
+        let model = binding.map_or(configured.request.model_profile_id, |b| b.model_profile_id);
+        self.preflight_temporary_start(session_id, configured.purpose, model).await?;
+        anyhow::ensure!(
+            self.p05
+                .model_config
+                .snapshot()?
+                .registry
+                .models
+                .get(&model)
+                .is_some_and(|m| m.enabled),
+            "model.profile_unavailable"
+        );
+        let at = UtcTimestamp::now();
+        let bundle = aura_prompt_runtime::freeze_prompt_bundle(
+            &aura_prompt_runtime::ValidatedPromptBundle::embedded()?,
+            &self.settings.prompt_snapshot()?,
+            TurnTaskId::new(),
+            env!("CARGO_PKG_VERSION"),
+            at,
+        )?;
+        // References, attachments and the sender remain on the original event. No user
+        // acceptance hook or file import runs a second time.
+        configured.request.model_profile_id = model;
+        configured.tool_settings = self.settings.tool_settings_snapshot()?;
+        // Hold off other Aura publishers until this exact file revision and the
+        // immutable operation bindings are both checked on the claim path.
+        let mut reservation = None;
+        let reviewed = if let Some(ack) = request.reviewed_interruption {
+            reservation = Some(self.reserve_changes(session_id).await?);
+            let snapshot = self
+                .change_preview(AgentChangeRequest {
+                    session_id,
+                    turn_task_id: after,
+                    since_user_event_id: None,
+                })
+                .await?;
+            Some(
+                resumption::ReviewedInterruption::checked(
+                    ack,
+                    &snapshot,
+                    confirmed.unwrap_or(after),
+                )
+                .map_err(|_| anyhow::anyhow!("agent.continue_review_changed"))?,
+            )
+        } else {
+            None
         };
-        let continuation = Continuation { after, automatic };
-        self.start_purpose(
-            command,
-            request,
-            None,
-            None,
-            AgentTaskPurpose::Conversation,
-            None,
-            Some(continuation),
-            None,
-        )
-        .await
+        let (agent_run_id, created) = self
+            .store
+            .write(StoreStep::operation("agent.continue.claim"), move |journal| {
+                journal.database.unit_of_work(|tx| {
+                    if let Some(run) = resumption::successor(tx, point)? {
+                        return Ok((run, false));
+                    }
+                    super::team::require_start(tx, session_id)?;
+                    if let Some((_, restarted)) = automatic
+                        && record::decide(tx, after, restarted)? != Decision::Continue
+                    {
+                        return Err(aura_persistence_core::PersistenceCoreError::Conflict);
+                    }
+                    for artifact in &bundle.artifacts {
+                        aura_persistence_core::artifact::put(
+                            tx,
+                            artifact.artifact_id,
+                            &bundle.snapshot.id.to_string(),
+                            &artifact.media_type,
+                            &artifact.bytes,
+                            at,
+                        )?;
+                    }
+                    aura_persistence_v2::context::insert_bundle(tx, session_id, &bundle.snapshot)?;
+                    // No other submission or restore can enter this writer until commit.
+                    drop(reservation);
+                    let turn = if automatic.is_none() && reviewed.is_none() {
+                        resumption::start_manual(
+                            tx,
+                            point,
+                            confirmed,
+                            Some(core_started_at),
+                            |pid, started| super::changes::observe_process(pid, started).0,
+                            bundle.snapshot.id,
+                            at,
+                        )?
+                    } else {
+                        resumption::start(
+                            tx,
+                            point,
+                            confirmed,
+                            reviewed.as_ref(),
+                            bundle.snapshot.id,
+                            at,
+                        )?
+                    };
+                    if let Some((cause, restarted_at)) = automatic {
+                        record::record(tx, turn.turn_task_id, after, cause, restarted_at, at)?;
+                        aura_persistence_v2::agent::inbox::resume(tx, session_id, at)?;
+                    }
+                    configured.request.mode = turn.mode;
+                    store::configure(tx, turn.agent_run_id, &configured, command, at)?;
+                    Ok::<_, aura_persistence_core::PersistenceCoreError>((turn.agent_run_id, true))
+                })
+            })
+            .await?;
+        if created {
+            self.launch(agent_run_id)?;
+        }
+        Ok(self.status(&AgentRunRequest { session_id, agent_run_id }).await?)
     }
 }
 

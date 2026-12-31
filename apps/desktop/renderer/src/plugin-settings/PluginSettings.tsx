@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   HookEntryView,
   McpServerView,
@@ -47,6 +47,7 @@ export function PluginSettings({
   const [loadError, setLoadError] = useState<string>();
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState<string>();
+  const busyRef = useRef(false);
   const [notice, setNotice] = useState<Notice>();
   // The plugin whose dialog is open, by name.
   const [opened, setOpened] = useState<string>();
@@ -118,7 +119,8 @@ export function PluginSettings({
   }, [starting, running]);
 
   async function run(label: string, work: () => Promise<Notice | undefined>) {
-    if (busy) return false;
+    if (busyRef.current || busy) return false;
+    busyRef.current = true;
     setBusy(label);
     setNotice(undefined);
     try {
@@ -131,6 +133,7 @@ export function PluginSettings({
       setReload((value) => value + 1);
       return false;
     } finally {
+      busyRef.current = false;
       setBusy(undefined);
     }
   }

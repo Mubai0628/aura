@@ -24,6 +24,10 @@ use crate::{
 
 const NAMESPACE: &str = "aura.desktop.test.setup";
 
+mod installer_exit;
+mod installer_handshake;
+mod installer_process;
+
 fn namespace() -> BundleNamespace {
     NAMESPACE.parse().unwrap()
 }
@@ -60,14 +64,21 @@ impl Work {
 
     /// A payload folder for `version` and the setup program packed from it.
     fn release(&self, version: &str) -> PathBuf {
+        self.release_from(version, None)
+    }
+
+    fn release_from(&self, version: &str, program: Option<&[u8]>) -> PathBuf {
+        let image = |kind: &str| {
+            program.map_or_else(|| format!("{kind} {version}").into_bytes(), <[u8]>::to_vec)
+        };
         let payload = self.folder.path().join(format!("payload-{version}"));
         let folder = payload.join("versions").join(version);
         fs::create_dir_all(folder.join("resources")).unwrap();
         fs::write(payload.join("Aura.ico"), b"icon").unwrap();
-        let desktop = format!("desktop {version}").into_bytes();
-        let core = format!("core {version}").into_bytes();
+        let desktop = image("desktop");
+        let core = image("core");
         let launcher = format!("launcher {version}").into_bytes();
-        let setup = format!("setup {version}").into_bytes();
+        let setup = image("setup");
         fs::write(folder.join("AuraLauncher.exe"), &launcher).unwrap();
         fs::write(folder.join("aura-setup.exe"), &setup).unwrap();
         fs::write(folder.join("Aura.exe"), &desktop).unwrap();

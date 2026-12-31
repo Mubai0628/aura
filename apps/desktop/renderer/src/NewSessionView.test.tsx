@@ -46,6 +46,16 @@ beforeEach(() => {
         submitAgentMessage: submit,
         startAgent: start,
         renameSession: rename,
+        readAgentHistory: vi.fn(async () => ({
+          ok: true,
+          value: {
+            session_id: 'server-session',
+            turns: [],
+            active: null,
+            has_more_older: false,
+            inbox: null,
+          },
+        })),
         getPermissionDefaults: async () => ({ ok: true, value: { mode: 'read_only' } }),
         // The task modes are built-in commands of Core's catalog.
         listCommands: async () => ({

@@ -3,7 +3,7 @@
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 4;
+  z-index: 6;
   padding: 0 clamp(18px, round(4vw, 1px), 52px) 14px;
   background: transparent;
 }
@@ -61,12 +61,6 @@
   outline: 0;
   background: transparent;
   line-height: 1.6;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .composer:not(:has(.composer-resize-handle:active)) textarea {
-    transition: height 180ms var(--ease-out);
-  }
 }
 
 .composer-resize-handle {

@@ -163,6 +163,14 @@ impl AgentExecution {
             },
             ToolBatchAdmissionOutcomeV1::Admitted(value) => *value,
         };
+        let repeated = checkpoint::repeated_calls(
+            self.journal.lock()?.database.connection(),
+            batch.invocation_identity.turn_task_id,
+            admitted
+                .validated_calls
+                .iter()
+                .map(|call| (&call.call, call.definition.canonical_name.as_str())),
+        )?;
         let mut contexts = BTreeMap::new();
         let mut prior_writes = std::collections::BTreeSet::new();
         let mut planning = vec![];
@@ -214,6 +222,20 @@ impl AgentExecution {
                     tool_call_id: call.call.tool_call_id,
                     instance: instance.clone(),
                     resources: planning::hook_rejection(),
+                    runtime_required_scopes: vec![],
+                    resolver_additional_scopes: vec![],
+                });
+                continue;
+            }
+            if repeated.contains(&call.call.tool_call_id) {
+                safe_feedback.insert(call.call.tool_call_id, "这项操作在原任务中已有执行记录。本次未重复执行。请按原操作编号核对回执、接收会话或当前页面，只处理尚未完成的部分。".into());
+                planning.push(FrozenToolCallPlanningInputV1 {
+                    tool_call_id: call.call.tool_call_id,
+                    instance: instance.clone(),
+                    resources: planning::rejection_with(
+                        ToolNotExecutedReasonV1::ResourceClaimResolutionFailed,
+                        ToolResourceErrorCode::PriorEffect,
+                    ),
                     runtime_required_scopes: vec![],
                     resolver_additional_scopes: vec![],
                 });

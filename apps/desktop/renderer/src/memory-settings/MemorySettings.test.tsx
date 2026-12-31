@@ -310,3 +310,36 @@ test('each memory action that did not go through names itself and what did not c
   await choose(project, '导出 ZIP');
   expect(await screen.findByText('磁盘空间不够，Vault 没有导出；腾出空间后再试。')).toBeTruthy();
 });
+
+test('auto organize switch defaults on with hint and saves false when toggled off', async () => {
+  let stored: MemorySettingsSnapshot = {
+    revision: 1,
+    settings: { assist_recall: true, global_auto_recall: true },
+    issue: null,
+  };
+  const invoke = withProject(async (command: string, input: MemorySettingsUpdate) => {
+    if (command === 'memory.vaults.get') return { ok: true, value: snapshot };
+    if (command === 'memory.settings.update') {
+      stored = { ...stored, revision: (stored.revision ?? 0) + 1, settings: input.settings };
+      return { ok: true, value: stored };
+    }
+    if (command === 'memory.settings.get') return { ok: true, value: stored };
+    return { ok: true, value: null };
+  });
+  render(<MemorySettings coreReady />);
+  await userEvent.click(await screen.findByRole('button', { name: '记忆设置' }));
+  expect(await screen.findByText('在对话结尾自动让模型总结记忆')).toBeTruthy();
+  const toggle = screen.getByRole('switch', { name: '自动整理' });
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  await userEvent.click(toggle);
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith(
+      'memory.settings.update',
+      expect.objectContaining({
+        expected_revision: 1,
+        settings: expect.objectContaining({ auto_organize: false }),
+      }),
+    ),
+  );
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+});

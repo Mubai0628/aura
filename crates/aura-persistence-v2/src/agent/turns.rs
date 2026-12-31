@@ -4,7 +4,14 @@ use aura_persistence_core::{PersistenceCoreError as Error, StoreResult, record};
 use rusqlite::{Connection, Transaction, params};
 
 pub fn load(db: &Connection, id: TurnTaskId) -> StoreResult<TurnTask> {
-    let (revision, state, payload) = super::turn(db, id)?;
+    try_load(db, id)?.ok_or(Error::Sqlite(rusqlite::Error::QueryReturnedNoRows))
+}
+pub fn try_load(db: &Connection, id: TurnTaskId) -> StoreResult<Option<TurnTask>> {
+    let (revision, state, payload) = match super::turn(db, id) {
+        Ok(row) => row,
+        Err(Error::Sqlite(rusqlite::Error::QueryReturnedNoRows)) => return Ok(None),
+        Err(error) => return Err(error),
+    };
     let turn: TurnTask = serde_json::from_value(payload)?;
     if turn.turn_task_id != id
         || record::sql_u64(turn.revision.value())? != revision
@@ -12,14 +19,23 @@ pub fn load(db: &Connection, id: TurnTaskId) -> StoreResult<TurnTask> {
     {
         return Err(Error::Conflict);
     }
-    Ok(turn)
+    Ok(Some(turn))
 }
 pub fn load_run(db: &Connection, id: AgentRunId) -> StoreResult<AgentRun> {
-    let (state, revision, raw): (String, i64, String) = db.query_row(
-        "SELECT state,revision,payload FROM agent_runs WHERE id=?1",
-        [id.to_string()],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
+    try_load_run(db, id)?.ok_or(Error::Sqlite(rusqlite::Error::QueryReturnedNoRows))
+}
+pub fn try_load_run(db: &Connection, id: AgentRunId) -> StoreResult<Option<AgentRun>> {
+    use rusqlite::OptionalExtension;
+    let Some((state, revision, raw)): Option<(String, i64, String)> = db
+        .query_row(
+            "SELECT state,revision,payload FROM agent_runs WHERE id=?1",
+            [id.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
     let run: AgentRun = record::decode(&raw)?;
     if run.agent_run_id != id
         || revision != record::sql_u64(run.revision.value())?
@@ -27,7 +43,7 @@ pub fn load_run(db: &Connection, id: AgentRunId) -> StoreResult<AgentRun> {
     {
         return Err(Error::Conflict);
     }
-    Ok(run)
+    Ok(Some(run))
 }
 pub fn insert(tx: &Transaction<'_>, turn: &TurnTask, run: &AgentRun) -> StoreResult<()> {
     super::session::user_message(tx, turn.session_id, turn.root_user_event_id)?;

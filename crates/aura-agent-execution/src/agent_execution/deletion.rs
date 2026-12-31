@@ -32,7 +32,10 @@ pub(super) const REFUSALS: [(&str, aura_domain_common::ErrorCategory); 5] = [
 pub(super) struct RecycleFailure(pub std::io::Error);
 
 /// The object the operation names, found again now: where it is and what it is.
-fn target(service: &AgentExecution, call: &CallContext) -> Result<(PathBuf, NativePathInfo)> {
+fn target(
+    service: &AgentExecution,
+    call: &CallContext,
+) -> Result<(PathBuf, NativePathInfo, Option<WorkspacePath>)> {
     let content = &call.operation.content;
     for resource in &content.resources {
         match resource {
@@ -51,7 +54,7 @@ fn target(service: &AgentExecution, call: &CallContext) -> Result<(PathBuf, Nati
                         REPLACED
                     );
                 }
-                return Ok((resolved.absolute_path, info));
+                return Ok((resolved.absolute_path, info, Some(canonical_relative_path.clone())));
             }
             ResourceDescriptor::ExternalGrant { grant_id } => {
                 let relative = WorkspacePath::parse(
@@ -66,7 +69,7 @@ fn target(service: &AgentExecution, call: &CallContext) -> Result<(PathBuf, Nati
                     content.identity.correlation_id,
                 )?;
                 let info = file.file.info().clone();
-                return Ok((info.final_path.clone(), info));
+                return Ok((info.final_path.clone(), info, None));
             }
             ResourceDescriptor::ExternalPath { canonical_path, identity, .. }
             | ResourceDescriptor::SystemPath { canonical_path, identity, .. }
@@ -76,7 +79,7 @@ fn target(service: &AgentExecution, call: &CallContext) -> Result<(PathBuf, Nati
                 if let Some(expected) = identity {
                     ensure!(aura_workspace::domain_identity(&info.identity) == *expected, REPLACED);
                 }
-                return Ok((path, info));
+                return Ok((path, info, None));
             }
             _ => {}
         }
@@ -97,7 +100,7 @@ pub(super) fn delete(
 ) -> Result<AgentFileDeleteResult> {
     let input: AgentFileDeleteInput =
         serde_json::from_value(call.operation.content.action.clone())?;
-    let (path, info) = target(service, call)?;
+    let (path, info, workspace) = target(service, call)?;
     ensure!(!info.is_reparse_point, LINK);
     let shell = shell_path(&info);
     let outcome = if input.permanent {
@@ -108,8 +111,29 @@ pub(super) fn delete(
         }
         AgentFileDeleteOutcome::Deleted
     } else {
+        let pending = if let Some(relative) = workspace.filter(|_| !info.is_directory) {
+            let resolver = service.workspace.resolver(call.snapshot.workspace_id)?;
+            let finish = aura_fs_tools::begin_recycle_checkpoint(
+                &resolver,
+                &relative,
+                &aura_workspace::domain_identity(&info.identity),
+            )?;
+            // Capturing a Git baseline can take time. Check the approved object
+            // again after that work, before giving the path to the shell.
+            let (current, actual, _) = target(service, call)?;
+            ensure!(current == path && actual == info, REPLACED);
+            finish.map(|f| (resolver, f))
+        } else {
+            None
+        };
         match super::recycle::move_to_recycle_bin(&shell).map_err(RecycleFailure)? {
-            RecycleOutcome::Recycled => AgentFileDeleteOutcome::Recycled,
+            RecycleOutcome::Recycled => {
+                if let Some((resolver, finish)) = pending {
+                    finish(&resolver)
+                        .map_err(aura_fs_tools::FsToolError::ReconciliationRequired)?;
+                }
+                AgentFileDeleteOutcome::Recycled
+            }
             RecycleOutcome::NotRecyclable => bail!(NOT_RECYCLABLE),
         }
     };

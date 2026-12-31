@@ -6,6 +6,21 @@ fn message(refusal: &Value) -> &str {
     refusal["message"].as_str().unwrap_or("")
 }
 
+#[test]
+fn checkpoint_refusals_are_distinct_from_malformed_tool_arguments() {
+    for (code, expected) in [
+        ("checkpoint.quota", "fs.checkpoint_full"),
+        ("checkpoint.not_saved", "fs.checkpoint_unavailable"),
+    ] {
+        let error = anyhow::Error::from(F::InvalidRequest(format!("{code}: fixture detail")));
+        let refusal = rejection("fs.write", &Value::Null, &error).expect("named");
+        assert_eq!(refusal["code"], expected);
+        assert_eq!(refusal["retryable"], false);
+        assert!(message(&refusal).contains("Nothing was changed."));
+        assert!(!message(&refusal).contains("fixture detail"));
+    }
+}
+
 /// A write to a file another program holds (a log Start-Process is writing) says why, as a
 /// read of a file it holds without sharing already did.
 #[test]

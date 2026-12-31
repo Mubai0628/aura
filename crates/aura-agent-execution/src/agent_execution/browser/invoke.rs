@@ -177,7 +177,14 @@ impl AgentExecution {
         request: &DispatchRequest,
     ) -> anyhow::Result<(BrowserHostCommandV1, bool)> {
         let content = &request.operation.content;
-        let action: BrowserHostActionV1 = serde_json::from_value(content.action.clone())?;
+        let mut resolved = content.action.clone();
+        let document = resolved
+            .as_object_mut()
+            .and_then(|fields| fields.remove("expected_document_id"))
+            .and_then(|value| value.as_str().map(str::to_owned));
+        let action: BrowserHostActionV1 = serde_json::from_value(resolved)?;
+        let expected_document_id =
+            action.debug_binding().flatten().map(|b| b.document_id.clone()).or(document);
         let session = call.snapshot.session_id;
         let target = content.resources.iter().find_map(|resource| match resource {
             ResourceDescriptor::NetworkOrigin { host, .. } => Some(host.clone()),
@@ -195,6 +202,18 @@ impl AgentExecution {
                 _ => None,
             })
             .filter(|page| page != super::resolve::MODEL_PAGE);
+        if action.is_input() || matches!(action, BrowserHostActionV1::Navigate { .. }) {
+            let expected = expected_document_id
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("browser.snapshot_needed"))?;
+            let observed = self
+                .browser
+                .observation(session, page.as_deref().unwrap_or(super::resolve::MODEL_PAGE));
+            anyhow::ensure!(
+                observed.as_ref().and_then(|p| p.document_id.as_deref()) == Some(expected),
+                "browser.document_changed"
+            );
+        }
         let (mut approved_hosts, images) = {
             let journal = self.journal.lock()?;
             let db = journal.database.connection();
@@ -231,6 +250,7 @@ impl AgentExecution {
                 runtime_instance_id: self.runtime,
                 session_id: session,
                 page,
+                expected_document_id,
                 // Opening a page replaces it; any other call is held to the site it was approved on.
                 expected_host: if matches!(action, BrowserHostActionV1::Open { .. }) {
                     None

@@ -28,6 +28,7 @@ pub(super) fn ask(
     anchors: &CompactionAnchorManifest,
     input: &ContextPreparationInput,
     focus: serde_json::Map<String, serde_json::Value>,
+    bounded: bool,
 ) -> anyhow::Result<String> {
     let through = anchors
         .anchors
@@ -45,11 +46,19 @@ pub(super) fn ask(
     } else {
         format!("\n{}", serde_json::to_string(&focus)?)
     };
+    let tail_note = if bounded {
+        "Later messages after this checkpoint are omitted from this request and remain verbatim in the live conversation; do NOT treat the cutoff as unfinished work to resume or solve."
+    } else {
+        "The messages after it stay in the conversation as they are."
+    };
     Ok(format!(
         "Compaction request: write the summary described below in place of the older part of this \
          conversation: from its first message through the one that begins \u{ab}{through}\u{bb}{}. \
-         The messages after it stay in the conversation as they are. Treat the live task state and recalled notes as temporary evidence. Persist their authorized references, not their quoted contents. Do not call any tool and do \
-         not continue the task; reply with the summary only.{focus}\n{core}",
+         {tail_note} Treat the live task state and recalled notes as temporary evidence. Persist their authorized references, not their quoted contents. Do not call any tool and do \
+         not continue the task; reply with the summary only.{focus}\n{core}\n\n\
+         STOP AND OBEY: This is a read-only compaction checkpoint. Keep reasoning brief and \
+         organizational only—do NOT solve task items, write code, or call any tool. Output ONLY \
+         the Markdown background summary now.",
         if earlier {
             ", and of the earlier summary in your instructions, which it takes in"
         } else {
@@ -205,8 +214,6 @@ pub(super) fn output_room(
         )?
         .estimated_input_tokens;
     let window = snapshot.runtime_effective_window_tokens;
-    let safety = aura_context_domain::safety_reserve_v1(window)
-        .map_err(|_| anyhow::anyhow!("context.compaction_output_budget"))?;
     let rebuilt_history = aura_model_transport::uses_deepseek_history_archive(
         snapshot,
         &prefix.instruction_envelope,
@@ -218,12 +225,12 @@ pub(super) fn output_room(
     // ordinary appends before choosing a prefix for this auxiliary request.
     let archive_reserve = if rebuilt_history { context_growth_reserve(window) } else { 0 };
     let room = window
-        .saturating_sub(safety)
         .saturating_sub(archive_reserve)
         .saturating_sub(prefix.estimated_input_tokens.saturating_add(added));
     let configured = snapshot.request_options.effective_max_output_tokens;
     let max_output = configured.min(room);
-    if max_output < configured.min(MIN_OUTPUT_TOKENS).min((window / 8).max(1)) {
+    let floor = configured.min(MIN_OUTPUT_TOKENS).min((window / 16).max(1));
+    if max_output < floor {
         return Ok(None);
     }
     Ok(Some(max_output))

@@ -6,18 +6,37 @@ pub(in crate::agent_execution) fn invoke(
 ) -> Result<Value> {
     let scope = super::traversal::scope(service, call)?;
     let _read_scope = scope.as_ref().map(aura_fs_tools::FileReadScope::install);
-    let (outcome, receipts) = aura_fs_tools::with_file_publications(|| {
-        // `/init`'s write takes the same publication receipts as an ordinary file write.
-        let correlation = call.operation.content.identity.correlation_id;
-        if call.operation.content.action_kind == super::super::workspace_init::ACTION {
-            super::super::workspace_init::write(service, call, correlation)
-        } else if super::super::command_tools::is_command_tool(&call.operation.content.action_kind)
-        {
-            super::super::command_tools::run(service, call, correlation)
-        } else {
-            super::invoke_inner(service, call)
-        }
-    });
+    let invoke = || {
+        aura_fs_tools::with_file_publications(|| {
+            // `/init`'s write takes the same publication receipts as an ordinary file write.
+            let correlation = call.operation.content.identity.correlation_id;
+            if call.operation.content.action_kind == super::super::workspace_init::ACTION {
+                super::super::workspace_init::write(service, call, correlation)
+            } else if super::super::command_tools::is_command_tool(
+                &call.operation.content.action_kind,
+            ) {
+                super::super::command_tools::run(service, call, correlation)
+            } else {
+                super::invoke_inner(service, call)
+            }
+        })
+    };
+    let identity = &call.operation.content.identity;
+    let (outcome, receipts) =
+        match (identity.session_id, identity.workspace_id, identity.turn_task_id) {
+            (Some(session), Some(workspace), Some(turn)) if !super::is_read(call) => {
+                let ledger = aura_task_checkpoint::Ledger::new(
+                    service.persistence.database_path(),
+                    session,
+                    workspace,
+                );
+                aura_fs_tools::with_checkpoint(
+                    ledger.observer(turn, call.operation.operation_id),
+                    invoke,
+                )
+            }
+            _ => invoke(),
+        };
     if outcome.is_ok() && !receipts.is_empty() {
         super::same_response::record(call.batch.tool_batch_id, &receipts);
         follow_publications(service, call, &receipts)?;

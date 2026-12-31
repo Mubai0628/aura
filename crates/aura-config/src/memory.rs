@@ -61,6 +61,8 @@ pub struct MemorySettings {
     pub assist_recall: bool,
     #[serde(default = "enabled_by_default")]
     pub global_auto_recall: bool,
+    #[serde(default = "enabled_by_default")]
+    pub auto_organize: bool,
     #[serde(default)]
     pub semantic_mode: MemorySemanticMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,6 +79,7 @@ impl Default for MemorySettings {
         Self {
             assist_recall: enabled_by_default(),
             global_auto_recall: enabled_by_default(),
+            auto_organize: enabled_by_default(),
             semantic_mode: MemorySemanticMode::Off,
             semantic_online_model: None,
             semantic_model: None,
@@ -159,6 +162,7 @@ pub(crate) fn settings_from_document(
             field.as_str(),
             "assist_recall"
                 | "global_auto_recall"
+                | "auto_organize"
                 | "native_association"
                 | "automatic_maintenance"
                 | "event_retention_days"
@@ -177,6 +181,7 @@ pub(crate) fn settings_from_document(
     for (field, setting) in [
         ("assist_recall", &mut settings.assist_recall),
         ("global_auto_recall", &mut settings.global_auto_recall),
+        ("auto_organize", &mut settings.auto_organize),
     ] {
         if let Some(value) = document.values.get(field) {
             *setting =
@@ -186,6 +191,16 @@ pub(crate) fn settings_from_document(
                     expected: "boolean",
                 })?;
         }
+    }
+    if !document.values.contains_key("auto_organize")
+        && let Some(value) = document.values.get("automatic_maintenance")
+    {
+        settings.auto_organize =
+            value.as_bool().ok_or_else(|| ConfigValidationError::InvalidModuleFieldType {
+                module: ConfigModule::Memory,
+                field: "automatic_maintenance".into(),
+                expected: "boolean",
+            })?;
     }
     if let Some(value) = document.values.get("native_association") {
         settings.native_association =
@@ -248,10 +263,11 @@ impl SettingsFacade {
             settings: MemorySettings {
                 assist_recall: false,
                 global_auto_recall: false,
+                auto_organize: false,
                 ..Default::default()
             },
             issue: Some(
-                "记忆设置不可用。辅助召回已关闭。请重试、恢复上一版有效配置或重置此设置域。记忆文件不会被重置。".into(),
+                "记忆设置不可用。辅助召回与自动整理已关闭。请重试、恢复上一版有效配置或重置此设置域。记忆文件不会被重置。".into(),
             ),
         }
     }
@@ -267,6 +283,7 @@ impl SettingsFacade {
         self.update(ConfigModule::Memory, expected_revision, |values| {
             values.insert("assist_recall".into(), Value::Bool(settings.assist_recall));
             values.insert("global_auto_recall".into(), Value::Bool(settings.global_auto_recall));
+            values.insert("auto_organize".into(), Value::Bool(settings.auto_organize));
             values.remove("automatic_maintenance");
             values.remove("event_retention_days");
             values.insert(

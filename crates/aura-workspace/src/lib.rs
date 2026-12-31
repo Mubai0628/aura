@@ -25,7 +25,7 @@ pub use catalog::{
     CatalogBuildPhase, CatalogBuildStatus, CatalogChange, CatalogCommitHold, CatalogEntry,
     CatalogOpenReport, CatalogOptions, CatalogUpdate, CatalogUpdateReport, DecodedText,
     NameMatchMode, PathCatalog, UnindexedListing, children_beyond_index, decode_text,
-    decode_text_with_encoding, encode_text,
+    decode_text_with_encoding, encode_text, project_search_includes,
 };
 pub use error::WorkspaceError;
 pub use lifecycle_log::{LifecycleLog, route_lifecycle_log};

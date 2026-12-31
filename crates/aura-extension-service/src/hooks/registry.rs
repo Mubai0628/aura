@@ -140,9 +140,13 @@ pub(crate) fn plugin_entry_views(plugins: &crate::plugins::PluginRuntime) -> Vec
 }
 
 fn read_manifest(root: &Path) -> Option<String> {
+    let root_meta = std::fs::symlink_metadata(root).ok()?;
+    if !root_meta.is_dir() || crate::skills::reparse_point(&root_meta) {
+        return None;
+    }
     let path = root.join(HOOK_MANIFEST_FILE);
     let metadata = std::fs::symlink_metadata(&path).ok()?;
-    (metadata.is_file() && metadata.len() <= 16 * 1024)
+    (metadata.is_file() && !crate::skills::reparse_point(&metadata) && metadata.len() <= 16 * 1024)
         .then(|| std::fs::read_to_string(path).ok())
         .flatten()
 }

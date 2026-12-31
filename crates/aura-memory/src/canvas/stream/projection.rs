@@ -33,7 +33,7 @@ pub(super) fn render(
             && matches_note(node, filter, &query)
         {
             let mut projected = graph_node(node, id, open.workspace_id);
-            projected.pending = view.pending;
+            projected.pending = node.pending;
             nodes.insert(id, projected);
             positions.insert(id, node.position);
         }
@@ -223,7 +223,7 @@ fn graph_node(node: &CanvasNode, id: GraphNodeId, view: Option<WorkspaceId>) -> 
         updated_at: node.updated_at,
         content_hash: Some(node.content_hash.clone()),
         standing: node.standing,
-        pending: false,
+        pending: node.pending,
         radius: node.radius,
         neighbors_total: count(node.degree),
         neighbors_visible: 0,

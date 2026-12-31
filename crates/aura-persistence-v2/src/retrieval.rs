@@ -163,6 +163,20 @@ impl QueryTerms {
         self.words.is_empty()
     }
 
+    /// Frequency selection can leave an isolated word from a much longer request.
+    pub fn only_word(&self) -> Option<&str> {
+        match self.words.as_slice() {
+            [word] => Some(word),
+            _ => None,
+        }
+    }
+
+    /// The bounded tokenizer may drop parts of the original request when a
+    /// longer query also includes filenames or earlier turns.
+    pub(crate) fn includes_words_of(&self, other: &Self) -> bool {
+        other.words.iter().all(|word| self.words.contains(word))
+    }
+
     pub fn match_fraction(&self, name: &str, body: &str) -> f64 {
         let name = lower(name);
         let body = lower(body);

@@ -34,8 +34,18 @@ async fn a_turns_steps_share_the_complete_prefix_without_bookkeeping() {
     // capability nothing produced before.
     let instructions = before[0]["content"].as_str().expect("instructions");
     assert!(instructions.contains("pass mode `http_only`"), "the web module is not active");
-    assert!(after.starts_with(&before), "a settled step changed previously sent messages");
-    let (_, state) = instructions.split_once("<Current-Task-State>").expect("task state");
+    assert!(!instructions.contains("<Current-Task-State>"), "task state belongs at the tail");
+    assert!(
+        after.starts_with(&before[..before.len() - 1]),
+        "a settled step changed previously sent messages before the tail task state"
+    );
+    let tail = after.last().expect("tail task state");
+    assert_eq!(tail["role"], "user");
+    let (_, state) = tail["content"]
+        .as_str()
+        .expect("tail text")
+        .split_once("<Current-Task-State>")
+        .expect("task state");
     let (state, _) = state.split_once("</Current-Task-State>").expect("end of task state");
     for per_step in ["state_hash", "state_revision", "registry_snapshot_ref", "\"continuation\""] {
         assert!(!state.contains(per_step), "{per_step} reaches the model");

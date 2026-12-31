@@ -3,7 +3,7 @@ use crate::{GatewayRequest, NetworkControlError, NetworkControlOptions};
 use aura_tool_contract::ToolNetworkProxyV1;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
-use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use reqwest::{
     Method,
     header::{ACCEPT, HOST, HeaderMap, HeaderValue},
@@ -71,26 +71,35 @@ impl ProxyClient {
         hop: ProxiedHop<'_>,
     ) -> Result<reqwest::Response, HopSendError> {
         let started = Arc::new(AtomicBool::new(false));
+        let proxy_connected = Arc::new(AtomicBool::new(false));
         let deadline = hop.deadline;
-        match timeout_at(deadline, self.exchange(hop, &started)).await {
+        match timeout_at(deadline, self.exchange(hop, &started, &proxy_connected)).await {
             Ok(result) => result.map_err(|error| {
                 let request_not_started = !started.load(Ordering::SeqCst);
+                let fallback_to_direct =
+                    request_not_started && !proxy_connected.load(Ordering::SeqCst);
                 let error =
                     if request_not_started && matches!(error, NetworkControlError::Transport(_)) {
                         failure(&self.proxy, Kind::Protocol, "代理隧道后的 HTTP 连接未能建立")
                     } else {
                         error
                     };
-                HopSendError { error, request_not_started }
+                HopSendError { error, request_not_started, fallback_to_direct }
             }),
-            Err(_) => Err(HopSendError {
-                error: if started.load(Ordering::SeqCst) {
-                    NetworkControlError::Timeout
-                } else {
-                    failure(&self.proxy, Kind::Unavailable, "连接代理或目标 TLS 握手超时")
-                },
-                request_not_started: !started.load(Ordering::SeqCst),
-            }),
+            Err(_) => {
+                let request_not_started = !started.load(Ordering::SeqCst);
+                let fallback_to_direct =
+                    request_not_started && !proxy_connected.load(Ordering::SeqCst);
+                Err(HopSendError {
+                    error: if !request_not_started {
+                        NetworkControlError::Timeout
+                    } else {
+                        failure(&self.proxy, Kind::Unavailable, "连接代理或目标 TLS 握手超时")
+                    },
+                    request_not_started,
+                    fallback_to_direct,
+                })
+            }
         }
     }
 
@@ -98,6 +107,7 @@ impl ProxyClient {
         &self,
         hop: ProxiedHop<'_>,
         started: &AtomicBool,
+        proxy_connected: &AtomicBool,
     ) -> Result<reqwest::Response, NetworkControlError> {
         let ProxiedHop { url, method, headers, body, connect: connect_budget, deadline } = hop;
         let url = Url::parse(url).map_err(|_| NetworkControlError::InvalidUrl)?;
@@ -106,7 +116,9 @@ impl ProxyClient {
         let server_name =
             ServerName::try_from(host.to_owned()).map_err(|_| NetworkControlError::InvalidUrl)?;
         let establish = async {
-            let socket = handshake::connect(&self.proxy, host, port).await?;
+            let mut socket = handshake::connect_local_proxy(&self.proxy).await?;
+            proxy_connected.store(true, Ordering::SeqCst);
+            handshake::open_tunnel(&self.proxy, &mut socket, host, port).await?;
             self.tls.connect(server_name, socket).await.map_err(|_| {
                 failure(&self.proxy, Kind::Unavailable, "经代理的目标 TLS 握手或证书校验失败")
             })
@@ -198,11 +210,16 @@ where
     *request.headers_mut() = headers;
     if h2 {
         let (mut sender, connection) =
-            hyper::client::conn::http2::handshake(TokioExecutor::new(), io).await.map_err(
-                |_| {
+            hyper::client::conn::http2::Builder::new(TokioExecutor::new())
+                .timer(TokioTimer::new())
+                .keep_alive_interval(Some(Duration::from_secs(15)))
+                .keep_alive_timeout(Duration::from_secs(20))
+                .keep_alive_while_idle(true)
+                .handshake(io)
+                .await
+                .map_err(|_| {
                     NetworkControlError::Transport("HTTP/2 connection failed before request".into())
-                },
-            )?;
+                })?;
         tokio::spawn(async move {
             let _ = timeout_at(deadline, connection).await;
         });

@@ -281,3 +281,158 @@ test('a pull takes linked notes along, pulling again gets no further, and a fixe
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
+
+// eslint-disable-next-line no-empty-pattern -- Continuous pointer input with real watcher updates.
+test('a held note keeps its placement across a backfill, zoom and a history filter', async ({}, info) => {
+  test.setTimeout(180_000);
+  const root = await mkdtemp(join(tmpdir(), 'aura-memory-input-'));
+  let current;
+  try {
+    const folder = join(root, 'global-memories');
+    await seed(folder);
+    const places = await placesIn(root);
+    current = await open(root);
+    const { page, app } = current;
+    const faults: string[] = [];
+    page.on('pageerror', (error) => faults.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') faults.push(message.text());
+    });
+    const canvas = await memoryPage(page);
+    const { x, y } = await findFirst(page);
+    const sample = await readFile(join(folder, 'note-3-5.md'), 'utf8');
+    const metrics = async () =>
+      app.evaluate(({ app }) =>
+        app.getAppMetrics().map((entry) => ({
+          type: entry.type,
+          cpu: entry.cpu.percentCPUUsage,
+          memoryKB: entry.memory.workingSetSize,
+          peakKB: entry.memory.peakWorkingSetSize,
+        })),
+      );
+    const before = await metrics();
+    const tracing = canvas.evaluate(
+      (target) =>
+        new Promise<{
+          frames: number[];
+          feedback: number[];
+          inputs: number;
+          duration: number;
+        }>((resolve) => {
+          const frames: number[] = [];
+          const feedback: number[] = [];
+          let previous: number | undefined;
+          let inputs = 0;
+          let ended = false;
+          const start = performance.now();
+          const move = (event: Event) => {
+            if (!event.isTrusted) return;
+            inputs += 1;
+            requestAnimationFrame(() => feedback.push(performance.now() - event.timeStamp));
+          };
+          target.addEventListener('pointermove', move);
+          target.addEventListener(
+            'pointerup',
+            () => {
+              ended = true;
+            },
+            { once: true },
+          );
+          const sampleFrame = (t: number) => {
+            if (previous !== undefined) frames.push(t - previous);
+            previous = t;
+            if (ended || performance.now() - start > 30000) {
+              target.removeEventListener('pointermove', move);
+              resolve({ frames, feedback, inputs, duration: performance.now() - start });
+              return;
+            }
+            requestAnimationFrame(sampleFrame);
+          };
+          requestAnimationFrame(sampleFrame);
+        }),
+    );
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 16, y, { steps: 4 });
+    for (let batch = 0; batch < 6; batch++) {
+      await Promise.all(
+        Array.from({ length: 16 }, (_, i) => {
+          const n = batch * 16 + i + 100;
+          return writeFile(
+            join(folder, 'update-' + n + '.md'),
+            sample
+              .replace(/id: "[^"]+"/u, 'id: "' + note(n) + '"')
+              .replace(/\n# [\s\S]*/u, '\n# 补算检查 ' + n + '\n电子观测台读数对照。\n'),
+          );
+        }),
+      );
+      await page.mouse.move(x + 20 + 8 * batch, y + 7 * batch, { steps: 12 });
+    }
+    await page.mouse.up();
+    const { frames, feedback, inputs, duration } = await tracing;
+    expect(inputs).toBeGreaterThan(10);
+    expect(feedback.length).toBeGreaterThan(0);
+    const summary = (values: number[]) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      const rank = (p: number) => sorted[Math.ceil(sorted.length * p) - 1];
+      return {
+        count: sorted.length,
+        p50: rank(0.5),
+        p95: rank(0.95),
+        p99: rank(0.99),
+        max: sorted.at(-1),
+        over33: sorted.filter((n) => n > 33.3).length,
+      };
+    };
+    const dragging = await metrics();
+    await expect.poll(async () => (await places())[0]?.pin_revision).toBe(1);
+    const dropped = (await places())[0]!;
+    await expect(page.getByRole('complementary', { name: '记忆详情' })).toContainText('灯塔记录甲');
+    const search = page.getByRole('searchbox', { name: '搜索记忆' });
+    await search.fill('补算检查');
+    await expect(page.getByText('96 条', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 110);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: '筛选', exact: true }).click();
+    const history = page.getByRole('switch', { name: /历史/u });
+    await history.click();
+    await expect(history).toBeChecked();
+    await expect(page.getByText('96 条', { exact: true })).toBeVisible();
+    await history.click();
+    await expect(page.getByText('96 条', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '筛选', exact: true }).click();
+    await expect(page.getByText('关联还在计算，部分线和圆待更新')).toHaveCount(0, {
+      timeout: 60_000,
+    });
+    expect((await places())[0]).toEqual(dropped);
+    await expect(page.locator('.memory-stage').getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('vite-error-overlay')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('input-after-backfill.png') });
+    const environment = await page.evaluate(() => ({
+      viewport: [innerWidth, innerHeight],
+      scale: devicePixelRatio,
+      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    }));
+    console.log(
+      'canvas_input',
+      JSON.stringify({
+        url: page.url(),
+        title: await page.title(),
+        environment,
+        faults,
+        inputs,
+        duration,
+        frames: summary(frames),
+        feedback: summary(feedback),
+        before,
+        dragging,
+        settled: await metrics(),
+      }),
+    );
+    expect(faults).toEqual([]);
+  } finally {
+    await current?.app.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});

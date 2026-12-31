@@ -40,7 +40,7 @@ pub fn inspect(db: &Connection, batch: &ToolBatchRequestV1) -> StoreResult<Value
         crate::tool::registry(db, batch.registry_snapshot_ref.tool_registry_snapshot_id)?
             .ok_or(Error::Conflict)?;
     Ok(
-        json!({"turn":turn,"session":current,"lineages":lineages,"todo":work::todo(db,id.turn_task_id)?,"goal":goal,"query":work::query(db,id.turn_task_id)?,"tool_exposure":crate::tool::exposure::load(db,&registry.scope)?,"skills":super::skills::loaded(db,id.agent_run_id)?}),
+        json!({"turn":turn,"session":current,"lineages":lineages,"todo":work::todo(db,id.turn_task_id)?,"task_brief":super::task_brief::load_prompt_view(db,id.session_id)?,"goal":goal,"query":work::query(db,id.turn_task_id)?,"tool_exposure":crate::tool::exposure::load(db,&registry.scope)?,"skills":super::skills::loaded(db,id.agent_run_id)?}),
     )
 }
 pub fn execute(
@@ -89,6 +89,21 @@ pub fn execute_with(
         Some(Error::Invalid(message)) => {
             let detail = if *message == crate::execution::shell::NOT_A_SHELL_CALL {
                 crate::execution::shell::wrong_id_hint(tx, batch.invocation_identity.session_id)?
+            } else if *message == "task_brief.open_milestones_remaining" {
+                super::task_brief::open_milestones_detail(tx, batch.invocation_identity.session_id)
+            } else if *message == TODO_EXPECTED_REVISION_STALE {
+                let current = work::todo(tx, batch.invocation_identity.turn_task_id)?;
+                if current.revision == Revision::INITIAL && current.items.is_empty() {
+                    "This turn's to-do is new and empty at revision \"1\" (each new user message \
+                     starts a new to-do). Retry with expected_revision \"1\""
+                        .to_owned()
+                } else {
+                    format!(
+                        "Current to-do revision for this turn is \"{}\". Retry with \
+                         expected_revision \"{}\" (or call todo.get to inspect items)",
+                        current.revision, current.revision
+                    )
+                }
             } else {
                 String::new()
             };
@@ -183,7 +198,7 @@ fn dispatch(
                     .collect(),
             };
             work::save_todo(tx, &old, &state, at)?;
-            value(state)
+            value(TodoMutationResult::from_state(state))
         }
         "todo.update" => {
             let i: TodoUpdateInput = input(arguments)?;
@@ -191,18 +206,26 @@ fn dispatch(
             if old.revision != i.expected_revision {
                 return Err(stale_todo(&old));
             }
+            let patches = resolve_todo_patches(i)?;
             let mut state = old.clone();
-            let item = state.items.iter_mut().find(|v| v.id == i.item_id).ok_or(Error::Invalid(
-                "todo.item_id: this turn's to-do has no item with this id; read the to-do with \
-                 todo.get for its items and their ids",
-            ))?;
-            item.status = i.status;
-            if let Some(title) = i.title {
-                item.title = title;
+            for patch in patches {
+                let item = state.items.iter_mut().find(|v| v.id == patch.item_id).ok_or(
+                    Error::Invalid(
+                        "todo.item_id: this turn's to-do has no item with this id; read the to-do \
+                         with todo.get for its items and their ids",
+                    ),
+                )?;
+                if let Some(title) = patch.title {
+                    if title.trim().is_empty() {
+                        return Err(Error::Invalid("todo.title: title must not be blank"));
+                    }
+                    item.title = title;
+                }
+                item.status = patch.status;
             }
             state.revision = next(old.revision)?;
             work::save_todo(tx, &old, &state, at)?;
-            value(state)
+            value(TodoMutationResult::from_state(state))
         }
         "goal.get" => {
             let _: EmptyToolInput = input(arguments)?;
@@ -343,21 +366,78 @@ fn dispatch(
             let input = input::<ModeDispositionInput>(arguments)?;
             value(super::mode::decide(tx, id.turn_task_id, &input, at)?)
         }
+        TASK_BRIEF_UPSERT | TASK_BRIEF_CLOSE | TASK_BRIEF_HISTORY | TASK_BRIEF_REOPEN => {
+            if turns::load_run(tx, id.agent_run_id)?.parent_agent_run_id.is_some() {
+                return Err(Error::Invalid("task_brief.parent_only"));
+            }
+            match name {
+                TASK_BRIEF_UPSERT => value(super::task_brief::upsert_from_tool(
+                    tx,
+                    id.session_id,
+                    &turn,
+                    input(arguments)?,
+                    at,
+                )?),
+                TASK_BRIEF_CLOSE => value(super::task_brief::close_from_tool(
+                    tx,
+                    id.session_id,
+                    &turn,
+                    input(arguments)?,
+                    at,
+                )?),
+                TASK_BRIEF_HISTORY => value(super::task_brief::history_from_tool(
+                    tx,
+                    id.session_id,
+                    input(arguments)?,
+                )?),
+                TASK_BRIEF_REOPEN => value(super::task_brief::reopen_from_tool(
+                    tx,
+                    id.session_id,
+                    &turn,
+                    input(arguments)?,
+                    at,
+                )?),
+                _ => unreachable!(),
+            }
+        }
         _ => Err(Error::Invalid("not a task-state handler")),
     }
 }
 
-/// A to-do change sent against another revision than the to-do's own. Each user message starts a
-/// new to-do, empty at the first revision, while the conversation still shows the earlier one.
-fn stale_todo(todo: &TodoState) -> Error {
-    Error::Invalid(if todo.revision == Revision::INITIAL && todo.items.is_empty() {
-        "todo.expected_revision: this turn's to-do is new and empty, at revision \"1\"; each new \
-         user message starts a new to-do, so the to-do and revisions in earlier results no longer \
-         apply. Send expected_revision \"1\""
+fn resolve_todo_patches(i: TodoUpdateInput) -> StoreResult<Vec<TodoItemPatch>> {
+    if let Some(patches) = i.updates {
+        if i.item_id.is_some() || i.status.is_some() || i.title.is_some() {
+            return Err(Error::Invalid(
+                "todo.updates: pass either updates or item_id/status, not both",
+            ));
+        }
+        if patches.is_empty() {
+            return Err(Error::Invalid("todo.updates: provide at least one item update"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for patch in &patches {
+            if !seen.insert(patch.item_id) {
+                return Err(Error::Invalid(
+                    "todo.updates: duplicate item_id in the same update batch",
+                ));
+            }
+        }
+        Ok(patches)
     } else {
-        "todo.expected_revision: it is not the current revision of this turn's to-do; read the \
-         to-do with todo.get and send the revision it shows"
-    })
+        let (Some(item_id), Some(status)) = (i.item_id, i.status) else {
+            return Err(Error::Invalid(
+                "todo.update: provide item_id and status, or a non-empty updates list",
+            ));
+        };
+        Ok(vec![TodoItemPatch { item_id, title: i.title, status }])
+    }
+}
+
+const TODO_EXPECTED_REVISION_STALE: &str = "todo.expected_revision";
+
+/// A to-do change sent against another revision than the to-do's own.
+fn stale_todo(_todo: &TodoState) -> Error {
+    Error::Invalid(TODO_EXPECTED_REVISION_STALE)
 }
 
 /// Why a call may not run while the session's special mode waits for its decision: that decision
@@ -485,6 +565,10 @@ fn latest_reconcile_source(
         _ => None,
     })
 }
+
+#[cfg(test)]
+#[path = "tool_state_todo_tests.rs"]
+mod todo_tests;
 
 #[cfg(test)]
 #[test]

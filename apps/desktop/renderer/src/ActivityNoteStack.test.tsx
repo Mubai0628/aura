@@ -214,6 +214,8 @@ describe('ActivityNoteStack', () => {
       part.getAttribute('aria-label'),
     );
     expect(parts).toEqual(['会话', '待办']);
+    expect(screen.queryByText('当前任务')).toBeNull();
+    expect(screen.queryByRole('button', { name: '结束并开启新任务段' })).toBeNull();
   });
 
   test('no mode episode means no card and no placeholder activity', () => {

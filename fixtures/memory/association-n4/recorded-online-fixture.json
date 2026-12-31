@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "input_version": "association-query-320/utf8-paragraph-v1",
   "split": "development",
   "corpus_sha256": "0a62ef280a91ced22d19de221abad58ed36f893a7228e3ebdf8f4a49111747580",
   "identity": {

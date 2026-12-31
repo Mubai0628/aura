@@ -17,6 +17,22 @@ vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('node:fs/promises', () => ({ mkdir: vi.fn(), appendFile: vi.fn() }));
 vi.mock('./core-transport.js', () => ({ CoreTransport: { connect: vi.fn() } }));
 
+test('a committed installer shutdown observes the actual Core exit without signalling it', async () => {
+  const f = await createFixture({ freshChildren: true });
+  await f.supervisor.start();
+  Object.assign(f.child, { signalCode: null });
+  const done = vi.fn();
+  const stopping = f.supervisor.finishInstallerExit().then(done);
+  await Promise.resolve();
+  expect(done).not.toHaveBeenCalled();
+  expect(f.child.kill).not.toHaveBeenCalled();
+  f.child.exitCode = 0;
+  f.child.emit('exit', 0, null);
+  await stopping;
+  expect(done).toHaveBeenCalledOnce();
+  expect(f.child.kill).not.toHaveBeenCalled();
+});
+
 test('concurrent starts own just one child and one startup handshake', async () => {
   const f = await createFixture({ freshChildren: true });
   const previous = vi.mocked(spawn).mock.calls.length;

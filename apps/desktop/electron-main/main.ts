@@ -8,7 +8,7 @@ import { registerTerminalOutput } from './terminal-output.js';
 import { registerTerminalOpeningIpc } from './terminal-opening-ipc.js';
 import { publishToRenderer } from './publish-to-renderer.js';
 import { liveContents } from './live-window.js';
-import { installMainDiagnostics } from './main-diagnostics.js';
+import { installDesktopExit } from './desktop-exit.js';
 import {
   publishProjectionCompatibility,
   registerProjectionCompatibilityIpc,
@@ -36,12 +36,13 @@ import {
   MessageChannelMain,
   powerMonitor,
   protocol,
-  screen,
   session,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type MessagePortMain,
+  safeStorage,
 } from 'electron';
+import { SubmissionJournal } from './submission-journal.js';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mainRoute } from '../shared/generated/routes.js';
@@ -86,7 +87,6 @@ import { AttachmentFiles } from './attachment-files.js';
 import { ProviderIconProtocol } from './provider-icon-protocol.js';
 import { installMessagePictures } from './message-pictures.js';
 import { bindEmbeddedHosts, createMediaHosts } from './embedded-hosts.js';
-import { prepareExitThenStop } from './core-exit.js';
 import { errorEnvelope } from './core-transport.js';
 import { createAuraId } from './ids.js';
 import { loadReleaseContext, locationsQuery, type ReleaseContext } from './release.js';
@@ -100,10 +100,11 @@ import {
   startThroughLauncher,
 } from './installed-launcher.js';
 import { keepStorageWritten } from './storage-flush.js';
-import { restoreWindowState, showRestoredWindow, WindowStateStore } from './window-state.js';
+import { showRestoredWindow } from './window-state.js';
 import { createLauncherReadyReporter, type LauncherReadyReporter } from './launcher-ready.js';
 import { registerAppUpdates, type RegisteredAppUpdates } from './app-update/index.js';
 import { startNotifications, type RegisteredNotifications } from './notifications/start.js';
+import { registerDesktopUiState, type RegisteredDesktopUiState } from './ui-state.js';
 import { createMainDispatch } from './main-dispatch.js';
 import { createProjectionRoutes } from './main-projection-routes.js';
 import { developmentRenderer, guardDevelopmentRenderer } from './development-renderer.js';
@@ -153,6 +154,11 @@ const locations = startupLocations();
 // Electron's own profile is this installation's, wherever its locations put it; Chromium has not
 // opened it yet.
 app.setPath('userData', locations.uiProfile);
+const submissions = new SubmissionJournal(
+  resolve(locations.dataRoot, 'pending-input'),
+  safeStorage,
+  (path) => attachmentFiles.wasPicked(path),
+);
 const uiGpu = startUiGpuPreference(app, locations.dataRoot, (event, fields) =>
   appendMainLog(event, fields),
 );
@@ -186,40 +192,27 @@ const providerIcons = new ProviderIconProtocol((params) => {
 });
 let browserHost: BrowserHost | undefined;
 let pluginPanels: PluginPanelHost | undefined;
-let windowStateStore: WindowStateStore | undefined;
-const captureWindowState = (window: BrowserWindow | undefined): void => {
-  if (window === undefined || window.isDestroyed()) return;
-  windowStateStore?.capture(window, screen.getDisplayMatching(window.getBounds()));
-};
 let launcherReady: LauncherReadyReporter | undefined;
 let appUpdates: RegisteredAppUpdates | undefined;
 let notifications: RegisteredNotifications | undefined;
-// The launcher starts Aura again when it exits with this code (after an update was applied).
-const APP_RESTART_EXIT_CODE = 75;
-let exitCode: number | undefined;
-const restartThroughLauncher = () => {
-  exitCode = APP_RESTART_EXIT_CODE;
-  app.quit();
-  return true;
-};
-let coreExit: Promise<void> | undefined;
-const mainDiagnostics = installMainDiagnostics({
+let desktopUiState: RegisteredDesktopUiState | undefined;
+const desktopExit = installDesktopExit({
   dataRoot: locations.dataRoot,
+  window: () => mainWindow,
   contents: windowContents,
   trust: (event) => assertTrustedSender(event),
-  // After app.quit() the window is still open here; its close event only comes after this wait.
-  flush: () => {
-    captureWindowState(mainWindow);
-    return Promise.all([windowStateStore?.close(), coreExit]);
-  },
-  exitCode: () => exitCode,
-  stop: () => {
+  detachCore: () => {
     const active = supervisor;
     supervisor = undefined;
-    // Core records a normal exit before it stops (see core-exit.ts).
-    coreExit = prepareExitThenStop(active);
+    return active;
   },
+  browser: async (signal) =>
+    signal ? browserHost?.prepareInstallerExit(signal) : browserHost?.flush(),
+  submissions,
+  instances: rendererInstances,
+  flushExtra: () => desktopUiState?.flush() ?? Promise.resolve(),
 });
+const { diagnostics: mainDiagnostics, restart: restartThroughLauncher } = desktopExit;
 const appendMainLog = mainDiagnostics.append;
 let rendererRecoveryInProgress = false;
 const rendererCrashes = new windowRecovery.RendererCrashes();
@@ -261,6 +254,9 @@ const {
   dispatchP03Main,
   notifyRendererUnavailable,
 } = createMainDispatch({
+  forgetSession: async (session) => {
+    await Promise.all([submissions.forget(session), browserHost?.forget(session)]);
+  },
   supervisor: () => supervisor,
   mainWindow: () => mainWindow,
   appendMainLog: (event, fields) => appendMainLog(event, fields),
@@ -269,11 +265,7 @@ const {
 });
 
 const createMainWindow = async (): Promise<BrowserWindow> => {
-  const restored = restoreWindowState(
-    await windowStateStore?.read(),
-    screen.getAllDisplays(),
-    screen.getPrimaryDisplay(),
-  );
+  const restored = await desktopExit.restore();
   const window = new BrowserWindow({
     ...restored.bounds,
     backgroundColor: '#ffffff',
@@ -348,9 +340,9 @@ const createMainWindow = async (): Promise<BrowserWindow> => {
       return;
     }
     rendererRecoveryInProgress = true;
-    captureWindowState(window);
+    const captured = desktopExit.captureAndFlush(window);
     setTimeout(() => {
-      void (windowStateStore?.flush() ?? Promise.resolve())
+      void captured
         .then(() => createMainWindow())
         .then((rebuilt) => {
           if (!window.isDestroyed()) window.destroy();
@@ -368,14 +360,7 @@ const createMainWindow = async (): Promise<BrowserWindow> => {
         });
     }, 100);
   });
-  const capture = (): void => captureWindowState(window);
-  window.on('move', capture);
-  window.on('resize', capture);
-  window.on('maximize', capture);
-  window.on('unmaximize', capture);
-  window.on('enter-full-screen', capture);
-  window.on('leave-full-screen', capture);
-  window.on('close', capture);
+  desktopExit.watch(window);
   window.on('closed', () => {
     const rendererInstanceId = rendererInstances.get(webContentsId);
     rendererInstances.delete(webContentsId);
@@ -428,6 +413,9 @@ const startSupervisor = async (release: ReleaseContext): Promise<void> => {
     publishWorkspaceFilesProjection(supervisor.workspaceFilesSnapshot);
     await supervisor.start();
     await browserHost?.refreshSettings();
+    if (app.isPackaged && launcher && parentRuntimeInstanceId) {
+      desktopExit.startInstaller(release, supervisor);
+    }
   } catch (error) {
     publishStartFailure('supervisor', error);
   }
@@ -680,6 +668,7 @@ const registerIpc = (): void => {
               () => locations.chromeRoot,
               () => app.isPackaged && restartThroughLauncher(),
               uiGpu.observe,
+              submissions,
             ),
           }),
         };
@@ -713,6 +702,7 @@ const registerIpc = (): void => {
     assertTrustedSender,
   );
   browserHost = installBrowserHost({
+    storageOwner: { dataRoot: locations.dataRoot, installation: launcher ?? currentDirectory },
     window: () => mainWindow,
     assertTrustedSender,
     core: () => supervisor,
@@ -909,10 +899,7 @@ uiGpu.ready.then(async () => {
       currentDirectory,
       executablePath: process.execPath,
     });
-    windowStateStore = new WindowStateStore(
-      locations.dataRoot,
-      (event, fields) => void appendMainLog(event, fields),
-    );
+    desktopExit.initialize();
     void refreshLoadedChromeExtension(locations.chromeRoot, appendMainLog);
     notifications = startNotifications({
       namespace: releaseContext.manifest.bundle_namespace,
@@ -921,6 +908,10 @@ uiGpu.ready.then(async () => {
       trust: (event) => assertTrustedSender(event),
       core: () => supervisor,
       log: (event, fields) => void appendMainLog(event, fields),
+    });
+    desktopUiState = registerDesktopUiState({
+      dataRoot: locations.dataRoot,
+      trust: (event) => assertTrustedSender(event),
     });
     appUpdates = registerAppUpdates({
       appIsPackaged: app.isPackaged,

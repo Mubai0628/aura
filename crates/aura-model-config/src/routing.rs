@@ -132,6 +132,7 @@ mod tests {
                 runtime_effective_window_tokens: 1_000,
                 summary_length_mode: None,
                 historical_snapshot_max_tokens: 100,
+                compaction_threshold_percent: None,
             },
             request_defaults: ModelRequestDefaults::default(),
             created_at: now,
@@ -147,6 +148,8 @@ mod tests {
             updated_at: now,
             default_endpoint_id: default.map(|index| ids[index]),
             backup_endpoint_ids: backups.iter().map(|index| ids[*index]).collect(),
+            upload_limit_mib_per_minute:
+                aura_model_domain::DEFAULT_PROVIDER_UPLOAD_LIMIT_MIB_PER_MINUTE,
         };
         let registry = ModelRegistryConfig {
             provider_order: vec![provider_id],

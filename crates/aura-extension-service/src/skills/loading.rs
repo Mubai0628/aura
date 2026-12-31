@@ -138,7 +138,7 @@ pub fn usable_folders(
     workspace: Option<WorkspaceId>,
 ) -> anyhow::Result<Vec<PathBuf>> {
     let (_, _, skills) = runtime.list(workspace)?;
-    Ok(usable(&skills).iter().map(|skill| skill.found.directory.clone()).collect())
+    Ok(usable(&skills).iter().map(|skill| skill.found.resolved_directory().to_path_buf()).collect())
 }
 
 fn content(skill: &LocatedSkill, from: Option<String>) -> Option<Content> {

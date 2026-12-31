@@ -12,15 +12,18 @@ pub use archive::{
     ArchiveRules, MAX_ARCHIVE_BYTES, SKILL_ARCHIVE, SkillArchiveError, unpack_archive,
     unpack_skill_archive,
 };
-pub use catalog::{FoundSkill, MAX_SKILLS_PER_ROOT, RootStatus, root_status, scan_root};
+pub use catalog::{
+    FoundSkill, MAX_SKILLS_PER_ROOT, RootStatus, is_same_or_descendant, root_status, scan_root,
+    scan_root_with_link_roots,
+};
 pub use frontmatter::{
     MAX_DESCRIPTION_CHARS, MAX_NAME_CHARS, ParsedSkill, SkillFrontmatter, parse_skill_markdown,
 };
 pub use hash_cache::{FileHashCache, FileIdentity};
 pub use package::{
-    MAX_RESOURCE_BYTES, MAX_SKILL_BYTES, MAX_SKILL_FILES, MAX_SKILL_MD_BYTES, SKILL_FILE,
-    SkillFile, SkillPackage, SkillPackageError, SkillResourceError, read_resource, resource_path,
-    scan_skill,
+    MAX_RESOURCE_BYTES, MAX_SKILL_BYTES, MAX_SKILL_DEPTH, MAX_SKILL_FILES, MAX_SKILL_MD_BYTES,
+    SKILL_FILE, SkillFile, SkillLimits, SkillPackage, SkillPackageError, SkillResourceError,
+    read_resource, resource_path, scan_skill, scan_skill_with_limits,
 };
 pub use views::*;
 

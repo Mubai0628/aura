@@ -4,13 +4,7 @@ import { AppIcon } from '../app-icons';
 import { ToolIcon } from '../tool-icon';
 import { Stone } from '../ui/Stone';
 import { FACET_LABEL } from './canvas-words';
-import {
-  InspectorCard,
-  PlaceActions,
-  Waiting,
-  type InspectorProps,
-  type Loaded,
-} from './inspector';
+import { InspectorCard, PlaceActions, Waiting, type InspectorProps } from './inspector';
 import { LinkExplanation } from './LinkExplanation';
 import { Branch, Neighbours } from './Neighbours';
 import { NoteCard } from './NoteCard';
@@ -71,11 +65,17 @@ function ProjectCard(props: InspectorProps & { node: number }) {
 }
 
 function LinkCard(props: InspectorProps & { link: number }) {
-  const { scene, state, memory, link: index, failure } = props;
+  const { scene, state, memory, link: index, failure, onRefresh } = props;
   const link = scene.links[index]!;
   const facet = link.facets.includes('association') ? 'association' : link.facets[0]!;
+  const linkFacetKey = `${link.key}|${facet}`;
   const key = `${link.key}|${link.link.endpoint_hashes?.join('|') ?? ''}|${facet}`;
-  const [explanation, setExplanation] = useState<Loaded<GraphExplanation>>();
+  const [explanation, setExplanation] = useState<{
+    readonly linkFacetKey: string;
+    readonly key: string;
+    readonly value?: GraphExplanation;
+    readonly error?: string;
+  }>();
   const session = state?.session;
   const revision = state?.revision;
   useEffect(() => {
@@ -89,11 +89,21 @@ function LinkCard(props: InspectorProps & { link: number }) {
         facet,
       })
       .then((value) => {
-        if (!disposed) setExplanation({ key, value });
+        if (!disposed) setExplanation({ linkFacetKey, key, value });
       })
       .catch((cause: unknown) => {
-        if (!disposed)
-          setExplanation({ key, error: failure(cause, '关联依据读取失败，请刷新后重试。') });
+        if (disposed) return;
+        setExplanation((prev) => {
+          if (prev?.linkFacetKey === linkFacetKey && prev.value) {
+            onRefresh();
+            return prev;
+          }
+          return {
+            linkFacetKey,
+            key,
+            error: failure(cause, '关联依据读取失败，请刷新后重试。'),
+          };
+        });
       });
     return () => {
       disposed = true;
@@ -101,7 +111,7 @@ function LinkCard(props: InspectorProps & { link: number }) {
     // The explanation follows the pair's content, not every graph revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, session?.subscription_id]);
-  const current = explanation?.key === key ? explanation : undefined;
+  const current = explanation?.linkFacetKey === linkFacetKey ? explanation : undefined;
   const titles = [
     scene.nodes[link.a]?.node.title ?? '',
     scene.nodes[link.b]?.node.title ?? '',

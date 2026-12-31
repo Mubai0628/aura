@@ -8,7 +8,7 @@ use aura_core_base::append_core_log;
 use aura_domain_common::{SkillInstanceId, WorkspaceId};
 use aura_skills::{
     FileHashCache, FoundSkill, RootStatus, SkillRootView, SkillSetting, SkillSource, SkillView,
-    root_status, scan_root,
+    is_same_or_descendant, root_status, scan_root, scan_root_with_link_roots,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -209,8 +209,53 @@ impl SkillRuntime {
         Ok(resolver.canonical_root().to_path_buf())
     }
 
+    /// User-owned real folders that symlinks/junctions inside `AgentGlobal`/`ClaudeGlobal` may
+    /// safely point into. Roots that are themselves linked are never added here, so a linked
+    /// `.agents` cannot allowlist an arbitrary external directory.
+    fn safe_user_link_roots(&self) -> Vec<PathBuf> {
+        let mut candidates = Vec::new();
+        if root_status(&self.local_root, "skills") == RootStatus::Ready {
+            candidates.push(self.local_root.join("skills"));
+        }
+        if let Some(profile) = &self.profile {
+            for rel in [".agents/skills", ".claude/skills", ".codex/skills", ".cursor/skills"] {
+                if root_status(profile, rel) == RootStatus::Ready {
+                    candidates
+                        .push(rel.split('/').fold(profile.clone(), |path, part| path.join(part)));
+                }
+            }
+        }
+        candidates.into_iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect()
+    }
+
+    fn effective_root_status(
+        &self,
+        base: &Path,
+        relative: &str,
+        source: SkillSource,
+        safe_link_roots: &[PathBuf],
+    ) -> RootStatus {
+        let status = root_status(base, relative);
+        if status == RootStatus::Linked
+            && matches!(source, SkillSource::AgentGlobal | SkillSource::ClaudeGlobal)
+        {
+            let full = relative.split('/').fold(base.to_path_buf(), |path, part| path.join(part));
+            if let Ok(canonical) = std::fs::canonicalize(&full)
+                && canonical.is_dir()
+                && safe_link_roots.iter().any(|allowed| is_same_or_descendant(&canonical, allowed))
+            {
+                return RootStatus::Ready;
+            }
+        }
+        status
+    }
+
     /// The roots a listing covers, each with whether it can be read.
-    fn roots(&self, workspace: Option<WorkspaceId>) -> anyhow::Result<Vec<Root>> {
+    fn roots(
+        &self,
+        workspace: Option<WorkspaceId>,
+        safe_link_roots: &[PathBuf],
+    ) -> anyhow::Result<Vec<Root>> {
         let mut roots = vec![Root {
             source: SkillSource::AuraStore,
             workspace: None,
@@ -238,7 +283,7 @@ impl SkillRuntime {
             source,
             workspace,
             path: relative.split('/').fold(base.to_path_buf(), |path, part| path.join(part)),
-            status: root_status(base, relative),
+            status: self.effective_root_status(base, relative, source, safe_link_roots),
         };
         if let Some(profile) = &self.profile {
             roots.push(under(profile, AGENTS_SKILLS, SkillSource::AgentGlobal, None));
@@ -269,9 +314,12 @@ impl SkillRuntime {
         let registry = self.settings.skill_registry();
         let workspace_trusted =
             workspace.is_some_and(|id| registry.trusted_workspaces.contains(&id));
+        let safe_link_roots = self.safe_user_link_roots();
         let mut roots = Vec::new();
-        let mut skills = Vec::new();
-        for Root { source, workspace, path: root, status } in self.roots(workspace)? {
+        let mut skills: Vec<LocatedSkill> = Vec::new();
+        for Root { source, workspace, path: root, status } in
+            self.roots(workspace, &safe_link_roots)?
+        {
             roots.push(SkillRootView {
                 source,
                 path: shown(&root),
@@ -280,7 +328,13 @@ impl SkillRuntime {
             if status != RootStatus::Ready {
                 continue;
             }
-            for found in scan_root(&root, &self.hashes) {
+            let allowed = if matches!(source, SkillSource::AgentGlobal | SkillSource::ClaudeGlobal)
+            {
+                safe_link_roots.as_slice()
+            } else {
+                &[]
+            };
+            for found in scan_root_with_link_roots(&root, &self.hashes, allowed) {
                 let id = aura_skills::skill_id(source, workspace, &found.relative);
                 let setting = registry.skills.iter().find(|s| s.id == id).cloned();
                 let view = aura_skills::view(
@@ -294,6 +348,7 @@ impl SkillRuntime {
             }
         }
         self.plugin_skills(&mut skills);
+        dedup_canonical(&mut skills);
         super::instructions::mark_pins(&registry.pinned, &mut skills);
         Ok((registry, roots, skills))
     }
@@ -307,6 +362,37 @@ impl SkillRuntime {
         self.list(workspace)?.2.into_iter().find(|skill| skill.view.id == id).ok_or_else(|| {
             anyhow::anyhow!("skills.not_found: 这个 Skill 不在列表里（文件夹可能已移走），请刷新")
         })
+    }
+}
+
+/// Deduplicates Skills whose canonical target folders are identical, preferring a real (non-linked)
+/// folder over a symlink/junction alias, and otherwise keeping the earlier root in priority order.
+/// Failed scans (`canonical_root` is `None`) are never collapsed so unsafe/broken links stay visible.
+fn dedup_canonical(skills: &mut Vec<LocatedSkill>) {
+    let mut kept_index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut drop_indices = std::collections::HashSet::new();
+    for (idx, skill) in skills.iter().enumerate() {
+        let Some(canonical) = skill.found.canonical_root.as_ref() else { continue };
+        let key = shown(canonical).to_ascii_lowercase();
+        if let Some(&existing_idx) = kept_index.get(&key) {
+            let existing_linked = skills[existing_idx].found.linked;
+            if existing_linked && !skill.found.linked {
+                drop_indices.insert(existing_idx);
+                kept_index.insert(key, idx);
+            } else {
+                drop_indices.insert(idx);
+            }
+        } else {
+            kept_index.insert(key, idx);
+        }
+    }
+    if !drop_indices.is_empty() {
+        let mut idx = 0;
+        skills.retain(|_| {
+            let keep = !drop_indices.contains(&idx);
+            idx += 1;
+            keep
+        });
     }
 }
 

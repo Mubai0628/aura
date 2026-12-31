@@ -131,7 +131,7 @@ function renderSidebar() {
 const menuItems = () =>
   within(screen.getByRole('menu', { name: '选择工具' }))
     .getAllByRole('menuitem')
-    .map((item) => item.textContent?.replace(/Ctrl.*$/u, '').trim());
+    .map((item) => item.textContent?.replace(/(?:Ctrl|Alt).*$/u, '').trim());
 const tabs = () =>
   within(screen.getByRole('tablist', { name: '已打开的工具' }))
     .getAllByRole('tab')

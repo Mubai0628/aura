@@ -1,31 +1,18 @@
 use super::*;
 
-/// Start early only when history can save space. Additions arrive mid-turn, before another
-/// exchange can add to the history. Keep room to summarize that history after the exchange.
+/// Compaction is driven strictly by the model's configured compaction threshold (default 85%).
+/// Requests at or below the threshold go directly to the model without preemptive compaction.
 pub(in crate::agent_application) fn should_compact_before_growth(
     context: &ContextProjectionSnapshot,
-    output_limit: u64,
-    summary_target: u64,
-    has_addition: bool,
+    _output_limit: u64,
+    _summary_target: u64,
+    _has_addition: bool,
+    _previous_tool_request: Option<&ContextProjectionSnapshot>,
 ) -> bool {
-    let history_tokens = context
-        .sections
-        .iter()
-        .find(|section| section.kind == ContextSectionKind::RecentHistory)
-        .map_or(0, |section| section.estimated_tokens);
-    let summary = summary_target.min(output_limit);
     let budget = &context.budget;
-    let window = budget.runtime_effective_window_tokens;
-    let growth =
-        context_growth_reserve(window).saturating_add(if has_addition { summary } else { 0 });
-    history_tokens > summary
-        && budget
-            .estimated_input_tokens
-            .saturating_add(budget.safety_reserve_tokens)
-            .saturating_add(trigger_output_reserve(output_limit))
-            .saturating_add(growth)
-            >= window
+    budget.estimated_input_tokens > budget.request_input_budget_tokens
 }
+
 use std::collections::BTreeSet;
 pub(super) struct Sources {
     pub record: store::Compaction,
@@ -38,16 +25,14 @@ pub(super) struct AdoptedHistory {
     pub items_for_read_gap: Option<Vec<LogicalConversationItem>>,
 }
 
-/// The rate the request's own estimate counts its bytes at: one token a byte, or the provider's
-/// rate for the parts it was sent before. History units are measured in bytes, so they
-/// are planned at the same rate as the budget they are planned against.
-fn planning_rate(budget: &ContextBudgetSnapshot) -> (u64, u64) {
-    let bytes = budget.item_estimates.iter().map(|item| item.byte_length).sum::<u64>();
-    if bytes == 0 || budget.estimated_input_tokens >= bytes {
-        (1, 1)
-    } else {
-        (budget.estimated_input_tokens, bytes)
-    }
+/// The text token-to-byte rate the request's own estimate uses for text parts, excluding binary
+/// attachments and opaque provider-history blocks. History units are measured in JSON text bytes,
+/// so they are planned at the text rate of the budget they are planned against.
+fn planning_rate(
+    budget: &ContextBudgetSnapshot,
+    attachments: &[aura_model_domain::ModelAttachmentSnapshot],
+) -> (u64, u64) {
+    aura_context_runtime::text_token_rate(budget, attachments)
 }
 pub(in crate::agent_application) fn event_id(item: &LogicalConversationItem) -> EventId {
     match item {
@@ -57,31 +42,74 @@ pub(in crate::agent_application) fn event_id(item: &LogicalConversationItem) -> 
     }
 }
 
+struct RetentionBudget {
+    window: u64,
+    input_limit: u64,
+    hard_limit: u64,
+    fixed: u64,
+    automatic_reserve: Option<u64>,
+}
+
+impl RetentionBudget {
+    fn plan(
+        &self,
+        units: &mut Vec<HistoryEventUnit>,
+        members: &mut Vec<Vec<EventId>>,
+        boundary: Option<&BTreeSet<EventId>>,
+    ) -> anyhow::Result<Option<RecentHistoryPlan>> {
+        let mut outside = 0_u64;
+        if let Some(events) = boundary {
+            // New arrivals cannot be sent on the older prefix. They still occupy space in
+            // the next live request, including every member of a partially admitted group.
+            (*units, *members) = std::mem::take(units)
+                .into_iter()
+                .zip(std::mem::take(members))
+                .filter(|(unit, ids)| {
+                    let covered = ids.iter().all(|id| events.contains(id));
+                    if !covered {
+                        outside = outside.saturating_add(unit.estimated_tokens);
+                    }
+                    covered
+                })
+                .unzip();
+        }
+        // Do not try to make a request fit by summarizing its unsealed groups.
+        let unsealed = units.iter().filter(|u| !u.sealed).map(|u| u.estimated_tokens).sum::<u64>();
+        if self.automatic_reserve.is_some() && self.fixed.saturating_add(unsealed) > self.hard_limit
+        {
+            return Ok(None);
+        }
+        // The summary goal is an estimate. Charge it to discretionary retention only:
+        // a short summary may still fit, and an explicit manual summary keeps its policy.
+        let reserved = self.automatic_reserve.map_or(0, |goal| outside.saturating_add(goal));
+        Ok(Some(plan_recent_history(
+            self.window,
+            self.input_limit,
+            self.fixed.saturating_add(reserved),
+            units,
+        )?))
+    }
+}
+
 /// Chooses which history units this compaction may replace.
 ///
-/// Boundary: the whole body held `journal.lock()` across its scans, its `events` lookup and
-/// the sequence allocation, so it is ONE synchronous critical section. It used to run on the
-/// reactive task that polls the compaction future; it now runs **whole** on the one bounded Agent
-/// Store owner, over the same journal, the same statements and the same order. Nothing inside was
-/// rewritten: only ownership of the inputs, and the thread that executes it, changed.
+/// The history scan, event lookup and sequence allocation share one journal lock on the
+/// bounded Agent Store owner.
 pub(super) async fn select(
     app: Arc<AgentApplication>,
     input: Arc<ContextPreparationInput>,
     non_history_tokens: u64,
     budget: ContextBudgetSnapshot,
-    automatic: bool,
+    summary_target: Option<u64>,
     admitted: Option<AdoptedHistory>,
     must_cover: BTreeSet<EventId>,
 ) -> anyhow::Result<Option<Sources>> {
     let run_id = input.request.agent_run_id;
     let store = Arc::clone(&app.store);
     store
-        .run_critical(
+        .read_snapshot(
             StoreStep::run(run_id, "agent.context.compaction_select"),
-            StoreAccess::Read,
-            move || {
-                let journal = app.execution.journal.lock()?;
-                let db = journal.database.connection();
+            move |db| {
     let run = aura_persistence_v2::agent::turns::load_run(db, input.request.agent_run_id)?;
     let turn = aura_persistence_v2::agent::turns::load(db, run.turn_task_id)?;
     let groups = aura_persistence_v2::context::history(db, input.request.session_id)?;
@@ -96,7 +124,7 @@ pub(super) async fn select(
     let history = frozen.unwrap_or(&input.recent_history_items);
     let mut units = vec![];
     let mut members: Vec<Vec<EventId>> = vec![];
-    let (rate_tokens, rate_bytes) = planning_rate(&budget);
+    let (rate_tokens, rate_bytes) = planning_rate(&budget, &input.attachments);
     let mut index = 0;
     while index < history.len() {
         let item = &history[index];
@@ -163,24 +191,31 @@ pub(super) async fn select(
     // not make that group eligible to compact.
     if frozen.is_none() {
         retain_current_continuation(&mut units);
-        if let Some(admitted) = &admitted {
-            (units, members) = units.into_iter().zip(members)
-                .filter(|(_, ids)| ids.iter().all(|id| admitted.events.contains(id)))
-                .unzip();
+    }
+    // With a read gap the planner scans the frozen prefix itself, so the live arrivals
+    // are absent from the group list. Reserve their cost once without expanding the prefix.
+    let mut automatic_reserve = summary_target;
+    if let (Some(reserve), Some(prefix)) = (&mut automatic_reserve, frozen) {
+        let previous_ids = prefix.iter().map(event_id).collect::<BTreeSet<_>>();
+        for item in input.recent_history_items.iter().filter(|i| !previous_ids.contains(&event_id(i))) {
+            let bytes = serde_json::to_vec(item)?.len() as u64;
+            *reserve = reserve.saturating_add(bytes.saturating_mul(rate_tokens).div_ceil(rate_bytes));
         }
     }
-    // What no compaction removes — the fixed content and the unsealed current groups. When
-    // that alone does not fit, Core does not compact: the user decides.
-    let unsealed = units.iter().filter(|u| !u.sealed).map(|u| u.estimated_tokens).sum::<u64>();
-    if automatic
-        && non_history_tokens.saturating_add(unsealed) > budget.request_input_budget_tokens
-    {
+    let retention = RetentionBudget {
+        window: input.request.runtime_effective_window_tokens,
+        input_limit: budget.request_input_budget_tokens,
+        hard_limit: aura_context_domain::hard_window_input_limit(
+            input.request.runtime_effective_window_tokens,
+            input.request.output_request.effective_max_output_tokens,
+        ),
+        fixed: non_history_tokens,
+        automatic_reserve,
+    };
+    let boundary = admitted.as_ref().filter(|_| frozen.is_none()).map(|b| &b.events);
+    let Some(plan) = retention.plan(&mut units, &mut members, boundary)? else {
         return Ok(None);
-    }
-    let plan = plan_recent_history(
-        input.request.runtime_effective_window_tokens, budget.request_input_budget_tokens,
-        non_history_tokens, &units,
-    )?;
+    };
     let earlier = previous.as_ref().and_then(|p| p.result.as_ref()).map(super::summary::text);
     let mut taken: BTreeSet<_> = plan.compact_event_ids.iter().copied().collect();
     taken.extend(units.iter().zip(&members).filter_map(|(unit, ids)| {
@@ -315,4 +350,218 @@ fn a_trailing_addition_keeps_the_current_assistant_group() {
     assert!(!plan.compact_event_ids.contains(&assistant.event_id));
     assert!(!plan.compact_event_ids.contains(&addition.event_id));
     assert!(!plan.compact_event_ids.contains(&root.event_id));
+}
+
+#[cfg(test)]
+mod retention_tests {
+    use super::*;
+
+    #[test]
+    fn newest_tool_group_outside_the_summary_prefix_still_needs_room() {
+        let budget = RetentionBudget {
+            window: 96_000,
+            input_limit: 57_532,
+            hard_limit: 57_532,
+            fixed: 27_627,
+            automatic_reserve: Some(3_000),
+        };
+        let mut units = vec![
+            continuation_unit(1, HistoryEventKind::UserMessage, 100, false),
+            continuation_unit(2, HistoryEventKind::AssistantMessage, 12_000, true),
+            continuation_unit(3, HistoryEventKind::AssistantMessage, 9_534, true),
+            continuation_unit(4, HistoryEventKind::AssistantMessage, 8_160, false),
+        ];
+        let arriving = units[3].event_id;
+        let mut members = units.iter().map(|u| vec![u.event_id]).collect::<Vec<_>>();
+        let prefix = members.iter().flatten().copied().collect();
+        // The newly arrived tool result is not in the admitted request.
+        let result = EventId::new();
+        members[3].push(result);
+        let plan = budget
+            .plan(&mut units, &mut members, Some(&prefix))
+            .expect("compute retention")
+            .expect("eligible prefix");
+        assert!(!plan.compact_event_ids.contains(&arriving));
+        assert!(!members.iter().flatten().any(|id| *id == result));
+        assert!(
+            budget.fixed + 100 + 8_160 + 3_000 + plan.retained_recent_tokens
+                <= budget.input_limit / 4 * 3,
+            "live history would fill the next request: {plan:?}"
+        );
+        assert_eq!(plan.compact_event_ids.len(), 2);
+    }
+
+    #[test]
+    fn a_tight_request_reserves_the_new_summary_without_changing_manual_retention() {
+        let mut units = vec![
+            continuation_unit(1, HistoryEventKind::AssistantMessage, 9_500, true),
+            continuation_unit(2, HistoryEventKind::AssistantMessage, 500, false),
+        ];
+        let mut members = units.iter().map(|u| vec![u.event_id]).collect::<Vec<_>>();
+        let mut budget = RetentionBudget {
+            window: 96_000,
+            input_limit: 55_036,
+            hard_limit: 55_036,
+            fixed: 28_597,
+            automatic_reserve: None,
+        };
+        let manual = budget
+            .plan(&mut units, &mut members, None)
+            .expect("compute manual retention")
+            .expect("manual plan");
+        assert_eq!(manual.retained_recent_tokens, 9_500);
+        budget.automatic_reserve = Some(3_000);
+        let tight = budget
+            .plan(&mut units, &mut members, None)
+            .expect("compute tight retention")
+            .expect("tight plan");
+        assert_eq!(tight.compact_event_ids, vec![units[0].event_id]);
+        assert_eq!(tight.retained_event_ids, vec![units[1].event_id]);
+        budget.input_limit = 59_200;
+        let spacious = budget
+            .plan(&mut units, &mut members, None)
+            .expect("compute spacious retention")
+            .expect("spacious plan");
+        assert_eq!(spacious, manual);
+    }
+
+    #[test]
+    fn summary_estimate_never_blocks_eligible_history_or_splits_the_continuation() {
+        let mut units = vec![
+            continuation_unit(1, HistoryEventKind::UserMessage, 2_500, true),
+            continuation_unit(2, HistoryEventKind::AssistantMessage, 4_000, false),
+        ];
+        let mut members = units.iter().map(|u| vec![u.event_id]).collect::<Vec<_>>();
+        let mut budget = RetentionBudget {
+            window: 96_000,
+            input_limit: 59_200,
+            hard_limit: 59_200,
+            fixed: 54_000,
+            automatic_reserve: Some(3_000),
+        };
+        let tight = budget
+            .plan(&mut units, &mut members, None)
+            .expect("compute tight retention")
+            .expect("eligible history");
+        assert_eq!(tight.compact_event_ids, vec![units[0].event_id]);
+        assert_eq!(tight.retained_event_ids, vec![units[1].event_id]);
+        budget.hard_limit = 91_904;
+        budget.fixed = 55_201;
+        let above_threshold_within_hard_limit = budget
+            .plan(&mut units, &mut members, None)
+            .expect("compute compaction between threshold and hard limit")
+            .expect("sealed history still compacts down to zero retained sealed rounds");
+        assert_eq!(above_threshold_within_hard_limit.compact_event_ids, vec![units[0].event_id]);
+        budget.hard_limit = budget.input_limit;
+        assert!(
+            budget
+                .plan(&mut units, &mut members, None)
+                .expect("compute continuation retention")
+                .is_none()
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn compaction_triggers_only_when_input_exceeds_configured_threshold() {
+    let mut current = aura_context_fixtures::p06_prepared_context_fixture()
+        .expect("fixture")
+        .prepared
+        .context
+        .snapshot;
+    current.budget.runtime_effective_window_tokens = 100_000;
+    current.budget.safety_reserve_tokens = 0;
+    current.budget.request_input_budget_tokens = 85_000;
+
+    current.budget.estimated_input_tokens = 84_999;
+    assert!(!should_compact_before_growth(&current, 64_000, 3_000, false, None));
+    assert!(!should_compact_before_growth(&current, 64_000, 3_000, true, None));
+
+    current.budget.estimated_input_tokens = 85_000;
+    assert!(!should_compact_before_growth(&current, 64_000, 3_000, false, None));
+
+    current.budget.estimated_input_tokens = 85_001;
+    assert!(should_compact_before_growth(&current, 64_000, 3_000, false, None));
+}
+
+#[cfg(test)]
+#[test]
+fn image_and_opaque_bytes_do_not_dilute_compaction_planning_rate() {
+    use aura_context_domain::{
+        CONTEXT_BUDGET_POLICY_V1, ContextItemEstimate, PROVIDER_MEASURED_ESTIMATOR_ID,
+        TokenEstimateExactness, TokenEstimatorIdentity,
+    };
+    use aura_context_runtime::IMAGE_UPPER_BOUND_ESTIMATOR_ID;
+
+    let item = |ordinal: u32, byte_length: u64, estimated_tokens: u64, id: &str, exactness| {
+        ContextItemEstimate {
+            ordinal,
+            content_hash: ContentHash::sha256(&ordinal.to_le_bytes()),
+            byte_length,
+            estimated_tokens,
+            estimator: TokenEstimatorIdentity {
+                estimator_id: id.to_owned(),
+                estimator_version: 2,
+                exactness,
+            },
+        }
+    };
+    let mut estimates = vec![
+        item(
+            1,
+            921_633,
+            316_025,
+            PROVIDER_MEASURED_ESTIMATOR_ID,
+            TokenEstimateExactness::Calibrated,
+        ),
+        item(2, 25_203, 8_782, "reference_bpe_v1", TokenEstimateExactness::Approximate),
+        // Opaque native reasoning ciphertext also has far lower token-per-byte density than text.
+        item(3, 3_924_258, 145_797, "native_reasoning_v1", TokenEstimateExactness::Approximate),
+    ];
+    for idx in 0..9_u32 {
+        estimates.push(item(
+            4 + idx,
+            1_366_632,
+            1_600,
+            IMAGE_UPPER_BOUND_ESTIMATOR_ID,
+            TokenEstimateExactness::UpperBound,
+        ));
+    }
+    let estimated_input_tokens = estimates.iter().map(|e| e.estimated_tokens).sum::<u64>();
+    let budget = ContextBudgetSnapshot {
+        policy: CONTEXT_BUDGET_POLICY_V1.to_owned(),
+        runtime_effective_window_tokens: 540_000,
+        estimated_input_tokens,
+        effective_max_output_tokens: 32_000,
+        output_reserve_tokens: 32_000,
+        safety_reserve_tokens: 27_000,
+        request_input_budget_tokens: 481_000,
+        item_estimates: estimates,
+    };
+
+    let (rate_tokens, rate_bytes) = planning_rate(&budget, &[]);
+    assert_eq!(rate_tokens, 316_025 + 8_782, "only text tokens should set the text planning rate");
+    assert_eq!(rate_bytes, 921_633 + 25_203, "image and opaque bytes must not dilute the rate");
+
+    // With 260K real tokens of sealed text history (~758 KB) on a 540K window, the planner must
+    // compact most of it and keep ~8%–10% (~43K–54K tokens) rather than undercounting by >10x.
+    let unit_bytes = 38_000_u64;
+    let unit_tokens = unit_bytes.saturating_mul(rate_tokens).div_ceil(rate_bytes);
+    let units: Vec<_> = (1..=20)
+        .map(|seq| {
+            continuation_unit(seq, HistoryEventKind::AssistantMessage, unit_tokens, seq < 20)
+        })
+        .collect();
+    let plan = plan_recent_history(540_000, 481_000, 60_000, &units).expect("plan");
+    assert!(
+        plan.compact_event_ids.len() >= 14,
+        "expected >= 14 of 19 sealed groups compacted, got {} (unit_tokens={unit_tokens})",
+        plan.compact_event_ids.len()
+    );
+    assert!(
+        plan.retained_recent_tokens <= 54_000,
+        "retained recent tokens should stay within 10% cap, got {}",
+        plan.retained_recent_tokens
+    );
 }

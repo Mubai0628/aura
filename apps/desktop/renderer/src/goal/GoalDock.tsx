@@ -63,11 +63,21 @@ export function GoalDock({
           {objective}
         </p>
       ) : null}
-      <p className="goal-usage">
-        Token {amount(goal.consumed_tokens)} /{' '}
-        {goal.budget.max_tokens == null ? '未设上限' : amount(goal.budget.max_tokens)} · 模型步数{' '}
-        {goal.consumed_turns} / {goal.budget.max_turns ?? '未设上限'}
-      </p>
+      <div className="goal-usage">
+        <span className="goal-usage-chip">
+          Token{' '}
+          <span className="goal-usage-value">
+            {amount(goal.consumed_tokens)} /{' '}
+            {goal.budget.max_tokens == null ? '未设上限' : amount(goal.budget.max_tokens)}
+          </span>
+        </span>
+        <span className="goal-usage-chip">
+          模型步数{' '}
+          <span className="goal-usage-value">
+            {goal.consumed_turns} / {goal.budget.max_turns ?? '未设上限'}
+          </span>
+        </span>
+      </div>
     </section>
   );
 }

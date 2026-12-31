@@ -3,6 +3,8 @@
    label on the left, the fact on the right, one action where there is something to look at. */
 .activity-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 7px;
   margin-top: 10px;
   padding-top: 10px;
@@ -17,6 +19,8 @@
 }
 .activity-section .activity-mode {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 7px;
   margin: 0;
 }
@@ -74,6 +78,8 @@
 }
 .activity-section ol {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 4px;
   margin: 0;
   padding: 0;

@@ -3,7 +3,7 @@ import type {
   AgentTeamPermissions,
   AgentTeamSettingsView,
 } from '@aura/contracts/generated';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { userMessage } from '../agent-session/user-message';
 import { PageAlert, SettingsPage, Tiles } from '../ui/SettingsPage';
 import { PeerTile } from './PeerTile';
@@ -31,6 +31,7 @@ export function AgentTeamSettings({ coreReady }: { coreReady: boolean }) {
   const [view, setView] = useState<AgentTeamSettingsView>();
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [uncertain, setUncertain] = useState(false);
   const show = (read: Read) => {
     if ('view' in read) {
@@ -53,7 +54,8 @@ export function AgentTeamSettings({ coreReady }: { coreReady: boolean }) {
     limits?: AgentTeamLimits;
     permissions?: AgentTeamPermissions;
   }): Promise<boolean> => {
-    if (view === undefined || busy || uncertain || !coreReady) return false;
+    if (busyRef.current || view === undefined || busy || uncertain || !coreReady) return false;
+    busyRef.current = true;
     setBusy(true);
     try {
       const result = await window.aura.v1.setAgentTeamSettings({
@@ -74,6 +76,7 @@ export function AgentTeamSettings({ coreReady }: { coreReady: boolean }) {
       setUncertain(true);
       return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

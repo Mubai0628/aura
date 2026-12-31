@@ -24,6 +24,7 @@ pub(super) struct Snapshot {
     pub rendered: Rendered,
     pub pending: bool,
     pub positions_unavailable: Option<&'static str>,
+    pub pins: Option<String>,
     pub source_revision: u64,
     pub heads: BTreeMap<Option<WorkspaceId>, u64>,
     pub control_revision: u64,
