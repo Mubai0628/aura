@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile, rename } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -21,7 +21,7 @@ const seal = {
     Promise.resolve({ result: Buffer.from(bytes).reverse().toString() }),
 };
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'aura-submit-'));
+  root = await realpath(await mkdtemp(join(tmpdir(), 'aura-submit-')));
 });
 
 test('installer waits for active encryption and cannot discard an uncertain submission', async () => {
